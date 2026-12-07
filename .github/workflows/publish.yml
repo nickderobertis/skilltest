@@ -23,6 +23,11 @@ on:
         type: boolean
         default: false
 
+# Registries authenticate with their own tokens and artifacts with the runtime
+# token, so GITHUB_TOKEN only checks out.
+permissions:
+  contents: read
+
 jobs:
   # Native Linux/Windows compilation and installation; Darwin has its own job below.
   binaries:
