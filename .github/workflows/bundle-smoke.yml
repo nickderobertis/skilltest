@@ -61,8 +61,10 @@ jobs:
           cargo build --release -p skilltest-cli --bin skilltest-fake-provider \
             --features fake-provider --target ${{ matrix.target }}
 
+      - uses: extractions/setup-just@v2
+
       - name: Install workspace deps (for the npm smoke's pack/build)
-        run: bun install --frozen-lockfile
+        run: just bootstrap-node
 
       - name: Python bundle smoke
         run: |

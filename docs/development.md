@@ -102,8 +102,7 @@ hand. Merge a Conventional-Commits PR to `main` and
 `CHANGELOG.md` via [`scripts/set-version.sh`](../scripts/set-version.sh), commits
 `chore(release): X.Y.Z`, and pushes tag `vX.Y.Z`. That tag fires
 [`publish.yml`](../.github/workflows/publish.yml) (binaries → registries), whose
-completion triggers [`release.yml`](../.github/workflows/release.yml) (archives). See
-[`releasing.md`](releasing.md) for the version policy, the PAT and per-registry details.
+completion triggers [`release.yml`](../.github/workflows/release.yml) (archives).
 
 - Since PRs are squash-merged, the **PR title** is the commit subject semantic-release
   parses; `pr-title.yml` enforces a conventional title.

@@ -59,8 +59,12 @@ else
     exit 1
   }
 fi
-( cd sdks/typescript && bun pm pack --quiet --destination "$work" >/dev/null )
-( cd plugins/vitest && bun pm pack --quiet --destination "$work" >/dev/null )
+for pkg in sdks/typescript plugins/vitest; do
+  ( cd "$pkg" && bun pm pack --quiet --destination "$work" >/dev/null ) || {
+    echo "error: packing $pkg failed; run \`bun pm pack\` in $pkg to reproduce (a stale bun.lock workspace version fails it: run scripts/set-version.sh)" >&2
+    exit 1
+  }
+done
 
 # 2. Fresh consumer project: install the three tarballs + vitest. The non-host
 #    platform packages are unpublished, but they are optionalDependencies so npm

@@ -17,7 +17,7 @@
 # pool-maintenance/measure-test. Every other measurement is the real one.
 #
 # Quiet on success, one line. On failure it names the case and the recipe's output.
-# Needs git, jq, just, bun, uv and node (`just bootstrap`).
+# Needs git, just, bun, uv and node (`just bootstrap`).
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/../.." && pwd)" || {
@@ -35,18 +35,24 @@ fail() {
   exit 1
 }
 
-for tool in git jq just bun uv node; do
+for tool in git just bun uv node; do
   command -v "$tool" >/dev/null || fail "needs \`$tool\` on PATH; run \`just bootstrap\`"
 done
 
-# Every budgets file in the tree: the cases.
-mapfile -t files < <(cd "$root" && git ls-files -co --exclude-standard | grep -E '(^|/)budgets\.ya?ml$' | sort) ||
-  fail "cannot list the budgets files under $root"
+tree="$(cd "$root" && git ls-files -co --exclude-standard)" || fail "git cannot list the files under $root"
+files=()
+manifests=()
+while IFS= read -r path; do
+  case "$path" in
+  budgets.yaml | budgets.yml | */budgets.yaml | */budgets.yml) files+=("$path") ;;
+  package.json | */package.json) manifests+=("$path") ;;
+  esac
+done <<<"$tree"
 [ "${#files[@]}" -gt 0 ] || fail "found no budgets.yaml in the tree; the gate's budget entry point has nothing to prove"
 
 repo="$work/repo"
 mkdir -p "$repo" || fail "cannot create $repo"
-(cd "$root" && git ls-files -co --exclude-standard -z | while IFS= read -r -d '' f; do [ -e "$f" ] && printf '%s\0' "$f"; done |
+(cd "$root" && git ls-files -co --exclude-standard -z | while IFS= read -r -d '' f; do if [ -e "$f" ]; then printf '%s\0' "$f"; fi; done |
   tar --null -T - -cf -) | tar -xf - -C "$repo" || fail "cannot copy the working tree into $repo"
 # The .github tests drive real git against the tree, so the copy is a repository.
 # `node_modules/` and `.venv/` ignore only directories, so the links below are
@@ -54,14 +60,12 @@ mkdir -p "$repo" || fail "cannot create $repo"
 (cd "$repo" && git init -q && printf 'node_modules\n.venv\n' >>.git/info/exclude && git add -A &&
   git -c user.name=budgets-gate-test -c user.email=budgets-gate-test@invalid commit -q --no-verify -m fixture) >/dev/null ||
   fail "cannot make $repo a git repository"
-# bun's isolated install keeps one node_modules per workspace (package.json's
-# `workspaces`), each linking into the root's.
-mapfile -t workspaces < <(jq -r '.workspaces[]' "$root/package.json") || fail "cannot read the workspaces from package.json"
+# bun's isolated install keeps a node_modules beside each workspace's
+# package.json, linking into the root's.
 links=(.venv node_modules)
-for pattern in "${workspaces[@]}"; do
-  for dir in "$root"/$pattern; do
-    [ ! -d "$dir/node_modules" ] || links+=("${dir#"$root"/}/node_modules")
-  done
+for manifest in "${manifests[@]}"; do
+  dir="$(dirname "$manifest")"
+  if [ "$dir" != . ] && [ -d "$root/$dir/node_modules" ]; then links+=("$dir/node_modules"); fi
 done
 for dir in "${links[@]}"; do
   [ -e "$root/$dir" ] || fail "$root/$dir is missing; run \`just bootstrap\`"
@@ -84,7 +88,8 @@ for file in "${files[@]}"; do
   cp "$repo/$file" "$work/saved.yaml" || fail "cannot save $file"
   ids="$(uv run --no-sync python -c 'import sys, yaml; print("\n".join(b["id"] for b in yaml.safe_load(open(sys.argv[1]))["budgets"]))' "$repo/$file")" ||
     fail "cannot read the budget ids from $file"
-  sed -i -E 's/^([[:space:]]*)threshold:.*/\1threshold: 0/' "$repo/$file" || fail "cannot write the fixture threshold into $file"
+  sed -E 's/^([[:space:]]*)threshold:.*/\1threshold: 0/' "$work/saved.yaml" >"$repo/$file" ||
+    fail "cannot write the fixture threshold into $file"
   grep -q 'threshold: 0' "$repo/$file" || fail "$file has no threshold line to replace"
   gate
   cp "$work/saved.yaml" "$repo/$file" || fail "cannot restore $file in the copy"

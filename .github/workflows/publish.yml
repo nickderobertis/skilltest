@@ -286,9 +286,11 @@ jobs:
           name: release-products
           path: products
 
+      - uses: extractions/setup-just@v2
+
       - name: Build the SDK then the framework package
         run: |
-          bun install --frozen-lockfile
+          just bootstrap-node
           bun run --filter @skill-test/sdk build
           bun run --filter @skill-test/vitest build
 

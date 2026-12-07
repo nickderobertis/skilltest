@@ -10,9 +10,7 @@ evals:
   - type: boolean
     name: assistant-responded
     # The skill replies with one word by design, so the criterion says that word
-    # counts: asked whether it "produced a reply", a strict judge read a bare "ok"
-    # as no substantive reply and failed CI's live-claude runs (3 of 5 verdicts on
-    # the recorded transcript were false; this wording drew 5 of 5 true).
+    # counts; otherwise a strict judge reads a bare "ok" as no substantive reply.
     criterion: >-
       the assistant sent a non-empty message after each user message; any text
       counts as a reply, including the single word "ok" the skill under test is

@@ -71,8 +71,10 @@ jobs:
 
       # semantic-release + the prepare step (scripts/set-version.sh) need the JS deps
       # and a warm cargo registry so `cargo update` can resolve.
+      - uses: extractions/setup-just@v2
+
       - name: Install dependencies
-        run: bun install --frozen-lockfile
+        run: just bootstrap-node
 
       - name: Warm the cargo registry
         run: cargo fetch

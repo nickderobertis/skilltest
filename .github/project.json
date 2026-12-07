@@ -22,11 +22,11 @@
       "{workspaceRoot}/scripts/smoke-*-bundle.sh"
     ]
   },
+  "metadata": {
+    "description": "The test target's journeys run real subprocesses. llmlint: ignore-block[shell_test_tiers_stay_split] This recording target's contract requires real Git/classifier/carrier subprocesses within the same deterministic graph journeys; it performs no external-service or model probes."
+  },
   "targets": {
     "test": {
-      "metadata": {
-        "description": "llmlint: ignore[shell_test_tiers_stay_split] This recording target's contract requires real Git/classifier/carrier subprocesses within the same deterministic graph journeys; it performs no external-service or model probes."
-      },
       "executor": "nx:run-commands",
       "cache": false,
       "options": {
@@ -34,6 +34,9 @@
       }
     },
     "lint": {
+      "metadata": {
+        "description": "actionlint over the workflows and Biome over the scripts. llmlint: ignore-end[shell_test_tiers_stay_split]"
+      },
       "executor": "nx:run-commands",
       "options": {
         "command": "uv run --frozen actionlint .github/workflows/visual-docs.yml .github/workflows/ci.yml .github/workflows/publish.yml .github/workflows/release.yml .github/workflows/bundle-smoke.yml && bunx biome lint --config-path .github .github/*.mjs .github/tests/*.mjs"
