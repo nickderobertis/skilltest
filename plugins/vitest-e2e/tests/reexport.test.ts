@@ -18,7 +18,7 @@ import {
   toolCalls,
   user,
 } from "@skill-test/vitest";
-import { beforeAll, expect, it } from "vitest";
+import { assert, beforeAll, expect, it } from "vitest";
 import { caseFile, requireBinaries, skillDir } from "./helpers.js";
 
 beforeAll(() => {
@@ -109,9 +109,12 @@ it("re-exports the kind-specific provider error and throws it", async () => {
     await runSkill(caseFile("greet_pass.yaml"), { config }).catch((err) => {
       caught = err;
     });
-    expect(caught).toBeInstanceOf(SkilltestTimeoutError);
     expect(caught).toBeInstanceOf(SkilltestProviderError);
-    expect((caught as SkilltestTimeoutError).kind).toBe("timeout");
+    assert(
+      caught instanceof SkilltestTimeoutError,
+      `expected a SkilltestTimeoutError, got ${String(caught)}`,
+    );
+    expect(caught.kind).toBe("timeout");
   } finally {
     if (savedProvider !== undefined) process.env.SKILLTEST_PROVIDER = savedProvider;
     rmSync(dir, { recursive: true, force: true });

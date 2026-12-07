@@ -95,17 +95,19 @@ class SkillStream:
                 obj = json.loads(line)
                 # Each line validates into its generated envelope model; a line
                 # type this SDK does not know is skipped.
-                kind = obj.get("type")
-                if kind == "event":
-                    yield StreamEvent.model_validate(obj)
-                elif kind == "result":
-                    self.report = StreamResultLine.model_validate(obj).report
-                    if self._mocks:
-                        bind_mocks(self._mocks, self.report.runs)
-                elif kind == "error":
-                    # The terminal error line for a failed streamed run — carries
-                    # the same structured `kind`/`context` as the buffered output.
-                    structured = StreamErrorLine.model_validate(obj).error
+                match obj.get("type"):
+                    case "event":
+                        yield StreamEvent.model_validate(obj)
+                    case "result":
+                        self.report = StreamResultLine.model_validate(obj).report
+                        if self._mocks:
+                            bind_mocks(self._mocks, self.report.runs)
+                    case "error":
+                        # The terminal error line for a failed streamed run — carries
+                        # the same structured `kind`/`context` as the buffered output.
+                        structured = StreamErrorLine.model_validate(obj).error
+                    case _:
+                        pass
             await proc.wait()
             # A hard failure (bad input / provider error) once the stream ends.
             detail = ""

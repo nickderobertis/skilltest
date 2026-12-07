@@ -5,7 +5,7 @@
  * category), `other` and unclassified failures as the base, and the report
  * exit codes throw nothing. The CLI emitting those envelopes is the e2e tier's.
  */
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 import type { ProviderErrorKind, ReportError } from "../src/generated/error.js";
 import {
   SkilltestAuthError,
@@ -46,6 +46,8 @@ function thrown(code: number | null, detail: string, structured?: ReportError): 
 }
 
 describe("raiseForCode", () => {
+  // Object.entries widens every key to string; SUBCLASS is a Record over
+  // ProviderErrorKind, so each key is one of its kinds.
   it.each(Object.entries(SUBCLASS) as [ProviderErrorKind, typeof SkilltestProviderError][])(
     "maps a provider failure of kind %s to its class",
     (kind, cls) => {
@@ -56,27 +58,31 @@ describe("raiseForCode", () => {
         message: `the ${kind} failure`,
       });
       expect(err).toBeInstanceOf(cls);
-      expect(err).toBeInstanceOf(SkilltestProviderError);
-      const provider = err as SkilltestProviderError;
-      expect(provider.constructor).toBe(cls);
-      expect(provider.kind).toBe(kind);
-      expect(provider.context).toBe("oneharness:claude-code");
-      expect(provider.message).toBe(`the ${kind} failure`);
+      assert(
+        err instanceof SkilltestProviderError,
+        `expected a provider error, got ${String(err)}`,
+      );
+      expect(err.constructor).toBe(cls);
+      expect(err.kind).toBe(kind);
+      expect(err.context).toBe("oneharness:claude-code");
+      expect(err.message).toBe(`the ${kind} failure`);
     },
   );
 
   it("falls back to the stderr text and the base class without an envelope", () => {
     const err = thrown(3, "provider exploded");
-    expect((err as Error).constructor).toBe(SkilltestProviderError);
-    expect((err as SkilltestProviderError).kind).toBeUndefined();
-    expect((err as Error).message).toBe("provider exploded");
+    assert(err instanceof SkilltestProviderError, `expected a provider error, got ${String(err)}`);
+    expect(err.constructor).toBe(SkilltestProviderError);
+    expect(err.kind).toBeUndefined();
+    expect(err.message).toBe("provider exploded");
   });
 
   it("throws a usage error for bad input and a generic error for an unknown code", () => {
     expect(thrown(2, "no such case")).toBeInstanceOf(SkilltestUsageError);
     const unknown = thrown(70, "internal");
-    expect((unknown as Error).constructor).toBe(SkilltestError);
-    expect((unknown as Error).message).toBe("skilltest exited 70: internal");
+    assert(unknown instanceof SkilltestError, `expected a SkilltestError, got ${String(unknown)}`);
+    expect(unknown.constructor).toBe(SkilltestError);
+    expect(unknown.message).toBe("skilltest exited 70: internal");
   });
 
   it("throws nothing for the exit codes that produce a report", () => {

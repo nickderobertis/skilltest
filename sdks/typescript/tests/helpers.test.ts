@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import type { Report, Transcript } from "../src/generated/report.js";
 import { assistantText, describeFailures, toolCalls } from "../src/index.js";
 
-const transcript = {
+const transcript: Transcript = {
   messages: [
     { role: "user", content: "deploy" },
     {
@@ -20,7 +20,7 @@ const transcript = {
     },
     { role: "assistant", content: "Done." },
   ],
-} as Transcript;
+};
 
 function caseRun(name: string, passed: boolean, evals: { passed: boolean; label: string }[]) {
   return {
@@ -39,6 +39,8 @@ describe("report helpers", () => {
   });
 
   it("describes only the failed evals of failed runs", () => {
+    // A partial fixture: describeFailures reads only `runs` and each run's
+    // case/platform/model/passed/evals, so the Report's other fields are omitted.
     const report = {
       runs: [
         caseRun("ok", true, [{ passed: true, label: "greets" }]),

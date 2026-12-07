@@ -11,7 +11,7 @@ import {
   toolCalls,
   validateSkill,
 } from "@skill-test/sdk";
-import { beforeAll, describe, expect, it } from "vitest";
+import { assert, beforeAll, describe, expect, it } from "vitest";
 import { caseFile, requireBinaries, skillDir } from "./helpers.js";
 
 /**
@@ -138,11 +138,13 @@ describe("runSkill", () => {
       } catch (err) {
         caught = err;
       }
-      expect(caught).toBeInstanceOf(SkilltestTimeoutError);
       expect(caught).toBeInstanceOf(SkilltestProviderError);
-      const err = caught as SkilltestTimeoutError;
-      expect(err.kind).toBe("timeout");
-      expect(err.context).toBe("oneharness:claude-code");
+      assert(
+        caught instanceof SkilltestTimeoutError,
+        `expected a SkilltestTimeoutError, got ${String(caught)}`,
+      );
+      expect(caught.kind).toBe("timeout");
+      expect(caught.context).toBe("oneharness:claude-code");
     } finally {
       if (savedProvider !== undefined) process.env.SKILLTEST_PROVIDER = savedProvider;
       cleanup();
@@ -178,11 +180,13 @@ describe("runSkill", () => {
       await runSkill(caseFile("greet_pass.yaml"), { config }).catch((err) => {
         caught = err;
       });
-      expect(caught).toBeInstanceOf(SkilltestTimeoutError);
       expect(caught).toBeInstanceOf(SkilltestProviderError);
-      const err = caught as SkilltestTimeoutError;
-      expect(err.kind).toBe("timeout");
-      expect(err.context).toBe("oneharness:claude-code");
+      assert(
+        caught instanceof SkilltestTimeoutError,
+        `expected a SkilltestTimeoutError, got ${String(caught)}`,
+      );
+      expect(caught.kind).toBe("timeout");
+      expect(caught.context).toBe("oneharness:claude-code");
     } finally {
       if (savedProvider !== undefined) process.env.SKILLTEST_PROVIDER = savedProvider;
       cleanup();

@@ -7,6 +7,7 @@ import importlib.util
 import json
 import os
 import subprocess
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
@@ -182,14 +183,23 @@ def test_api_judge_overrides_reach_http_for_buffered_and_streaming(
     import threading
     from http.server import BaseHTTPRequestHandler, HTTPServer
 
-    requests: list[dict] = []
+    @dataclass(frozen=True)
+    class JudgeRequest:
+        model: str
+        asks_for_response_format: bool
+
+    requests: list[JudgeRequest] = []
 
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self) -> None:
             assert self.path == "/judge"
             assert self.headers["Authorization"] == "Bearer fixture-key"
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-            requests.append(body)
+            requests.append(
+                JudgeRequest(
+                    model=body["model"], asks_for_response_format="response_format" in body
+                )
+            )
             reply = json.dumps(
                 {
                     "choices": [
@@ -243,7 +253,7 @@ def test_api_judge_overrides_reach_http_for_buffered_and_streaming(
         asyncio.run(collect())
         assert len(requests) == 4
         assert all(
-            request["model"] == "config-api-model" and "response_format" not in request
+            request.model == "config-api-model" and not request.asks_for_response_format
             for request in requests
         )
     finally:

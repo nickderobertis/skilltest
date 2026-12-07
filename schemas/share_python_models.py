@@ -26,12 +26,13 @@ from pathlib import Path
 def top_level_names(tree: ast.Module) -> dict[str, ast.stmt]:
     names: dict[str, ast.stmt] = {}
     for node in tree.body:
-        if isinstance(node, ast.ClassDef):
-            names[node.name] = node
-        elif isinstance(node, ast.Assign) and len(node.targets) == 1:
-            target = node.targets[0]
-            if isinstance(target, ast.Name):
-                names[target.id] = node
+        match node:
+            case ast.ClassDef(name=name):
+                names[name] = node
+            case ast.Assign(targets=[ast.Name(id=name)]):
+                names[name] = node
+            case _:
+                pass
     return names
 
 
@@ -49,7 +50,9 @@ def main(argv: list[str]) -> int:
     owners: list[tuple[str, dict[str, ast.stmt]]] = []
     for owner in argv[2:]:
         owner_path = Path(owner)
-        owners.append((owner_path.stem, top_level_names(ast.parse(owner_path.read_text()))))
+        owners.append(
+            (owner_path.stem, top_level_names(ast.parse(owner_path.read_text())))
+        )
 
     shared: dict[str, list[str]] = {}
     kept: list[str] = []
@@ -57,7 +60,9 @@ def main(argv: list[str]) -> int:
         if isinstance(node, (ast.Import, ast.ImportFrom)):
             kept.append(ast.get_source_segment(source, node) or "")
             continue
-        name = next(iter(top_level_names(ast.Module(body=[node], type_ignores=[]))), None)
+        name = next(
+            iter(top_level_names(ast.Module(body=[node], type_ignores=[]))), None
+        )
         owner_module = None
         for module, defined in owners:
             if name is not None and name in defined:
