@@ -3,6 +3,7 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { type ConfigOverrides, runSkill, SkilltestUsageError, streamSkill } from "@skill-test/sdk";
 import { expect, it } from "vitest";
 import { caseFile, FAKE_PROVIDER, FIXTURES, REPO_ROOT, SKILLTEST_BIN } from "./helpers.js";
@@ -118,7 +119,9 @@ process.exit(result.status ?? 3);
     const proof = join(scratch, "proof.ts");
     writeFileSync(
       proof,
-      `import type { ConfigOverrides } from ${JSON.stringify(join(REPO_ROOT, "sdks/typescript/src/generated/config_overrides.js"))};\n${literals.join("\n")}`,
+      // The package's public entry, as a consumer resolves it (tsc reads the
+      // declarations beside it).
+      `import type { ConfigOverrides } from ${JSON.stringify(fileURLToPath(import.meta.resolve("@skill-test/sdk")))};\n${literals.join("\n")}`,
     );
     // TypeScript 7 has no JavaScript compiler API, so the compiler runs as the
     // `tsc` command; its diagnostics are its output.

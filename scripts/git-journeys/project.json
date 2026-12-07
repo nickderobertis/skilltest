@@ -1,10 +1,9 @@
 {
   "$schema": "../../node_modules/nx/schemas/project-schema.json",
   "name": "skilltest-scripts-git",
-  "implicitDependencies": ["skilltest-scripts"],
   "tags": ["type:e2e", "lang:bash"],
   "metadata": {
-    "description": "The host-tool tier of the skilltest-scripts tests: each drives real Git, so it stays out of the offline script project's test. Its scripts live in scripts/, which lints and formats them. llmlint: ignore-file[expensive_tests_stay_behind_their_own_edge] Nx selects by project edge and scripts/ is one project, so this edge is the narrowest that selects these tests when the scripts they run change; `test`'s cache key is only those scripts (namedInputs), so an unrelated script edit replays it from cache, and `check` runs on every tier by design."
+    "description": "The host-tool tier of the skilltest-scripts tests: each drives real Git, so it stays out of the offline script project's test. Its scripts live in scripts/, which lints and formats them. It has no project edge: `just release-targets-check` runs it explicitly on every `just check` tier, and `test`'s cache key is only the scripts it runs (namedInputs), so it re-runs exactly when one of them changes."
   },
   "namedInputs": {
     "default": [

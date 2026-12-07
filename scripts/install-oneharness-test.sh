@@ -35,6 +35,8 @@ chmod +x "$work/asset/oneharness" || setup_failed "the stand-in binary"
 tar -czf "$work/asset.tar.gz" -C "$work/asset" oneharness || setup_failed "the release tarball"
 cat >"$work/bin/gh" <<DOUBLE || setup_failed "the gh double"
 #!/usr/bin/env bash
+# Any copy, checksum or write that fails here fails the download, as gh would.
+set -euo pipefail
 dir=""; patterns=()
 while [ \$# -gt 0 ]; do
   case "\$1" in
