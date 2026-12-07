@@ -77,7 +77,10 @@ done
 # `"version":` keys the lockfile has (resolved packages are arrays).
 # perl -i only warns on a file it cannot rewrite, so the result is checked: every
 # workspace version line read back must carry $VERSION.
-perl -i -pe 's/^(\s*)"version": "[^"]*"/$1"version": "'"$VERSION"'"/' bun.lock
+perl -i -pe 's/^(\s*)"version": "[^"]*"/$1"version": "'"$VERSION"'"/' bun.lock || {
+  echo "error: could not rewrite the workspace versions in bun.lock; check that bun.lock is writable, then rerun set-version.sh $VERSION" >&2
+  exit 1
+}
 versions="$(grep -E '^[[:space:]]*"version": "' bun.lock)" || {
   echo "error: could not read a workspace version back from bun.lock; check that bun.lock exists and is readable, then rerun set-version.sh $VERSION" >&2
   exit 1

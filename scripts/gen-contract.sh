@@ -55,29 +55,34 @@ printf 'line-length = 100\ntarget-version = "py312"\n' >"$stage/ruff.toml"
 
 cargo build -p skilltest-cli --quiet
 
-./target/debug/skilltest schema report >"$stage/schemas/report.schema.json"
-./target/debug/skilltest schema validation >"$stage/schemas/validation.schema.json"
+# schema <kind> <file>: one golden schema from the built CLI, into the stage.
+schema() {
+  ./target/debug/skilltest schema "$1" >"$stage/schemas/$2" || {
+    echo "gen-contract: could not write the $1 schema to $stage/schemas/$2; check the staging directory's permissions and run just gen-contract again" >&2
+    exit 1
+  }
+}
+
+schema report report.schema.json
+schema validation validation.schema.json
 # The input contract: the test-case shape (`--case-json` / YAML case files),
 # from which each SDK's *case* models are generated — so the code-first case
 # builders construct generated types and cannot drift from the Rust parse.
-./target/debug/skilltest schema case >"$stage/schemas/case.schema.json"
+schema case case.schema.json
 # The structured error contract: the `--format json` output when a run cannot
 # produce a report, from which each SDK's error model is generated so consumers
 # branch on a typed `kind` instead of parsing the message string.
-./target/debug/skilltest schema error >"$stage/schemas/error.schema.json"
+schema error error.schema.json
 # The streaming contract: one `--format json-stream` line (the `type`-tagged
 # event/result/error envelope), from which each SDK's stream types are generated.
-./target/debug/skilltest schema stream >"$stage/schemas/stream.schema.json"
+schema stream stream.schema.json
 # The custom command-provider protocol (docs/protocol.md §2): what skilltest
 # writes to a provider and what it accepts back. A plug-in interface for
 # provider authors — no SDK consumes it, so it generates no models.
-./target/debug/skilltest schema provider-request >"$stage/schemas/provider_request.schema.json"
-./target/debug/skilltest schema provider-response >"$stage/schemas/provider_response.schema.json"
+schema provider-request provider_request.schema.json
+schema provider-response provider_response.schema.json
 
-if ! ./target/debug/skilltest schema config >"$stage/schemas/config.schema.json"; then
-  echo "could not write Config schema; check staging directory permissions and run just gen-contract again" >&2
-  exit 1
-fi
+schema config config.schema.json
 python3 schemas/config_overrides_schema.py "$stage/schemas/config.schema.json" "$stage/schemas/config_overrides.schema.json"
 
 # Python: pydantic models via datamodel-code-generator (pinned in uv.lock).

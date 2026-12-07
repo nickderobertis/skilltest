@@ -180,8 +180,12 @@ render_scene "init" "{}" "init.svg" "$out"
 # ASCII (names, toggle values, hex digests, file names), so plain printf is sound.
 {
   printf '{\n  "schema": 1,\n  "shots": [\n'
+  ordered="$(printf '%s\n' "${entries[@]}" | sort)" || {
+    echo "screenshots: could not sort the captured shots; rerun just screenshots" >&2
+    exit 1
+  }
   sorted=()
-  while IFS= read -r entry; do sorted+=("$entry"); done < <(printf '%s\n' "${entries[@]}" | sort)
+  while IFS= read -r entry; do sorted+=("$entry"); done <<<"$ordered"
   last=$((${#sorted[@]} - 1))
   for i in "${!sorted[@]}"; do
     IFS='|' read -r name toggles hash image <<<"${sorted[$i]}"

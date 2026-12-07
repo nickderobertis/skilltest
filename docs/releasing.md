@@ -1,8 +1,6 @@
 # Releasing
 
-How a skilltest release is cut, versioned and published. `AGENTS.md`
-("Commits, releases, and merging") keeps the rules every task needs: where each
-gate tier runs and what releases on merge. This file holds the mechanics you need
+How a skilltest release is cut, versioned and published: the mechanics you need
 only when you touch the release path.
 
 ## The release commit and the tag
