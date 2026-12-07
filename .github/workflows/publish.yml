@@ -296,8 +296,8 @@ jobs:
       - name: Build the SDK then the framework package
         run: |
           just bootstrap-node
-          bun run --filter @skill-test/sdk build
-          bun run --filter @skill-test/vitest build
+          bunx nx run @skill-test/sdk:build --exclude-task-dependencies
+          bunx nx run @skill-test/vitest:build --exclude-task-dependencies
 
       - name: Publish platform packages, then @skill-test/sdk and @skill-test/vitest
         env:

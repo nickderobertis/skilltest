@@ -46,8 +46,9 @@ trap 'rm -rf "$work"' EXIT
 #    command the release publishes them through, so their workspace:* deps
 #    rewrite to versions (npm would not).
 pkgdir="$(bash scripts/stage-npm-binary.sh "$target" "$cli")"
-bun run --filter @skill-test/sdk build >/dev/null
-bun run --filter @skill-test/vitest build >/dev/null
+# Their nx build targets, without the task dependencies: the CLI is the one given.
+bunx nx run @skill-test/sdk:build --exclude-task-dependencies >/dev/null
+bunx nx run @skill-test/vitest:build --exclude-task-dependencies >/dev/null
 if [ -n "${4:-}" ]; then
   cp "$4"/skill-test-cli-*.tgz "$work/" || {
     echo 'npm bundle smoke: cannot copy staged carrier; check that staging produced a readable tarball and scratch space is writable' >&2
