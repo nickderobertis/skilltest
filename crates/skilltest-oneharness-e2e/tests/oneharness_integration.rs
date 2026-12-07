@@ -1058,6 +1058,8 @@ fn role_inheritance_empty_defaults_named_overrides_and_deadlines() {
 #[ignore = "requires the oneharness fixture host tools"]
 fn scripted_boundaries_explain_invalid_inputs() {
     for flag in [
+        "--input-format",
+        "--append-system-prompt-file",
         "--json-schema",
         "--model",
         "--permission-mode",
@@ -1073,12 +1075,19 @@ fn scripted_boundaries_explain_invalid_inputs() {
         assert!(stderr.contains("rerun"), "{stderr}");
     }
     let output = Command::new(fixtures().join("fake-goose.sh"))
-        .arg("-t")
+        .arg("-i")
         .output()
         .unwrap();
     assert_eq!(output.status.code(), Some(2));
-    assert!(String::from_utf8_lossy(&output.stderr).contains("pass -t <prompt>"));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("pass -i - (stdin)"));
+    // A prompt on argv rather than stdin is not how oneharness drives claude.
+    let output = Command::new(shim()).args(["-p", "hi"]).output().unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("expected the prompt on stdin"), "{stderr}");
     let output = Command::new(shim())
+        .args(["-p", "--input-format", "text"])
+        .stdin(std::process::Stdio::null())
         .env("ROLE_SLEEP", "invalid-duration")
         .output()
         .unwrap();

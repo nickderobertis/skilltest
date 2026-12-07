@@ -23,7 +23,7 @@
 #                            non-command rewrite reports `REWRITTEN:<json>`.
 #
 # Scripted behavior comes from the skill instructions oneharness passes via
-# `--append-system-prompt`, using the same markers the fake provider uses
+# `--append-system-prompt-file`, using the same markers the fake provider uses
 # (tests/AGENTS.md): `fake-reply: <text>` is the reply; each
 # `fake-tool: <name> <command>` is one tool call. A prompt asking for a JSON
 # verdict (skilltest's judge prompt) gets `{"value": true, …}` (or the
@@ -62,21 +62,26 @@ emit() { # emit <jq args…> — one transcript record, or stop the run loudly
 }
 
 
-prompt=""; settings=""; system=""; resume=""; schema=""; model=""; mode=""
+prompt=""; settings=""; system=""; resume=""; schema=""; model=""; mode=""; input_format=""
 args=("$@")
 i=0
 while [ $i -lt ${#args[@]} ]; do
     case "${args[$i]}" in
-        -p | --settings | --append-system-prompt | --json-schema | --model | --permission-mode | --output-format)
+        --input-format | --settings | --append-system-prompt-file | --json-schema | --model | --permission-mode | --output-format)
             if [ "$((i + 1))" -ge "${#args[@]}" ]; then
                 echo "fake-claude: ${args[$i]} requires a value; pass ${args[$i]} <value> and rerun the integration test" >&2
                 exit 2
             fi ;;
     esac
     case "${args[$i]}" in
-        -p) prompt="${args[$((i + 1))]}"; i=$((i + 2)) ;;
+        --input-format) input_format="${args[$((i + 1))]}"; i=$((i + 2)) ;;
         --settings) settings="${args[$((i + 1))]}"; i=$((i + 2)) ;;
-        --append-system-prompt) system="${args[$((i + 1))]}"; i=$((i + 2)) ;;
+        --append-system-prompt-file)
+            if ! system="$(cat -- "${args[$((i + 1))]}")"; then
+                echo "fake-claude: could not read the system prompt file ${args[$((i + 1))]}; oneharness writes it per run, so rerun the integration test" >&2
+                exit 2
+            fi
+            i=$((i + 2)) ;;
         --resume)
             resume="${args[$((i + 1))]:-}"
             if [ -z "$resume" ]; then
@@ -93,6 +98,14 @@ while [ $i -lt ${#args[@]} ]; do
         *) i=$((i + 1)) ;;
     esac
 done
+
+# oneharness delivers the prompt off argv: `-p --input-format text`, the
+# prompt on stdin.
+if [ "$input_format" != "text" ]; then
+    echo "fake-claude: expected the prompt on stdin (\`-p --input-format text\`, how oneharness v0.33 delivers it); got argv: $*" >&2
+    exit 2
+fi
+prompt="$(cat)"
 
 if [ -n "${SKILLTEST_BOUNDARY_LOG:-}" ]; then
     if ! jq -cn --arg schema "$schema" --arg model "$model" --arg mode "$mode" \
@@ -118,7 +131,7 @@ case "$verdict" in
         exit 2 ;;
 esac
 
-# A judge/user-simulation run (no skill => no --append-system-prompt): reply
+# A judge/user-simulation run (no skill => no --append-system-prompt-file): reply
 # with a passing verdict so judge-backed evals resolve deterministically.
 if [ -z "$system" ]; then
     marker=""

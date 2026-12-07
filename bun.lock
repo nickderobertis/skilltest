@@ -48,7 +48,7 @@
       "name": "@skill-test/sdk",
       "version": "0.13.0",
       "dependencies": {
-        "oneharness-cli": "^0.21.3",
+        "oneharness-cli": "^0.33.1",
       },
       "devDependencies": {
         "@types/node": "^22.20.7",
@@ -213,17 +213,15 @@
 
     "@onebudgetspec/sdk": ["@onebudgetspec/sdk@0.2.2", "", { "optionalDependencies": { "@onebudgetspec/cli": "0.2.2" } }, "sha512-M+2KNXZURYjyTQcHwDF9bSkVSaQD4Gv63USf6h6jqnTFwnDELTKzanVaUfWZZ7hIqX/1iaLJ7ymrBJhyr7/i0w=="],
 
-    "@oneharness/cli-darwin-arm64": ["@oneharness/cli-darwin-arm64@0.21.3", "", { "os": "darwin", "cpu": "arm64" }, "sha512-ZVQ0umjPMXB3EKAEKn8gtvzp4EXx6mG/eS8oBu/0IMKd5Iip0TjTDhhomO7Fq5QI9QI9w2hbjAPNCHZeHI88Tw=="],
+    "@oneharness/cli-darwin-arm64": ["@oneharness/cli-darwin-arm64@0.33.1", "", { "os": "darwin", "cpu": "arm64" }, "sha512-mQZRlq/hrdooC7Tq+vM1O3XUZBuuXQ+4Z1zIojtdLVG55XVhoq5wHaMbpfvpzPy9K0f/CaaTZ9D+v6gjkg+Rog=="],
 
-    "@oneharness/cli-darwin-x64": ["@oneharness/cli-darwin-x64@0.21.3", "", { "os": "darwin", "cpu": "x64" }, "sha512-vOEkD5umtMDxHGf4xmEUeialbT6G99eMdSzX7Oj/Kx+NnNTe0ERnozDSV+OrqFiRXBMTmONewlJBx221uFblpQ=="],
+    "@oneharness/cli-linux-arm64": ["@oneharness/cli-linux-arm64@0.33.1", "", { "os": "linux", "cpu": "arm64" }, "sha512-aGPCBbYYFmUijanlCF5FaCCIOrfY/ByAInQ5N4OZAJziRE0IgG4ckSDmTE6RW7JgoPAwramhQVny4kvqylWNPA=="],
 
-    "@oneharness/cli-linux-arm64": ["@oneharness/cli-linux-arm64@0.21.3", "", { "os": "linux", "cpu": "arm64" }, "sha512-Jpt7MUWsq8yHkd/H/AFHpmzxMYDKAhfFuFcV1jGkD8S6nXhJRqy6nKTgSOv//abTxIr9rEcxHKKE5m4AsXZUxg=="],
+    "@oneharness/cli-linux-x64": ["@oneharness/cli-linux-x64@0.33.1", "", { "os": "linux", "cpu": "x64" }, "sha512-SQvKNmHN9bI6jL6gPszP0dx18uMfKn285oMM4RUZ9IgPFSZ8ltMiP7gIiA37dwT4Rnn2qMEe6ZOkW+N48VGCGg=="],
 
-    "@oneharness/cli-linux-x64": ["@oneharness/cli-linux-x64@0.21.3", "", { "os": "linux", "cpu": "x64" }, "sha512-rHN8gIi1mHUSIUnyiHbgz7EAoLpzE6OA4bbuIZfAYb7vlLG2eGfKxl+shuj0imZnPsSf3egTZk0mT9f3/tELKg=="],
+    "@oneharness/cli-win32-arm64": ["@oneharness/cli-win32-arm64@0.33.1", "", { "os": "win32", "cpu": "arm64" }, "sha512-23CJRGM0XFsol/WW1UEqNPX+H57B3yiN8OOqEnE6xaOseppYHcOqn+0wobcE5j3dm2vf8M9qSBdlLi/R6qBnjg=="],
 
-    "@oneharness/cli-win32-arm64": ["@oneharness/cli-win32-arm64@0.21.3", "", { "os": "win32", "cpu": "arm64" }, "sha512-ejT38prjniuJ9w4nU9og1rXcsJ5QnGFXiR9/J60oDoHNGUsb9srzuRHfG7PteUFGNfa/W7a6Ml1on8VTFFynKw=="],
-
-    "@oneharness/cli-win32-x64": ["@oneharness/cli-win32-x64@0.21.3", "", { "os": "win32", "cpu": "x64" }, "sha512-XbUkdoB7kXMmFqdyxBWJwkwroL1Vca+xhLP5AEgvPKWOfrAHgdO8H7Ilms8GZNkAx7XwLwE6K742ovtBDz5ofQ=="],
+    "@oneharness/cli-win32-x64": ["@oneharness/cli-win32-x64@0.33.1", "", { "os": "win32", "cpu": "x64" }, "sha512-SV4ur9a5z2TxfWJwNtyWJiLaKlwvssnOl/KxEXNxwNyCmN70tEsERdS7KyQA6QwXvlZeltT1eNmi3Cs5ZpkLkw=="],
 
     "@oxc-project/types": ["@oxc-project/types@0.160.0", "", {}, "sha512-gw4k9syEmnckbOgw2A2FU1TBDdX9hfwV9jEn/uio65pguPzwWiXQS3OIJDMEhv9m06tj9XiEe6RoD0YA+LgreA=="],
 
@@ -713,7 +711,7 @@
 
     "once": ["once@1.4.0", "", { "dependencies": { "wrappy": "1.0.2" } }, "sha512-lNaJgI+2Q5URQBkccEKHTQOPaXdUxnZZElQTZY0MFUAuaEqe1E+Nyvgdz/aIyNi6Z9MzO5dv1H8n58/GELp3+w=="],
 
-    "oneharness-cli": ["oneharness-cli@0.21.3", "", { "optionalDependencies": { "@oneharness/cli-darwin-arm64": "0.21.3", "@oneharness/cli-darwin-x64": "0.21.3", "@oneharness/cli-linux-arm64": "0.21.3", "@oneharness/cli-linux-x64": "0.21.3", "@oneharness/cli-win32-arm64": "0.21.3", "@oneharness/cli-win32-x64": "0.21.3" }, "bin": { "oneharness": "bin/oneharness.js" } }, "sha512-F7I+nXUbVR3csUdhrD3WldUdUHL85u+p0TjTYHw1q9N72o59V2xYxq3HQ/TMEV8l36Fh3Udqn165ZrFSVvlcPA=="],
+    "oneharness-cli": ["oneharness-cli@0.33.1", "", { "optionalDependencies": { "@oneharness/cli-darwin-arm64": "0.33.1", "@oneharness/cli-linux-arm64": "0.33.1", "@oneharness/cli-linux-x64": "0.33.1", "@oneharness/cli-win32-arm64": "0.33.1", "@oneharness/cli-win32-x64": "0.33.1" }, "bin": { "oneharness": "bin/oneharness.js" } }, "sha512-RS/+WhsC+fgtivWvsYCikkw8iRx1p4OWtYEXNwJZNHrWp52cLtQ6v688ajsVKT9IuBbXYdQCOrh84DGI15MEjA=="],
 
     "onetime": ["onetime@5.1.2", "", { "dependencies": { "mimic-fn": "2.1.0" } }, "sha512-kbpaSSGJTWdAY5KPVeMOKXSrPtr8C8C7wodJbcsd51jRnmD+GZu8Y0VoU6Dm5Z4vWr0Ig/1NKuWRKf7j5aaYSg=="],
 

@@ -24,7 +24,7 @@
     "dist"
   ],
   "dependencies": {
-    "oneharness-cli": "^0.21.3"
+    "oneharness-cli": "^0.33.1"
   },
   "optionalDependencies": {
     "@skill-test/cli-linux-x64": "workspace:*",

@@ -71,6 +71,9 @@ while [ "$i" -lt "${#args[@]}" ]; do
                 exit 2
             fi
             i=$((i + 2)) ;;
+        # `-` is the prompt argument meaning "read it from stdin", the way
+        # oneharness delivers prompts off argv.
+        -) prompt="-"; prompts=$((prompts + 1)); i=$((i + 1)) ;;
         -*)
             echo "fake-codex: unsupported flag '${args[$i]}'; teach this shim what codex does with it, then rerun the integration test" >&2
             exit 2 ;;

@@ -8,13 +8,19 @@ command -v jq >/dev/null 2>&1 || {
 }
 prompt=""
 args=("$@")
+# oneharness delivers the prompt off argv: `-i -`, the prompt on stdin.
 for ((i=0; i<${#args[@]}; i++)); do
-    if [[ "${args[$i]}" == "-t" ]]; then
+    if [[ "${args[$i]}" == "-i" ]]; then
         if (( i + 1 >= ${#args[@]} )); then
-            echo "fake-goose: -t requires a prompt; pass -t <prompt> and rerun the integration test" >&2
+            echo "fake-goose: -i requires an instructions file; pass -i - (stdin) and rerun the integration test" >&2
             exit 2
         fi
-        prompt="${args[$((i+1))]}"
+        if [[ "${args[$((i+1))]}" == "-" ]]; then
+            prompt="$(cat)"
+        elif ! prompt="$(cat -- "${args[$((i+1))]}")"; then
+            echo "fake-goose: could not read instructions file ${args[$((i+1))]}; pass -i - (stdin) and rerun the integration test" >&2
+            exit 2
+        fi
     fi
 done
 if [[ -n "${SKILLTEST_BOUNDARY_LOG:-}" ]]; then

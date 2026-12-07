@@ -592,7 +592,7 @@ impl Provider for CommandProvider {
 // ---------------------------------------------------------------------------
 
 /// The default [`Provider`]: runs each prompt on a harness through the
-/// `oneharness` CLI (targets **v0.21.3**, the line both SDKs bundle and
+/// `oneharness` CLI (targets **v0.33.1**, the line both SDKs bundle and
 /// `scripts/install-oneharness.sh` installs).
 ///
 /// Two things about that line shape the argv below. `oneharness run` prints a
@@ -612,7 +612,7 @@ impl Provider for CommandProvider {
 ///   `session_id` so the harness sees a continuing conversation (and keeps its
 ///   tool state, files, etc.) instead of being re-prompted with a stringified
 ///   transcript. Used for harnesses that report `supports_resume` in the
-///   registry — every harness on v0.21 (see [`supports_resume`]). A harness
+///   registry — every harness on v0.33 (see [`supports_resume`]). A harness
 ///   that reports no `session_id` still falls back to the inline-transcript
 ///   path, because there is no handle to continue from.
 /// * `--events` — normalized tool events (`{kind, name, input, output, index}`)
@@ -1541,7 +1541,7 @@ impl Provider for OneharnessProvider {
 }
 
 /// The harnesses oneharness's registry marks `supports_resume = true` — the
-/// whole v0.21 matrix. Mirrored rather than probed so a run costs no extra
+/// whole v0.33 matrix. Mirrored rather than probed so a run costs no extra
 /// subprocess; `supports_resume_matches_the_real_registry` (the hermetic
 /// oneharness suite) fails the moment the two disagree.
 ///
@@ -2679,7 +2679,7 @@ mod tests {
 
     #[test]
     fn supports_resume_covers_known_harnesses() {
-        // Every harness in the oneharness v0.21 registry (the drift alarm in
+        // Every harness in the oneharness v0.33 registry (the drift alarm in
         // the skilltest-oneharness-e2e suite holds this to the real
         // `oneharness list`).
         for harness in [

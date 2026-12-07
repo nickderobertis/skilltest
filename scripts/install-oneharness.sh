@@ -26,7 +26,7 @@ set -euo pipefail
 #
 # Upgrading past a release that changed the history store: `oneharness history
 # migrate` rewrites an older store in place — skilltest never does it for you.
-default_version="v0.21.3"
+default_version="v0.33.1"
 version="${1:-$default_version}"
 repo="nickderobertis/oneharness"
 dest="${ONEHARNESS_INSTALL_DIR:-$HOME/.local/bin}"
@@ -41,10 +41,11 @@ fail() { printf 'install-oneharness: %s\n' "$1" >&2; exit 1; }
 command -v gh >/dev/null 2>&1 \
     || fail "needs the GitHub CLI (\`gh\`). Install it, or build oneharness from source: cargo install --git https://github.com/$repo --tag $version --locked"
 
+# The hosts the targeted release publishes a prebuilt for; it ships none for
+# Intel macOS, which falls to the build-from-source hint.
 os="$(uname -s)"; arch="$(uname -m)"
 case "$os/$arch" in
     Darwin/arm64)          target="aarch64-apple-darwin" ;;
-    Darwin/x86_64)         target="x86_64-apple-darwin" ;;
     Linux/x86_64)          target="x86_64-unknown-linux-gnu" ;;
     Linux/aarch64|Linux/arm64) target="aarch64-unknown-linux-gnu" ;;
     *) fail "unsupported host $os/$arch — build from source: cargo install --git https://github.com/$repo --tag $version --locked" ;;
