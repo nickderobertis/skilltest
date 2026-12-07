@@ -44,11 +44,11 @@ asking; surface the rest as follow-ups (see "After the main task").
 ## Stack and composition
 
 Composed from the `create-repo` skill's references (dero-skills v1.61.3, first
-composed at v1.47.3) rather than one template — `compose_repo_plan.py --shape cli
---language rust --language python --language typescript --language bash
---releasing`, plus `shapes/library.md` (the composer keeps only the last
-`--shape`). What was pulled in, and why:
+composed at v1.47.3) — `compose_repo_plan.py --shape cli --language rust
+--language python --language typescript --language bash --releasing` plus
+`shapes/library.md` (the composer keeps only the last `--shape`):
 
+- **References composed:** base.md, project-graph.md, shapes/cli.md, shapes/library.md, languages/rust.md, languages/python.md, languages/typescript.md, languages/bash.md, intersections/rust-cli.md, intersections/python-cli.md, ci.md, llmlint.md, releasing.md, tools/onebudgetspec.md
 - **Always: `base.md`, `project-graph.md`, `ci.md`, `llmlint.md`,
   `tools/onebudgetspec.md`.** The invariants below; an Nx graph split by tier
   and cost; clean checkout → `just bootstrap` → `just check` on Linux/macOS with
