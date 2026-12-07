@@ -4,7 +4,7 @@
   "namedInputs": {
     "default": [
       "{projectRoot}/**/*",
-      "!{projectRoot}/.telemetry/**/*",
+      "!{projectRoot}/telemetry/**/*",
       "{workspaceRoot}/release-platforms.toml",
       "{workspaceRoot}/release-targets.toml",
       "{workspaceRoot}/screencomp.toml",
@@ -29,6 +29,7 @@
     "test": {
       "executor": "nx:run-commands",
       "cache": false,
+      "outputs": ["{projectRoot}/telemetry/macos-policy.json"],
       "options": {
         "command": "node --test .github/tests/*.test.mjs"
       }
@@ -55,8 +56,10 @@
       }
     },
     "budgets": {
+      "metadata": {
+        "description": "Both budgets are deterministic reported figures over the workflow graph, so the target is cached (nx.json's budgets default): its key covers this tree and the telemetry the test writes, which carries the digest of every source it read."
+      },
       "executor": "nx:run-commands",
-      "cache": false,
       "dependsOn": ["test"],
       "options": {
         "command": "bunx onebudgetspec check .github/budgets.yaml"

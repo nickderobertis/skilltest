@@ -209,9 +209,9 @@ test("actual workflow graph across the complete workload records telemetry", (t)
     lifecycle.runs.push(...releasePR);
     assert.ok(lifecycle.runs.length > 0, `${diff}/${ownership}`);
   }
-  mkdirSync(".github/.telemetry", { recursive: true });
+  mkdirSync(".github/telemetry", { recursive: true });
   writeFileSync(
-    ".github/.telemetry/macos-policy.json",
+    ".github/telemetry/macos-policy.json",
     `${JSON.stringify(
       { schema_version: 2, sourceDigest: sourceDigest(), scenarios, runs, lifecycles },
       null,
@@ -484,7 +484,7 @@ test("budget reporters consume recorded telemetry and refuse stale/missing input
         "--metric",
         metric,
         "--telemetry",
-        ".github/.telemetry/macos-policy.json",
+        ".github/telemetry/macos-policy.json",
       ],
       { encoding: "utf8" },
     );
@@ -498,15 +498,15 @@ test("budget reporters consume recorded telemetry and refuse stale/missing input
       "--metric",
       "jobs-per-run",
       "--telemetry",
-      ".github/.telemetry/missing.json",
+      ".github/telemetry/missing.json",
     ],
     { encoding: "utf8" },
   );
   assert.notEqual(missing.status, 0);
   writeFileSync(
-    ".github/.telemetry/stale.json",
+    ".github/telemetry/stale.json",
     JSON.stringify({
-      ...JSON.parse(readFileSync(".github/.telemetry/macos-policy.json", "utf8")),
+      ...JSON.parse(readFileSync(".github/telemetry/macos-policy.json", "utf8")),
       sourceDigest: "stale",
     }),
   );
@@ -517,7 +517,7 @@ test("budget reporters consume recorded telemetry and refuse stale/missing input
       "--metric",
       "jobs-per-run",
       "--telemetry",
-      ".github/.telemetry/stale.json",
+      ".github/telemetry/stale.json",
     ],
     { encoding: "utf8" },
   );
@@ -596,7 +596,7 @@ const checkBudgets = (...paths) => {
 
 // llmlint: ignore[shell_test_tiers_stay_split] This task mandates real subprocess boundaries in the deterministic workflow-recording target; these are integrated contract proofs without external-service or model probes.
 test("onebudgetspec alone judges an induced matrix expansion", () => {
-  const original = JSON.parse(readFileSync(".github/.telemetry/macos-policy.json", "utf8"));
+  const original = JSON.parse(readFileSync(".github/telemetry/macos-policy.json", "utf8"));
   const mutated = structuredClone(graph);
   const platforms = JSON.parse(
     execFileSync(
@@ -615,7 +615,7 @@ test("onebudgetspec alone judges an induced matrix expansion", () => {
   const run = resolveRun(mutated, "ci.yml", e, { macosRequired: true });
   const induced = structuredClone(original);
   induced.runs.find((r) => r.id === "pr-synchronize/source/same-repository:ci.yml").jobs = run.rows;
-  writeFileSync(".github/.telemetry/induced-matrix.json", JSON.stringify(induced));
+  writeFileSync(".github/telemetry/induced-matrix.json", JSON.stringify(induced));
   const registered = YAML.parse(readFileSync(".github/budgets.yaml", "utf8"));
   for (const budget of registered.budgets)
     budget.command = [
@@ -624,10 +624,10 @@ test("onebudgetspec alone judges an induced matrix expansion", () => {
       "--metric",
       budget.command[3],
       "--telemetry",
-      ".github/.telemetry/induced-matrix.json",
+      ".github/telemetry/induced-matrix.json",
     ];
-  writeFileSync(".github/.telemetry/induced-budgets.yaml", YAML.stringify(registered));
-  const result = checkBudgets(".github/.telemetry/induced-budgets.yaml");
+  writeFileSync(".github/telemetry/induced-budgets.yaml", YAML.stringify(registered));
+  const result = checkBudgets(".github/telemetry/induced-budgets.yaml");
   assert.equal(result.status, 1, result.stderr);
   assert.equal(result.verdicts["skilltest-macos-jobs-per-run"], "over");
   const downstream = structuredClone(graph);
@@ -641,11 +641,11 @@ test("onebudgetspec alone judges an induced matrix expansion", () => {
   const lifecycle = structuredClone(original);
   lifecycle.runs.find((r) => r.id === "downstream/source/same-repository:release.yml").jobs =
     extra.rows;
-  writeFileSync(".github/.telemetry/induced-lifecycle.json", JSON.stringify(lifecycle));
+  writeFileSync(".github/telemetry/induced-lifecycle.json", JSON.stringify(lifecycle));
   for (const budget of registered.budgets)
-    budget.command[5] = ".github/.telemetry/induced-lifecycle.json";
-  writeFileSync(".github/.telemetry/induced-budgets.yaml", YAML.stringify(registered));
-  const overLifecycle = checkBudgets(".github/.telemetry/induced-budgets.yaml");
+    budget.command[5] = ".github/telemetry/induced-lifecycle.json";
+  writeFileSync(".github/telemetry/induced-budgets.yaml", YAML.stringify(registered));
+  const overLifecycle = checkBudgets(".github/telemetry/induced-budgets.yaml");
   assert.equal(overLifecycle.status, 1, overLifecycle.stderr);
   assert.equal(overLifecycle.verdicts["skilltest-macos-runs-per-change"], "over");
   // The control: the committed graph measures below each induced one. Whether it is
@@ -752,7 +752,7 @@ test("onebudgetspec alone judges an induced matrix expansion", () => {
   ]) {
     const malformed = structuredClone(original);
     mutate(malformed);
-    writeFileSync(".github/.telemetry/malformed.json", JSON.stringify(malformed));
+    writeFileSync(".github/telemetry/malformed.json", JSON.stringify(malformed));
     const invalid = spawnSync(
       process.execPath,
       [
@@ -760,7 +760,7 @@ test("onebudgetspec alone judges an induced matrix expansion", () => {
         "--metric",
         "jobs-per-run",
         "--telemetry",
-        ".github/.telemetry/malformed.json",
+        ".github/telemetry/malformed.json",
       ],
       { encoding: "utf8" },
     );
@@ -1047,7 +1047,7 @@ test("ci.yml's classify step, as wired, classifies the PR's own base and head", 
   // tooling packages are linked rather than copied.
   cpSync(".github", join(h.dir, ".github"), {
     recursive: true,
-    filter: (src) => !/[/\\](node_modules|\.telemetry|\.tools)$/.test(src),
+    filter: (src) => !/[/\\](node_modules|telemetry|\.tools)$/.test(src),
   });
   symlinkSync(resolve(".github/node_modules"), join(h.dir, ".github", "node_modules"));
   const step = graph["ci.yml"].jobs.policy.steps.find((s) => s.id === "classify");

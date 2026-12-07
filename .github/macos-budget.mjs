@@ -31,7 +31,7 @@ try {
   const { metric, path } = invocation;
   // A path passed from budgets.yaml is relative to .github; the public command uses the root.
   const telemetry = validateTelemetry(
-    JSON.parse(readFileSync(path.startsWith(".telemetry/") ? `.github/${path}` : path, "utf8")),
+    JSON.parse(readFileSync(path.startsWith("telemetry/") ? `.github/${path}` : path, "utf8")),
   );
   if (telemetry.schema_version !== 2 || telemetry.sourceDigest !== sourceDigest())
     throw new Error("missing or stale workflow telemetry; run github-workflows:test");
