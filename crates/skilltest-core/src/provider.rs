@@ -23,7 +23,8 @@ use crate::error::{Error, ProviderErrorKind, Result};
 use crate::eval::JudgeValue;
 use crate::mock::{parse_spy_log, MockCall, MockPlan};
 use crate::protocol::{
-    JudgeResponse, MocksPayload, ProviderRequest, RespondResponse, SkillPayload, UserResponse,
+    JudgeResponse, JudgeScale, MocksPayload, ProviderRequest, RespondResponse, SkillPayload,
+    UserResponse,
 };
 
 /// A borrowed view of the skill under test, as sent to the provider.
@@ -479,16 +480,18 @@ impl Provider for CommandProvider {
         query: &JudgeQuery<'_>,
         messages: &[Message],
     ) -> Result<JudgeVerdict> {
-        let (min, max) = match query.scale {
-            Some((lo, hi)) => (Some(lo), Some(hi)),
-            None => (None, None),
+        let scale = match query.kind {
+            JudgeKind::Boolean => JudgeScale::Boolean,
+            JudgeKind::Numeric => {
+                // The same default scale the oneharness judge applies.
+                let (min, max) = query.scale.unwrap_or((0.0, 10.0));
+                JudgeScale::Numeric { min, max }
+            }
         };
         let request = ProviderRequest::Judge {
             model,
-            kind: query.kind,
+            scale,
             criterion: query.criterion,
-            min,
-            max,
             messages,
         };
         let payload: JudgeResponse = self.call(&request, "judge")?;
@@ -2480,15 +2483,29 @@ mod tests {
     fn request_serializes_with_op_tag() {
         let req = ProviderRequest::Judge {
             model: "m",
-            kind: JudgeKind::Numeric,
+            scale: JudgeScale::Numeric {
+                min: 0.0,
+                max: 10.0,
+            },
             criterion: "polite",
-            min: Some(0.0),
-            max: Some(10.0),
             messages: &[],
         };
-        let json = serde_json::to_string(&req).unwrap();
-        assert!(json.contains("\"op\":\"judge\""));
-        assert!(json.contains("\"kind\":\"numeric\""));
+        let json: serde_json::Value = serde_json::to_value(&req).unwrap();
+        assert_eq!(json["op"], "judge");
+        assert_eq!(json["kind"], "numeric");
+        assert_eq!(
+            (json["min"].as_f64(), json["max"].as_f64()),
+            (Some(0.0), Some(10.0))
+        );
+        let boolean = ProviderRequest::Judge {
+            model: "m",
+            scale: JudgeScale::Boolean,
+            criterion: "polite",
+            messages: &[],
+        };
+        let json = serde_json::to_value(&boolean).unwrap();
+        assert_eq!(json["kind"], "boolean");
+        assert!(json.get("min").is_none() && json.get("max").is_none());
     }
 
     #[test]

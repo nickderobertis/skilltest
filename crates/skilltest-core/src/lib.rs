@@ -43,8 +43,8 @@ pub use mock::{
     MockPlan, MockSet, StubOutput, StubResponse, StubSpec,
 };
 pub use protocol::{
-    JudgeResponse, MocksPayload, ProviderRequest, ProviderResponse, RespondResponse, SkillPayload,
-    UserResponse,
+    JudgeResponse, JudgeScale, MocksPayload, ProviderRequest, ProviderResponse, RespondResponse,
+    SkillPayload, UserResponse,
 };
 pub use provider::{
     supports_resume, ApiJudgeProvider, AssistantTurn, CommandProvider, JudgeKind, JudgeQuery,

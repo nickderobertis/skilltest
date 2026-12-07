@@ -100,36 +100,12 @@
           "description": "The natural-language criterion to judge.",
           "type": "string"
         },
-        "kind": {
-          "description": "Whether the verdict is a boolean or a number.",
-          "allOf": [
-            {
-              "$ref": "#/definitions/JudgeKind"
-            }
-          ]
-        },
-        "max": {
-          "description": "The numeric scale's upper bound (numeric judgements only).",
-          "type": [
-            "number",
-            "null"
-          ],
-          "format": "double"
-        },
         "messages": {
           "description": "The transcript to judge.",
           "type": "array",
           "items": {
             "$ref": "#/definitions/Message"
           }
-        },
-        "min": {
-          "description": "The numeric scale's lower bound (numeric judgements only).",
-          "type": [
-            "number",
-            "null"
-          ],
-          "format": "double"
         },
         "model": {
           "description": "The judge's model.",
@@ -140,24 +116,55 @@
           "const": "judge"
         }
       },
+      "oneOf": [
+        {
+          "description": "A pass/fail verdict.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "boolean"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "A number on the scale.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "numeric"
+            },
+            "max": {
+              "description": "The scale's upper bound.",
+              "type": "number",
+              "format": "double"
+            },
+            "min": {
+              "description": "The scale's lower bound.",
+              "type": "number",
+              "format": "double"
+            }
+          },
+          "required": [
+            "kind",
+            "min",
+            "max"
+          ]
+        }
+      ],
       "required": [
         "op",
         "model",
-        "kind",
         "criterion",
         "messages"
       ]
     }
   ],
   "definitions": {
-    "JudgeKind": {
-      "description": "The kind of judgement requested (`\"boolean\"`/`\"numeric\"` on the wire).",
-      "type": "string",
-      "enum": [
-        "boolean",
-        "numeric"
-      ]
-    },
     "Message": {
       "description": "A single turn in the conversation.",
       "type": "object",
