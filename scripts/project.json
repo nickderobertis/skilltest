@@ -2,6 +2,9 @@
   "name": "release-packaging",
   "implicitDependencies": ["github-workflows"],
   "tags": ["type:e2e", "lang:bash"],
+  "metadata": {
+    "description": "release-packaging is the type:e2e host-tool tier: its release journey drives real Git. Its namedInputs also list the release-target scripts its `lint` target shellchecks (ensure-github-release*, await-registry-install*, install*), only so that lint's cache keys to them; those scripts' own tests run from `just release-targets-check`."
+  },
   "namedInputs": {
     "default": [
       "{projectRoot}/stage-release-product.sh",
@@ -13,7 +16,6 @@
       "{projectRoot}/verify-staged-archives.sh",
       "{projectRoot}/release-checksums.txt",
       "{projectRoot}/check-release-checksum-docs*",
-      // llmlint: ignore[shell_test_tiers_stay_split] This project is release-packaging, itself the type:e2e host-tool tier (its release journey already drives real Git); ensure-github-release-test.sh runs from `just release-targets-check`, and listing it here only keys the lint cache to it.
       "{projectRoot}/ensure-github-release*",
       "{projectRoot}/await-registry-install*",
       "{projectRoot}/install.sh",
@@ -38,11 +40,13 @@
     "format-check": {
       "executor": "nx:run-commands",
       "options": {
-        "command": "uv run --no-sync ruff format --check scripts/stage-and-verify-release-product.py && node .github/project-format.mjs --scripts"
+        "command": "uv run --no-sync ruff format --check scripts/stage-and-verify-release-product.py && pnpm exec biome format --config-path .github scripts/project.json"
       }
     },
-    // llmlint: ignore[new_projects_keep_the_graph_uniform] The production builder journey belongs to the explicit release-product-test edge; selecting it with the ordinary test-e2e fan-out would add a slow unrelated rebuild to every workflow change.
     "packaging": {
+      "metadata": {
+        "description": "llmlint: ignore[new_projects_keep_the_graph_uniform] The production builder journey belongs to the explicit release-product-test edge; selecting it with the ordinary test-e2e fan-out would add a slow unrelated rebuild to every workflow change."
+      },
       "executor": "nx:run-commands",
       "cache": false,
       "options": {
