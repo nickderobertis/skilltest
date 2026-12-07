@@ -47,10 +47,12 @@ default:
 # The root `bun install` covers nx and the whole TS workspace (both packages);
 # the root `uv sync` covers the uv workspace (both Python packages, one lock).
 # Then the pinned pruner `pool-maintenance` runs (`pool-maintenance-tool`).
+# Every lock installs as committed and a stale one fails the bootstrap rather
+# than being re-resolved, so CI proves the locks; `just upgrade` refreshes them.
 bootstrap:
-    bun install
-    cargo fetch
-    uv sync
+    bun install --frozen-lockfile
+    cargo fetch --locked
+    uv sync --locked
     bash .github/setup-screencomp.sh
     @just pool-maintenance-tool
 

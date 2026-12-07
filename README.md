@@ -62,7 +62,7 @@ test-framework packages. You need
 `node`/[`bun`](https://bun.sh), plus [`just`](https://github.com/casey/just).
 
 ```bash
-just bootstrap   # bun install + cargo fetch + uv sync
+just bootstrap   # bun install + cargo fetch + uv sync, each as locked
 just check       # the full quality gate (format, lint, types, unit + e2e)
 ```
 

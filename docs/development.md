@@ -27,7 +27,7 @@ and the default recipes run only the projects **affected** by your change
 ## The loop
 
 ```bash
-just bootstrap   # bun install (nx + TS workspace) + cargo fetch + uv sync — works from a clean clone
+just bootstrap   # bun install (nx + TS workspace) + cargo fetch + uv sync, each as locked — works from a clean clone
 just check       # the affected tier: format, lint, types, unit + e2e over the projects your change reaches, plus the workspace gates
 just check all   # the broader tier: the same over every project (what CI runs at merge-to-main)
 just format      # auto-format all three stacks

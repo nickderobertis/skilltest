@@ -169,7 +169,7 @@ mkdir -p "$boot/.github" || fail "cannot create the bootstrap fixture under $wor
 cp "$root/justfile" "$boot/" || fail "cannot copy the justfile into $boot"
 echo "echo setup-screencomp >>'$calls'" >"$boot/.github/setup-screencomp.sh" ||
   fail "cannot write the recording screencomp setup into $boot/.github"
-setup=("$bin/bun install" "$bin/cargo fetch" "$bin/uv sync" "setup-screencomp")
+setup=("$bin/bun install --frozen-lockfile" "$bin/cargo fetch --locked" "$bin/uv sync --locked" "setup-screencomp")
 want_boot="$(printf '%s\n' "${setup[@]}" "$want_install")"
 want_boot="${want_boot%$'\n'}"
 unstub
