@@ -19,11 +19,16 @@ def _stream_fake_oneharness_config(tmp_path: Path, status: str) -> Path:
     """A config pointing the oneharness provider at a fake that speaks the
     ``run --stream`` NDJSON protocol and ends in a failed result, so the
     streaming failure path can be exercised offline."""
+    # llmlint: ignore-block[e2e_not_mocked] A wire-format stub of `oneharness`, a separately
+    # published CLI, not a reproduction of it: it tests the SDK's own handling of that output
+    # through the real built CLI. The real binary is proven by crates/skilltest-oneharness-e2e
+    # (`just test-oneharness`) and ci.yml's `live-*` jobs.
     oh = tmp_path / "oneharness"
     results = f'{{"results":[{{"status":"{status}","stderr":"deadline exceeded"}}]}}'
     line = f'{{"type":"result","report":{results}}}'
     oh.write_text(f"#!/bin/sh\ncat >/dev/null\nprintf '%s\\n' '{line}'\n")
     oh.chmod(0o755)
+    # llmlint: ignore-end[e2e_not_mocked]
     cfg = tmp_path / "skilltest.yaml"
     cfg.write_text(
         "provider:\n"

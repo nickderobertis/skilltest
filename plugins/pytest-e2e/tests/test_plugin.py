@@ -192,12 +192,17 @@ def test_provider_error_subclass_is_reexported_and_raised(
     from skilltest_pytest import SkilltestProviderError, SkilltestTimeoutError
 
     monkeypatch.delenv("SKILLTEST_PROVIDER", raising=False)
+    # llmlint: ignore-block[e2e_not_mocked] A wire-format stub of `oneharness`, a separately
+    # published CLI, not a reproduction of it: it tests the SDK's own handling of that output
+    # through the real built CLI. The real binary is proven by crates/skilltest-oneharness-e2e
+    # (`just test-oneharness`) and ci.yml's `live-*` jobs.
     oh = tmp_path / "oneharness"
     oh.write_text(
         "#!/bin/sh\ncat >/dev/null\n"
         'printf \'%s\' \'{"results":[{"status":"timeout","stderr":"deadline"}]}\'\n'
     )
     oh.chmod(0o755)
+    # llmlint: ignore-end[e2e_not_mocked]
     cfg = tmp_path / "skilltest.yaml"
     cfg.write_text(
         f"provider:\n  kind: oneharness\n  bin: {oh}\n  judge_harness: claude-code\n"

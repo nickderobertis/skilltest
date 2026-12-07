@@ -10,7 +10,6 @@
 # Needs llmlint, python3 (a local plugin server) and network (the real plugins
 # are fetched), so it stays out of `just check`. Quiet on success apart from one
 # summary line.
-# llmlint: ignore-file[new_code_lands_in_a_project] repo-level llmlint glue beside setup-llmlint.sh: it tests the root llmlint.yml and the `just lint-llm-config` recipe, which belong to no Nx project (AGENTS.md: scripts/*.sh are orchestrator-independent glue).
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

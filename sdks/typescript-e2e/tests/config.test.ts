@@ -13,12 +13,14 @@ it("reaches every schema leaf through generated partial types and the public SDK
   const oldOneharness = process.env.SKILLTEST_ONEHARNESS_BIN;
   Reflect.deleteProperty(process.env, "SKILLTEST_PROVIDER");
   try {
+    // llmlint: ignore-block[e2e_not_mocked] A wire-format stub of `oneharness`, a separately published CLI, not a reproduction of it: it tests the SDK's own handling of that output through the real built CLI. The real binary is proven by crates/skilltest-oneharness-e2e (`just test-oneharness`) and ci.yml's `live-*` jobs.
     const boundary = join(scratch, "oneharness");
     writeFileSync(
       boundary,
       `#!/bin/sh\ncat >/dev/null\nprintf '%s\\n' '{"results":[{"status":"ok","text":"hello"}]}'\n`,
     );
     chmodSync(boundary, 0o755);
+    // llmlint: ignore-end[e2e_not_mocked]
     const capture = join(scratch, "argv.json");
     const wrapper = join(scratch, "capture-cli");
     writeFileSync(

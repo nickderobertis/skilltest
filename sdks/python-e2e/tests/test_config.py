@@ -27,12 +27,17 @@ def test_schema_leaves_reach_yaml_set_environment_and_typed_overrides(
     spec.loader.exec_module(module)
     schema = json.loads((root / "schemas/config.schema.json").read_text())
     adapter = TypeAdapter(ConfigOverrides)
+    # llmlint: ignore-block[e2e_not_mocked] A wire-format stub of `oneharness`, a separately
+    # published CLI, not a reproduction of it: it tests the SDK's own handling of that output
+    # through the real built CLI. The real binary is proven by crates/skilltest-oneharness-e2e
+    # (`just test-oneharness`) and ci.yml's `live-*` jobs.
     boundary = tmp_path / "oneharness"
     boundary.write_text(
         "#!/bin/sh\ncat >/dev/null\n"
         'printf \'%s\\n\' \'{"results":[{"status":"ok","text":"hello"}]}\'\n'
     )
     boundary.chmod(0o755)
+    # llmlint: ignore-end[e2e_not_mocked]
     capture = tmp_path / "argv.json"
     wrapper = tmp_path / "capture-cli"
     wrapper.write_text(

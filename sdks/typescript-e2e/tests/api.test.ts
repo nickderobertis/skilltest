@@ -21,9 +21,11 @@ import { caseFile, requireBinaries, skillDir } from "./helpers.js";
  */
 function fakeOneharnessConfig(resultsJson: string): { config: string; cleanup: () => void } {
   const dir = mkdtempSync(join(tmpdir(), "skilltest-ts-err-"));
+  // llmlint: ignore-block[e2e_not_mocked] A wire-format stub of `oneharness`, a separately published CLI, not a reproduction of it: it tests the SDK's own handling of that output through the real built CLI. The real binary is proven by crates/skilltest-oneharness-e2e (`just test-oneharness`) and ci.yml's `live-*` jobs.
   const oh = join(dir, "oneharness");
   writeFileSync(oh, `#!/bin/sh\ncat >/dev/null\nprintf '%s' '${resultsJson}'\n`);
   chmodSync(oh, 0o755);
+  // llmlint: ignore-end[e2e_not_mocked]
   const config = join(dir, "skilltest.yaml");
   writeFileSync(
     config,
@@ -39,11 +41,13 @@ function fakeOneharnessConfig(resultsJson: string): { config: string; cleanup: (
  */
 function fakeOneharnessStreamConfig(status: string): { config: string; cleanup: () => void } {
   const dir = mkdtempSync(join(tmpdir(), "skilltest-ts-stream-err-"));
+  // llmlint: ignore-block[e2e_not_mocked] A wire-format stub of `oneharness`, a separately published CLI, not a reproduction of it: it tests the SDK's own handling of that output through the real built CLI. The real binary is proven by crates/skilltest-oneharness-e2e (`just test-oneharness`) and ci.yml's `live-*` jobs.
   const oh = join(dir, "oneharness");
   const results = `{"results":[{"status":"${status}","stderr":"deadline exceeded"}]}`;
   const line = `{"type":"result","report":${results}}`;
   writeFileSync(oh, `#!/bin/sh\ncat >/dev/null\nprintf '%s\\n' '${line}'\n`);
   chmodSync(oh, 0o755);
+  // llmlint: ignore-end[e2e_not_mocked]
   const config = join(dir, "skilltest.yaml");
   writeFileSync(
     config,

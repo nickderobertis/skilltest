@@ -106,8 +106,8 @@ def wheel_tags(wheel: Path) -> list[str]:
 # Not a marker-deselected tier: this runs unconditionally in the project's `test`
 # target, which is its whole test tier by design; the builds are local (`uv build`,
 # `uvx wheel`), as in test_wheel_typed.py.
-# llmlint: ignore-block[shell_test_tiers_stay_split] no nx project owns scripts/; every test, fixture and helper below builds or installs this member's own wheel with them, so they run in its own tier  # noqa: E501
-# llmlint: ignore[test_tiers_split_by_project_not_by_marker] no nx project owns scripts/; they package this member's wheel, so they run in its own tier  # noqa: E501
+# llmlint: ignore-block[shell_test_tiers_stay_split] the scripts belong to skilltest-scripts, but every test, fixture and helper below builds or installs this member's own wheel with them, so they run in its own tier  # noqa: E501
+# llmlint: ignore[test_tiers_split_by_project_not_by_marker] the scripts belong to skilltest-scripts, but they package this member's wheel, so they run in its own tier  # noqa: E501
 def test_dist_builds_a_tagged_wheel_per_platform_plus_pure_wheel_and_sdist(
     tmp_path: Path,
 ) -> None:
@@ -294,10 +294,14 @@ def test_verify_refuses_an_sdk_that_resolves_past_its_bundle(
     """An SDK whose resolution skips its own bundle — the regression this
     check exists for — is refused even though the bundle is present."""
     python = fresh_install(tmp_path, consumer.wheel)
+    # llmlint: ignore-block[tests_mirror_real_usage] The subject is the release verifier, not the
+    # SDK: editing the installed SDK injects the exact regression the verifier exists to catch,
+    # which no public call can produce.
     runner = installed_package(python) / "runner.py"
     source = runner.read_text()
     assert 'return _bundled_bin() or "skilltest"' in source
     runner.write_text(source.replace('return _bundled_bin() or "skilltest"', 'return "skilltest"'))
+    # llmlint: ignore-end[tests_mirror_real_usage]
 
     verified = verify(python, consumer.version, str(SKILLS / "greeter"))
 

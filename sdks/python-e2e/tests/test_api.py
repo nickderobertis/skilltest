@@ -88,9 +88,14 @@ def test_missing_binary_raises_provider_error(cases: Path) -> None:
 def _fake_oneharness_config(tmp_path: Path, results_json: str) -> Path:
     """A config pointing the oneharness provider at a scripted fake that emits
     ``results_json`` — so a classified failure can be exercised offline."""
+    # llmlint: ignore-block[e2e_not_mocked] A wire-format stub of `oneharness`, a separately
+    # published CLI, not a reproduction of it: it tests the SDK's own handling of that output
+    # through the real built CLI. The real binary is proven by crates/skilltest-oneharness-e2e
+    # (`just test-oneharness`) and ci.yml's `live-*` jobs.
     oh = tmp_path / "oneharness"
     oh.write_text(f"#!/bin/sh\ncat >/dev/null\nprintf '%s' '{results_json}'\n")
     oh.chmod(0o755)
+    # llmlint: ignore-end[e2e_not_mocked]
     cfg = tmp_path / "skilltest.yaml"
     cfg.write_text(
         "provider:\n"

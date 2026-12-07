@@ -349,6 +349,7 @@ fn hook_then_shell(rules: &std::path::Path, spy: &std::path::Path) -> (String, i
     )
 }
 
+// llmlint: ignore-block[tests_mirror_real_usage] The subject is the real oneharness hook, which no skilltest command exposes call by call: the rules it reads are compiled through skilltest-core's public MockSet API exactly as the runner compiles them, and the hook runs as the real subprocess. The CLI-level stub journeys are in skilltest-cli-e2e.
 #[test]
 #[ignore = "needs oneharness on PATH (just install-oneharness); run via just test-oneharness"]
 fn concurrent_runs_count_their_own_stub_sequences_through_the_real_hook() {
@@ -415,6 +416,7 @@ fn one_item_stub_sequence_is_a_plain_stub_through_the_real_hook() {
     assert_eq!(records.len(), 2);
     assert!(records.iter().all(|r| r.action == "stub"));
 }
+// llmlint: ignore-end[tests_mirror_real_usage]
 
 #[test]
 #[ignore = "needs oneharness on PATH (just install-oneharness); run via just test-oneharness"]
