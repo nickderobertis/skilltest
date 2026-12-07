@@ -23,8 +23,11 @@ test("real CLI verifies version-only histories and fails closed for forged/mixed
   const bot = event({ sender: { login: "github-actions[bot]" } });
   bot.pull_request.head.ref = "feature";
   assert.equal(classifyCLI(h, bot).macosRequired, true);
-  for (const malformed of ["{", "null", "[]", "{}"])
+  for (const malformed of ["{", "null", "[]", "{}"]) {
     assert.equal(classifyCLI(h, malformed).macosRequired, true);
+    // An unreadable document takes the event GitHub names; a push run's needs no Mac.
+    assert.equal(classifyCLI(h, malformed, h.release, "push").macosRequired, false);
+  }
   for (const name of [
     "push",
     "schedule",

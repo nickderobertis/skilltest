@@ -68,14 +68,30 @@ export function event(overrides = {}) {
     ...overrides,
   };
 }
-export function classifyCLI(h, eventDoc, head = h.release) {
+// The classifier reads GitHub's step variables: GITHUB_EVENT_NAME names an event
+// whose payload does not (and stands in for an unreadable one), and
+// GITHUB_OUTPUT receives its outputs. A test inheriting the runner's would judge
+// a pull-request document as whatever event ran the suite (a push to main
+// classified unreadable PRs as pushes) and write into that step's outputs, so
+// every classifier run here gets the runner's environment minus GITHUB_*, plus
+// exactly the variables the case names.
+/** @param {Record<string, string>} vars */
+export function classifierEnv(vars = {}) {
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(([name]) => !name.startsWith("GITHUB_")),
+  );
+  return { ...env, ...vars };
+}
+// `eventName` is the GITHUB_EVENT_NAME the classifier runs under: the
+// pull_request run the event documents here describe, unless a case says otherwise.
+export function classifyCLI(h, eventDoc, head = h.release, eventName = "pull_request") {
   const file = join(h.dir, ".git", "skilltest-event.json");
   writeFileSync(file, typeof eventDoc === "string" ? eventDoc : JSON.stringify(eventDoc));
   return JSON.parse(
     execFileSync(
       process.execPath,
       [script, "classify", "--event", file, "--base", h.base, "--head", head],
-      { cwd: h.dir, encoding: "utf8" },
+      { cwd: h.dir, encoding: "utf8", env: classifierEnv({ GITHUB_EVENT_NAME: eventName }) },
     ),
   );
 }
