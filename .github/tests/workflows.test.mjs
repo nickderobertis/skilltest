@@ -577,8 +577,20 @@ test("forged and unreadable PRs drive the actual graph into required Mac coverag
   }
 });
 
+// The gate's own judge: `onebudgetspec check`, the command github-workflows:budgets
+// runs, reporting each budget's verdict as JSON.
+const checkBudgets = (...paths) => {
+  const result = spawnSync("bunx", ["onebudgetspec", "check", "--json", ...paths], {
+    encoding: "utf8",
+  });
+  const verdicts = Object.fromEntries(
+    JSON.parse(result.stdout).results.map((budget) => [budget.id, budget.verdict]),
+  );
+  return { status: result.status, stderr: result.stderr, verdicts };
+};
+
 // llmlint: ignore[shell_test_tiers_stay_split] This task mandates real subprocess boundaries in the deterministic workflow-recording target; these are integrated contract proofs without external-service or model probes.
-test("SDK budget analysis alone judges an induced matrix expansion", () => {
+test("onebudgetspec alone judges an induced matrix expansion", () => {
   const original = JSON.parse(readFileSync(".github/.telemetry/macos-policy.json", "utf8"));
   const mutated = structuredClone(graph);
   const platforms = JSON.parse(
@@ -610,13 +622,9 @@ test("SDK budget analysis alone judges an induced matrix expansion", () => {
       ".github/.telemetry/induced-matrix.json",
     ];
   writeFileSync(".github/.telemetry/induced-budgets.yaml", YAML.stringify(registered));
-  const result = spawnSync(
-    process.execPath,
-    [".github/check-budgets.mjs", ".github/.telemetry/induced-budgets.yaml"],
-    { encoding: "utf8" },
-  );
+  const result = checkBudgets(".github/.telemetry/induced-budgets.yaml");
   assert.equal(result.status, 1, result.stderr);
-  assert.match(result.stdout, /jobs-per-run: over/);
+  assert.equal(result.verdicts["skilltest-macos-jobs-per-run"], "over");
   const downstream = structuredClone(graph);
   downstream["release.yml"].jobs.upload["runs-on"] = "macos-14";
   const extra = resolveRun(
@@ -632,16 +640,12 @@ test("SDK budget analysis alone judges an induced matrix expansion", () => {
   for (const budget of registered.budgets)
     budget.command[5] = ".github/.telemetry/induced-lifecycle.json";
   writeFileSync(".github/.telemetry/induced-budgets.yaml", YAML.stringify(registered));
-  const overLifecycle = spawnSync(
-    process.execPath,
-    [".github/check-budgets.mjs", ".github/.telemetry/induced-budgets.yaml"],
-    { encoding: "utf8" },
-  );
+  const overLifecycle = checkBudgets(".github/.telemetry/induced-budgets.yaml");
   assert.equal(overLifecycle.status, 1, overLifecycle.stderr);
-  assert.match(overLifecycle.stdout, /runs-per-change: over/);
-  const within = spawnSync(process.execPath, [".github/check-budgets.mjs"], { encoding: "utf8" });
+  assert.equal(overLifecycle.verdicts["skilltest-macos-runs-per-change"], "over");
+  const within = checkBudgets(".github/budgets.yaml");
   assert.equal(within.status, 0, within.stderr);
-  assert.match(within.stdout, /within/);
+  assert.deepEqual(new Set(Object.values(within.verdicts)), new Set(["within"]));
   const manual = original.runs.find((r) => r.manual).id;
   for (const [mutate, message] of [
     [(t) => t.lifecycles[0].runs.push("missing-run"), /unresolved lifecycle run/],

@@ -49,7 +49,7 @@ uploaded once the tag's registry publish completes, creating the GitHub Release 
 semantic-release has not, so they never depend on its GitHub step.
 
 The SDKs bundle the CLI, so `pip install skilltest-sdk` or
-`pnpm add @skill-test/sdk` needs no separate binary on any of those platforms:
+`npm install @skill-test/sdk` needs no separate binary on any of those platforms:
 PyPI serves a platform wheel per target (`manylinux`, `macosx`, `win_amd64`,
 `win_arm64`) and npm a `@skill-test/cli-<os>-<arch>` package per target
 (`linux` and `win32` × `x64`, `arm64`, plus `darwin-arm64`).
@@ -59,10 +59,10 @@ PyPI serves a platform wheel per target (`manylinux`, `macosx`, `win_amd64`,
 skilltest is a Rust workspace with Python and TypeScript SDKs and
 test-framework packages. You need
 `cargo` (+ `cargo-nextest`), [`uv`](https://docs.astral.sh/uv/), and
-`node`/[`pnpm`](https://pnpm.io), plus [`just`](https://github.com/casey/just).
+`node`/[`bun`](https://bun.sh), plus [`just`](https://github.com/casey/just).
 
 ```bash
-just bootstrap   # cargo fetch + uv sync + pnpm install
+just bootstrap   # bun install + cargo fetch + uv sync
 just check       # the full quality gate (format, lint, types, unit + e2e)
 ```
 

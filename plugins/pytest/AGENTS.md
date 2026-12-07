@@ -6,7 +6,7 @@ of `*.skilltest.yaml` files as test items, built on — and re-exporting —
 
 <!-- llmlint: ignore-block[agents_md_durable_and_terse] Every project's AGENTS.md states what it proves, what it depends on and how to run it (AGENTS.md "Conventions"); these bullets are that required record for this project — the entry point a reader of this subtree needs — not a copy of its tests or targets. -->
 
-- **What it proves.** `pnpm exec nx run skilltest-pytest:test-e2e` runs pytest
+- **What it proves.** `bunx nx run skilltest-pytest:test-e2e` runs pytest
   over the plugin against the real built CLI and the fake provider: collection,
   a failing case's report, the publish step, the uv workspace's single lock
   (including that `scripts/set-version.sh` moves both members and the lock), and

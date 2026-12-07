@@ -111,7 +111,7 @@ gen_python case
 gen_python error
 
 # TypeScript: type declarations via json-schema-to-typescript (pinned in
-# pnpm-lock.yaml). Types only by design — the drift gate is what guarantees
+# bun.lock). Types only by design — the drift gate is what guarantees
 # the shape, so the SDK does not re-validate it at runtime.
 ts_banner=$(cat <<'BANNER'
 /* eslint-disable -- Generated schema declarations are checked by tsc and contract drift; hand-written lint rewrites would violate the Rust contract. */
@@ -125,11 +125,11 @@ BANNER
 
 gen_typescript() {
   local name="$1"
-  pnpm --filter @skill-test/sdk --silent exec json2ts \
+  ( cd sdks/typescript && bunx json2ts \
     -i "$stage/schemas/$name.schema.json" \
     -o "$stage/sdks/typescript/src/generated/$name.ts" \
     --additionalProperties false \
-    --bannerComment "$ts_banner"
+    --bannerComment "$ts_banner" )
 }
 gen_typescript config
 gen_typescript config_overrides

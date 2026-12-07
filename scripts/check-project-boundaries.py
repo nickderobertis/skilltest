@@ -181,7 +181,7 @@ def main(argv: list[str]) -> int:
     except (OSError, ValueError) as exc:
         print(
             f"check-project-boundaries: cannot read the nx graph from {argv[1]}: {exc}; "
-            "regenerate it with `pnpm exec nx graph --file=<path>.json`",
+            "regenerate it with `bunx nx graph --file=<path>.json`",
             file=sys.stderr,
         )
         return 2

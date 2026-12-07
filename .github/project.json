@@ -36,19 +36,19 @@
     "lint": {
       "executor": "nx:run-commands",
       "options": {
-        "command": "uv run --frozen actionlint .github/workflows/visual-docs.yml .github/workflows/ci.yml .github/workflows/publish.yml .github/workflows/release.yml .github/workflows/bundle-smoke.yml && pnpm exec biome lint --config-path .github .github/*.mjs .github/tests/*.mjs"
+        "command": "uv run --frozen actionlint .github/workflows/visual-docs.yml .github/workflows/ci.yml .github/workflows/publish.yml .github/workflows/release.yml .github/workflows/bundle-smoke.yml && bunx biome lint --config-path .github .github/*.mjs .github/tests/*.mjs"
       }
     },
     "format-check": {
       "executor": "nx:run-commands",
       "options": {
-        "command": "pnpm exec biome format --config-path .github .github/*.mjs .github/tests/*.mjs .github/package.json .github/reusable-workflows.json .github/project.json"
+        "command": "bunx biome format --config-path .github .github/*.mjs .github/tests/*.mjs .github/package.json .github/reusable-workflows.json .github/project.json"
       }
     },
     "typecheck": {
       "executor": "nx:run-commands",
       "options": {
-        "command": "pnpm exec tsc -p .github/tsconfig.json"
+        "command": "bunx tsc -p .github/tsconfig.json"
       }
     },
     "budgets": {
@@ -56,7 +56,7 @@
       "cache": false,
       "dependsOn": ["test"],
       "options": {
-        "command": "node .github/check-budgets.mjs"
+        "command": "bunx onebudgetspec check .github/budgets.yaml"
       }
     }
   }

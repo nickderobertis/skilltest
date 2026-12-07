@@ -46,13 +46,9 @@ beforeAll(() => {
   const sdk = join(consumer, "node_modules", "@skill-test", "sdk");
   mkdirSync(sdk, { recursive: true });
   copyFileSync(join(SDK, "package.json"), join(sdk, "package.json"));
-  execFileSync(
-    "pnpm",
-    ["exec", "tsc", "-p", "tsconfig.build.json", "--outDir", join(sdk, "dist")],
-    {
-      cwd: SDK,
-    },
-  );
+  execFileSync("bunx", ["tsc", "-p", "tsconfig.build.json", "--outDir", join(sdk, "dist")], {
+    cwd: SDK,
+  });
 
   const host = join(consumer, "node_modules", ...platformPackage().split("/"));
   mkdirSync(join(host, "bin"), { recursive: true });
@@ -82,7 +78,7 @@ function copyOfConsumer(tag: string): { dir: string; hostBin: string } {
 
 function verify(args: string[], options: { cwd?: string; path?: string } = {}) {
   const env = { ...process.env, PATH: options.path ?? process.env.PATH ?? "" };
-  // A consumer has neither the gate's SKILLTEST_BIN nor the NODE_PATH `pnpm exec` sets,
+  // A consumer has neither the gate's SKILLTEST_BIN nor the NODE_PATH a package runner may set,
   // which would let the workspace's own packages answer for the consumer's.
   Reflect.deleteProperty(env, "SKILLTEST_BIN");
   Reflect.deleteProperty(env, "NODE_PATH");

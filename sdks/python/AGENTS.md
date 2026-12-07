@@ -7,7 +7,7 @@ contract into Pydantic models. No framework code — pytest support lives in
 
 <!-- llmlint: ignore-block[agents_md_durable_and_terse] Every project's AGENTS.md states what it proves, what it depends on and how to run it (AGENTS.md "Conventions"); these bullets are that required record for this project — the entry point a reader of this subtree needs — not a copy of its tests or targets. -->
 
-- **What it proves.** `pnpm exec nx run skilltest-sdk:test-e2e` runs the pytest
+- **What it proves.** `bunx nx run skilltest-sdk:test-e2e` runs the pytest
   suite against the real built CLI and the fake provider
   (`SKILLTEST_BIN`/`SKILLTEST_PROVIDER` point at `target/debug`): `run_skill`,
   streaming, the case builders against the kitchen-sink golden, mocks/spies,

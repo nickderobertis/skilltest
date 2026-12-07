@@ -59,22 +59,20 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@v5
 
-      - name: Install pnpm
-        uses: pnpm/action-setup@v4
+      - name: Install bun
+        uses: oven-sh/setup-bun@v2
         with:
-          package_json_file: package.json
+          bun-version-file: package.json
 
       - name: Install Node
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: pnpm
-          cache-dependency-path: pnpm-lock.yaml
 
       # semantic-release + the prepare step (scripts/set-version.sh) need the JS deps
       # and a warm cargo registry so `cargo update` can resolve.
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        run: bun install --frozen-lockfile
 
       - name: Warm the cargo registry
         run: cargo fetch
@@ -86,4 +84,4 @@ jobs:
           GIT_AUTHOR_EMAIL: release@users.noreply.github.com
           GIT_COMMITTER_NAME: skilltest-release
           GIT_COMMITTER_EMAIL: release@users.noreply.github.com
-        run: pnpm exec semantic-release
+        run: bunx semantic-release

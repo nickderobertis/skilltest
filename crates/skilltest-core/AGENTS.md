@@ -8,7 +8,7 @@ and the Rust types that are the single source of truth for the JSON contract
 
 <!-- llmlint: ignore-block[agents_md_durable_and_terse] Every project's AGENTS.md states what it proves, what it depends on and how to run it (AGENTS.md "Conventions"); these bullets are that required record for this project — the entry point a reader of this subtree needs — not a copy of its tests or targets. -->
 
-- **What it proves.** `pnpm exec nx run skilltest-core:test` runs the unit
+- **What it proves.** `bunx nx run skilltest-core:test` runs the unit
   suites inside `src/`: the conversation loop, eval scoring, mock
   compilation/matching, config and case parsing, provider response parsing —
   against in-process fakes. The CLI's binary e2e and the whole-workspace

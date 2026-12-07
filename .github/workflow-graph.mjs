@@ -130,8 +130,8 @@ export function sourceDigest() {
       "release-platforms.toml",
       "release-targets.toml",
       "screencomp.toml",
-      "pnpm-lock.yaml",
-      "pnpm-workspace.yaml",
+      "bun.lock",
+      "package.json",
     ],
     { encoding: "utf8" },
   )

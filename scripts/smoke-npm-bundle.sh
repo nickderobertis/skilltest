@@ -7,7 +7,7 @@
 #
 #   scripts/smoke-npm-bundle.sh <rust-target> <cli-binary> <fake-provider>
 #
-# Assumes `pnpm install` has run at the repo root (workspace deps available).
+# Assumes `bun install` has run at the repo root (workspace deps available).
 # Quiet on success; on failure the vitest output is the diagnosis.
 set -euo pipefail
 
@@ -42,11 +42,12 @@ trap 'rm -rf "$work"' EXIT
 
 # 1. Stage the binary into the matching platform package and pack all three
 #    publishable packages. The platform package packs with `npm` so the binary
-#    keeps its executable bit (pnpm pack drops it); the SDK + plugin pack with
-#    `pnpm` so their workspace:* deps rewrite to versions (npm would not).
+#    keeps its executable bit; the SDK + plugin pack with `bun pm pack`, the
+#    command the release publishes them through, so their workspace:* deps
+#    rewrite to versions (npm would not).
 pkgdir="$(bash scripts/stage-npm-binary.sh "$target" "$cli")"
-pnpm --filter @skill-test/sdk build >/dev/null
-pnpm --filter @skill-test/vitest build >/dev/null
+bun run --filter @skill-test/sdk build >/dev/null
+bun run --filter @skill-test/vitest build >/dev/null
 if [ -n "${4:-}" ]; then
   cp "$4"/skill-test-cli-*.tgz "$work/" || {
     echo 'npm bundle smoke: cannot copy staged carrier; check that staging produced a readable tarball and scratch space is writable' >&2
@@ -58,8 +59,8 @@ else
     exit 1
   }
 fi
-( cd sdks/typescript && pnpm pack --pack-destination "$work" >/dev/null )
-( cd plugins/vitest && pnpm pack --pack-destination "$work" >/dev/null )
+( cd sdks/typescript && bun pm pack --quiet --destination "$work" >/dev/null )
+( cd plugins/vitest && bun pm pack --quiet --destination "$work" >/dev/null )
 
 # 2. Fresh consumer project: install the three tarballs + vitest. The non-host
 #    platform packages are unpublished, but they are optionalDependencies so npm

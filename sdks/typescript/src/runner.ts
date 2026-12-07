@@ -111,7 +111,7 @@ export function bundledBin(): string | undefined {
   }
 }
 
-// Some packers (pnpm pack) drop the executable bit; restore it best-effort. The
+// Some packers drop the executable bit; restore it best-effort. The
 // platform packages publish via `npm` (which preserves +x), so this only matters
 // as a fallback — and a read-only install keeps the packed mode regardless.
 function ensureExecutable(bin: string): void {

@@ -14,7 +14,7 @@
       },
       "executor": "nx:run-commands",
       "options": {
-        "command": "pnpm exec onebudgetspec check pool-maintenance/budgets.yaml --label host"
+        "command": "bunx onebudgetspec check pool-maintenance/budgets.yaml --label host"
       }
     }
   }

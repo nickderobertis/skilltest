@@ -12,9 +12,9 @@
 # the workspace-level gates that always run — contract drift, release targets,
 # module boundaries, workflow routing, the base derivation, Rust coverage. `just bootstrap` must work
 # from a clean clone. Requires `cargo` (+ `cargo-nextest`, `cargo-llvm-cov`),
-# `uv`, `pnpm`/`node`, `jq`, and `python3` 3.11+.
+# `uv`, `bun`/`node`, `jq`, and `python3` 3.11+.
 
-nx := "pnpm exec nx"
+nx := "bunx nx"
 
 # The affected tier's selection: `nx affected` against the commit
 # scripts/nx-base.sh derives — NX_BASE when it is a plain ref or SHA that
@@ -44,11 +44,11 @@ default:
     @just --list
 
 # Set up the project from a clean clone: install nx + per-stack dependencies.
-# The root `pnpm install` covers nx and the whole TS workspace (both packages);
+# The root `bun install` covers nx and the whole TS workspace (both packages);
 # the root `uv sync` covers the uv workspace (both Python packages, one lock).
 # Then the pinned pruner `pool-maintenance` runs (`pool-maintenance-tool`).
 bootstrap:
-    pnpm install
+    bun install
     cargo fetch
     uv sync
     bash .github/setup-screencomp.sh
@@ -63,7 +63,7 @@ pool-maintenance-tool:
 # Install nx and the TS workspace exactly as locked — the slice of `bootstrap` a
 # CI job needs to run an nx recipe (the live suites) without the Python stack.
 bootstrap-node:
-    pnpm install --frozen-lockfile
+    bun install --frozen-lockfile
 
 # The quality gate; fails on any issue (no warnings-only mode). `tier` selects
 # which projects run the per-project targets (format, lint, type check, unit,
@@ -71,6 +71,7 @@ bootstrap-node:
 #   affected (default) — the projects this change can reach; what a PR runs.
 #   all                — every project; the broader-tier sweep CI runs at
 #                        merge-to-main, ahead of the release.
+# The `budgets` recipe runs first, at the same tier (every budgets.yaml).
 # Live projects are excluded from both. Their code still lints here (compile-
 # but-skip: the live tier must not rot), but no live suite runs from this
 # recipe. Then the workspace-level gates (contract, release targets, module
@@ -79,7 +80,7 @@ bootstrap-node:
 # the tier itself, so a mistyped one aborts before anything runs, and the
 # affected tier derives its base first, so a bad NX_BASE fails closed before any
 # gate spends time.
-check tier="affected":
+check tier="affected": (budgets tier)
     @{{ if tier == "affected" { "bash scripts/nx-base.sh >/dev/null" } else if tier == "all" { "true" } else { error("unknown tier '" + tier + "' — use 'affected' (the default) or 'all'") } }}
     @just contract-check
     @just release-targets-check
@@ -87,7 +88,7 @@ check tier="affected":
     @just workflows-lint
     @just workflows-check
     @just base-check
-    {{ if tier == "all" { "pnpm exec nx run-many" } else { affected } }} -t format-check lint typecheck test test-e2e budgets --exclude={{live}}
+    {{ if tier == "all" { nx + " run-many" } else { affected } }} -t format-check lint typecheck test test-e2e --exclude={{live}}
     {{nx}} run-many -t lint format-check --projects={{live}}
     @just coverage
     @echo "check ({{tier}}): all gates passed"
@@ -104,14 +105,14 @@ pool-maintenance:
     @command -v cargo-prune-superseded >/dev/null || { echo "pool-maintenance: cargo-prune-superseded not found; run \`just bootstrap\` to install the pinned release" >&2; exit 1; }
     @cargo-prune-superseded --keep-within 2d target
 
-# The onebudgetspec budgets at a tier: every project's `budgets` and
-# `budgets-host` targets, then the root `budgets.yaml` where one exists. `check`
-# does not depend on this recipe: it runs the deterministic `budgets` targets
-# itself, while the host-labelled budgets read this host's clock and the
-# pool-maintenance measurement builds the workspace twice.
+# The onebudgetspec budgets `check` runs at its tier: every project's `budgets`
+# and `budgets-host` targets (the host-labelled ones read this host's clock, and
+# the pool-maintenance measurement builds the workspace twice), then the root
+# `budgets.yaml` where one exists, leaving out the `release-tail` budgets a
+# release reports and the `host-variable` one a gate run warns on.
 budgets tier="affected":
     {{ if tier == "all" { nx + " run-many" } else if tier == "affected" { affected } else { error("unknown tier '" + tier + "' — use 'affected' (the default) or 'all'") } }} -t budgets budgets-host --exclude={{live}}
-    @[ ! -f budgets.yaml ] || pnpm exec onebudgetspec check budgets.yaml
+    @[ ! -f budgets.yaml ] || bunx onebudgetspec check budgets.yaml --exclude-label release-tail --exclude-label host-variable
 
 # Build the artifacts for affected projects (Rust CLI + fake provider, TS dist).
 build:
@@ -165,7 +166,7 @@ release-probe-live:
 # project's `type:*`/`lang:*` tags and every graph edge against the allowed
 # edges, read from the graph nx computes — plus the checker's own red/green test.
 boundaries-check:
-    @tmp="$(mktemp -d)" || { echo "boundaries-check: cannot create a scratch dir; check that \$TMPDIR is writable" >&2; exit 1; }; trap 'rm -rf "$tmp" || echo "boundaries-check: could not remove $tmp; delete it by hand" >&2' EXIT; {{nx}} graph --file="$tmp/graph.json" >/dev/null || { echo "boundaries-check: nx could not write the project graph; run \`pnpm exec nx graph --file=graph.json\` to see why" >&2; exit 1; }; python3 scripts/check-project-boundaries.py "$tmp/graph.json" >/dev/null
+    @tmp="$(mktemp -d)" || { echo "boundaries-check: cannot create a scratch dir; check that \$TMPDIR is writable" >&2; exit 1; }; trap 'rm -rf "$tmp" || echo "boundaries-check: could not remove $tmp; delete it by hand" >&2' EXIT; {{nx}} graph --file="$tmp/graph.json" >/dev/null || { echo "boundaries-check: nx could not write the project graph; run \`bunx nx graph --file=graph.json\` to see why" >&2; exit 1; }; python3 scripts/check-project-boundaries.py "$tmp/graph.json" >/dev/null
     @python3 scripts/check-project-boundaries-test.py >/dev/null
 
 # Workflow-routing gate (part of every `just check` tier; workspace-level): which
@@ -173,7 +174,7 @@ boundaries-check:
 # sweep + live suites gating the release, the `chore(release):` commit running
 # nothing, the tag workflows — that rust-toolchain.toml provisions exactly the
 # targets the build matrices name, and that every step running an Nx-invoking
-# recipe installs pnpm and the locked workspace first; then its own test.
+# recipe installs bun and the locked workspace first; then its own test.
 # Needs `uv`.
 workflows-check:
     @uv run --quiet --script scripts/check-workflow-routing.py >/dev/null
@@ -236,7 +237,7 @@ audit:
 # Upgrade dependencies across all stacks (nx + the three toolchains), then re-run
 # the full gate as the broader tier: an upgrade can reach every project.
 upgrade:
-    pnpm -r update --latest
+    bun update --latest
     cargo update
     uv lock --upgrade && uv sync
     @just check all

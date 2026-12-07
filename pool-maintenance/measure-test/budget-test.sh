@@ -12,7 +12,7 @@
 # check with measure.sh's own message.
 #
 # Quiet on success, one line. On failure it names the case and what happened.
-# Needs cargo, jq, just, pnpm (`just bootstrap`) and the pinned pruner.
+# Needs cargo, jq, just, bun (`just bootstrap`) and the pinned pruner.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/../.." && pwd)" || {
@@ -30,12 +30,12 @@ fail() {
   exit 1
 }
 
-for tool in cargo jq just pnpm cargo-prune-superseded; do
+for tool in cargo jq just bun cargo-prune-superseded; do
   command -v "$tool" >/dev/null || fail "needs \`$tool\` on PATH; run \`just bootstrap\`"
 done
 
 # The target's command exactly as nx resolves it from project.json.
-command_line="$(cd "$root" && pnpm exec nx show project pool-maintenance --json)" ||
+command_line="$(cd "$root" && bunx nx show project pool-maintenance --json)" ||
   fail "nx cannot show the pool-maintenance project"
 command_line="$(jq -r '.targets["budgets-host"].options.command // empty' <<<"$command_line")" ||
   fail "cannot read the budgets-host command from nx's project JSON"

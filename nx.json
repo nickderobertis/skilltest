@@ -15,8 +15,8 @@
       "{workspaceRoot}/deny.toml",
       "{workspaceRoot}/nx.json",
       "{workspaceRoot}/biome.json",
-      "{workspaceRoot}/pnpm-workspace.yaml",
-      "{workspaceRoot}/pnpm-lock.yaml",
+      "{workspaceRoot}/package.json",
+      "{workspaceRoot}/bun.lock",
       "{workspaceRoot}/tests/fixtures/**/*",
       "!{workspaceRoot}/tests/fixtures/contract/**/*"
     ]

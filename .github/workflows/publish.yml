@@ -97,9 +97,9 @@ jobs:
           # llmlint: ignore[diagnostics_error_or_absent] warnings fail the gate through each Rust project's `cargo clippy ... -- -D warnings` in `just check`; the action's injected RUSTFLAGS="-D warnings" would make CI compile with different flags than local builds and every other workflow (all clear it the same way).
           rustflags: ""
       - uses: astral-sh/setup-uv@v5
-      - uses: pnpm/action-setup@v4
+      - uses: oven-sh/setup-bun@v2
         with:
-          package_json_file: package.json
+          bun-version-file: package.json
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -269,17 +269,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install pnpm
-        uses: pnpm/action-setup@v4
+      - name: Install bun
+        uses: oven-sh/setup-bun@v2
         with:
-          package_json_file: package.json
+          bun-version-file: package.json
 
       - name: Install Node
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: pnpm
-          cache-dependency-path: pnpm-lock.yaml
           registry-url: https://registry.npmjs.org
 
       - name: Download the per-target binaries
@@ -290,9 +288,9 @@ jobs:
 
       - name: Build the SDK then the framework package
         run: |
-          pnpm install --frozen-lockfile
-          pnpm --filter @skill-test/sdk build
-          pnpm --filter @skill-test/vitest build
+          bun install --frozen-lockfile
+          bun run --filter @skill-test/sdk build
+          bun run --filter @skill-test/vitest build
 
       - name: Publish platform packages, then @skill-test/sdk and @skill-test/vitest
         env:
@@ -307,8 +305,8 @@ jobs:
           python3 scripts/stage-and-verify-release-product.py --check-carriers products
 
           # The per-platform binary packages must publish BEFORE the SDK: its
-          # optionalDependencies pin these exact versions (pnpm rewrites the
-          # `workspace:*` specifiers on publish).
+          # optionalDependencies pin these exact versions (`bun pm pack` rewrites
+          # the `workspace:*` specifiers).
           for target in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu \
                         aarch64-apple-darwin \
                         x86_64-pc-windows-msvc aarch64-pc-windows-msvc; do
@@ -322,13 +320,14 @@ jobs:
               continue
             fi
             echo "publishing: $name@$version"
-            # npm (not pnpm) so the binary keeps its executable bit; these
-            # packages have no workspace:* deps for pnpm to rewrite.
+            # Packed by npm when staged, so the binary keeps its executable bit;
+            # these packages have no workspace:* deps to rewrite.
             npm publish "$packed" --access public
           done
 
+          packs=$(mktemp -d)
           publish_pkg() {
-            local dir="$1" name version
+            local dir="$1" name version packed
             name=$(node -p "require('./$dir/package.json').name")
             version=$(node -p "require('./$dir/package.json').version")
             if published_npm "$name" "$version"; then
@@ -336,10 +335,11 @@ jobs:
               return 0
             fi
             echo "publishing: $name@$version"
-            # pnpm publish rewrites the `workspace:*` deps (the SDK's optional
-            # platform packages, vitest's SDK dep) to real versions; --no-git-checks
-            # because CI runs on a detached tag.
-            ( cd "$dir" && pnpm publish --access public --no-git-checks )
+            # `bun pm pack` rewrites the `workspace:*` deps (the SDK's optional
+            # platform packages, vitest's SDK dep) to this release's versions;
+            # npm publishes that tarball with the token setup-node configured.
+            packed=$(cd "$dir" && bun pm pack --quiet --destination "$packs" | tail -n 1)
+            npm publish "$packed" --access public
           }
 
           publish_pkg sdks/typescript @skill-test/sdk

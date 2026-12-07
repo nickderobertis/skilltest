@@ -363,7 +363,7 @@ while IFS=$'\t' read -r id _ manifest; do
       | if (.value | type) != "string" then error("\(.key) is pinned by a non-string spec")
         elif .value != "workspace:*" then error("\(.key) is pinned by \(.value), not workspace:*, so the SDK could install a platform binary from another release")
         else .key end' "$manifest" 2>&1)"; then
-    fail "$manifest's optionalDependencies cannot be read ($deps); make it a JSON object of each platform package name to \"workspace:*\", which pnpm publish rewrites to this release's exact version"
+    fail "$manifest's optionalDependencies cannot be read ($deps); make it a JSON object of each platform package name to \"workspace:*\", which \`bun pm pack\` rewrites to this release's exact version"
     continue
   fi
   while read -r dep; do

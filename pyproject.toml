@@ -6,7 +6,7 @@
 # the SDK it depends on can never drift apart in development.
 #
 # Rust and TypeScript have their own workspace roots (`Cargo.toml`,
-# `pnpm-workspace.yaml`); this is the Python one. nx still drives each package
+# the root `package.json`'s `workspaces`); this is the Python one. nx still drives each package
 # through its own `project.json`.
 [tool.uv.workspace]
 members = ["sdks/python", "plugins/pytest"]

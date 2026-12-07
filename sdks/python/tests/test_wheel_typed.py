@@ -106,7 +106,7 @@ def _package_digest() -> dict[str, str]:
 def test_contract_regeneration_keeps_marker() -> None:
     """Running the real generator (write mode) rewrites only the four models it
     owns; the marker is outside that set and survives with the rest of the
-    package byte-for-byte. Needs ``cargo``/``uv``/``pnpm`` like ``just
+    package byte-for-byte. Needs ``cargo``/``uv``/``bun`` like ``just
     bootstrap`` does; a missing toolchain fails loudly rather than skipping."""
     assert MARKER.is_file(), "py.typed must exist before regeneration"
     before = _package_digest()

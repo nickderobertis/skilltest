@@ -22,7 +22,7 @@ workflows — and asserts the routing:
 * the `chore(release):` commit runs no ci, live e2e, bundle-smoke or visual-docs
   job, while the `v*` tag still fires release.yml and publish.yml;
 * every step running a `just` recipe that reaches Nx (read from the justfile)
-  comes after its job installs the pinned pnpm and the locked workspace, so it
+  comes after its job installs the pinned bun and the locked workspace, so it
   works on a fresh runner;
 * release.yml ensures the tag's GitHub Release exists before it uploads to it,
   and publish.yml's Windows install proof waits on each registry until the
@@ -457,7 +457,7 @@ def parse_all(raw: dict[str, object]) -> dict[WorkflowFile, Workflow]:
 
 _RECIPE = re.compile(r"^@?([a-z][\w-]*)(?:\s[^:]*)?:(?!=)")
 _JUST_CALL = re.compile(r"\bjust\s+([a-z][\w-]*)")
-_NX_CALL = ("{{nx}}", "{{affected}}", "pnpm exec nx")
+_NX_CALL = ("{{nx}}", "{{affected}}", "bunx nx")
 
 
 def nx_recipes(justfile: Path) -> frozenset[str]:
@@ -492,19 +492,19 @@ def _installs_workspace(step: Step) -> bool:
 
 
 def nx_without_install(wfs: dict[WorkflowFile, Workflow], recipes: frozenset[str]) -> list[str]:
-    """Steps that reach Nx before their job installs pnpm and the locked workspace."""
+    """Steps that reach Nx before their job installs bun and the locked workspace."""
     bad = []
     for wf in wfs.values():
         for job in wf.jobs.values():
-            pnpm = installed = False
+            bun = installed = False
             for step in job.steps:
-                pnpm = pnpm or (step.uses or "").startswith("pnpm/action-setup@")
-                installed = installed or (pnpm and _installs_workspace(step))
+                bun = bun or (step.uses or "").startswith("oven-sh/setup-bun@")
+                installed = installed or (bun and _installs_workspace(step))
                 for recipe in _JUST_CALL.findall(step.run or ""):
                     if recipe in recipes and not installed:
                         bad.append(
                             f"{wf.filename}:{job.id} runs `just {recipe}`, which invokes nx, before installing "
-                            "pnpm (pnpm/action-setup) and the locked workspace (`just bootstrap-node` or `just bootstrap`)"
+                            "bun (oven-sh/setup-bun) and the locked workspace (`just bootstrap-node` or `just bootstrap`)"
                         )
     return bad
 

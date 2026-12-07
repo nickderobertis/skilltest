@@ -137,7 +137,7 @@ CASES = (
             wf / "e2e-goose.yml", "        run: just bootstrap-node\n", "        run: echo skipped\n"
         ),
         1,
-        "e2e-goose.yml:live runs `just test-harness`, which invokes nx, before installing pnpm",
+        "e2e-goose.yml:live runs `just test-harness`, which invokes nx, before installing bun",
     ),
     Case(
         "a justfile with no nx recipe",

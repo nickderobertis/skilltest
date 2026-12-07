@@ -10,8 +10,8 @@
 #
 #   scripts/set-version.sh 0.4.1
 #
-# Needs cargo, uv, and pnpm on PATH (it refreshes Cargo.lock, the root uv.lock —
-# one lock for the whole uv workspace — and pnpm-lock.yaml). Touches: Cargo.toml
+# Needs cargo, uv, and bun on PATH (it refreshes Cargo.lock, the root uv.lock —
+# one lock for the whole uv workspace — and bun.lock). Touches: Cargo.toml
 # (+ the internal skilltest-core pin), both pyproject.toml (+ pytest's exact
 # skilltest-sdk pin), both package.json, every @skill-test/cli-* platform
 # package.json (one per release-platforms.toml platform, by the glob below), and
@@ -64,13 +64,17 @@ run "refresh uv.lock" uv lock --quiet
 # take the version, then the lock refreshes. The platform packages
 # (@skill-test/cli-<os>-<arch>) carry the binary; the SDK pins them via
 # `workspace:*`, so they must stay on the same version. The SDK's `workspace:*`
-# optional deps and vitest's `workspace:*` dep are left alone (pnpm rewrites
-# them to the version on publish).
+# optional deps and vitest's `workspace:*` dep are left alone (`bun pm pack`
+# rewrites them to the version on publish).
 perl -i -pe 's/"version": "[^"]*"/"version": "'"$VERSION"'"/' sdks/typescript/package.json
 perl -i -pe 's/"version": "[^"]*"/"version": "'"$VERSION"'"/' plugins/vitest/package.json
 for pkg in sdks/typescript/platforms/*/package.json; do
   perl -i -pe 's/"version": "[^"]*"/"version": "'"$VERSION"'"/' "$pkg"
 done
-run "refresh pnpm-lock.yaml" pnpm install --lockfile-only --reporter=silent
+# bun.lock records each workspace package's version but neither refreshes nor
+# checks it, so it is set here too; those lockstep workspace entries are the only
+# `"version":` keys the lockfile has (resolved packages are arrays).
+perl -i -pe 's/^(\s*)"version": "[^"]*"/$1"version": "'"$VERSION"'"/' bun.lock
+run "refresh bun.lock" bun install --lockfile-only --silent
 
 echo "set-version: all packages pinned to $VERSION"
