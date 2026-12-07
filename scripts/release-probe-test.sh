@@ -11,18 +11,18 @@
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.." || {
-  echo "check-release-probe: cannot enter the repository root from ${BASH_SOURCE[0]}; run it from a complete checkout" >&2
+  echo "release-probe-test: cannot enter the repository root from ${BASH_SOURCE[0]}; run it from a complete checkout" >&2
   exit 1
 }
 
 work="$(mktemp -d)" || {
-  echo "check-release-probe: could not create a scratch directory; check that \$TMPDIR (or /tmp) is writable and has space" >&2
+  echo "release-probe-test: could not create a scratch directory; check that \$TMPDIR (or /tmp) is writable and has space" >&2
   exit 1
 }
-trap 'rm -rf "$work" || echo "check-release-probe: could not remove $work; delete it by hand" >&2' EXIT
+trap 'rm -rf "$work" || echo "release-probe-test: could not remove $work; delete it by hand" >&2' EXIT
 
 fail() {
-  echo "check-release-probe: $1" >&2
+  echo "release-probe-test: $1" >&2
   if [ -s "$work/err" ]; then
     echo "  the probe's stderr:" >&2
     cat "$work/err" >&2 || echo "  (unreadable: $work/err)" >&2
@@ -433,4 +433,4 @@ for reader in scripts/release-probe.sh scripts/check-release-targets.sh; do
     fail "$reader reads schema_version '$reader_version' and release-targets.toml declares '$declared_version'; bring whichever is behind up to the other"
 done
 
-echo "check-release-probe: all six targets answer a version and a 404's empty answer, and every unanswerable case is refused ($readers reader(s))"
+echo "release-probe-test: all six targets answer a version and a 404's empty answer, and every unanswerable case is refused ($readers reader(s))"

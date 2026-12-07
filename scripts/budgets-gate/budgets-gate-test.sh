@@ -44,8 +44,8 @@ files=()
 manifests=()
 while IFS= read -r path; do
   case "$path" in
-  budgets.yaml | budgets.yml | */budgets.yaml | */budgets.yml) files+=("$path") ;;
-  package.json | */package.json) manifests+=("$path") ;;
+    budgets.yaml | budgets.yml | */budgets.yaml | */budgets.yml) files+=("$path") ;;
+    package.json | */package.json) manifests+=("$path") ;;
   esac
 done <<<"$tree"
 [ "${#files[@]}" -gt 0 ] || fail "found no budgets.yaml in the tree; the gate's budget entry point has nothing to prove"

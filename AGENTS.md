@@ -82,16 +82,18 @@ composed at v1.47.3) — `compose_repo_plan.py --shape cli --language rust
   driver (release-plz) — skilltest releases on merge with semantic-release. The
   CI/CD shape (`--ci-cd`) is adopted on its own, not by this composition.
 
-**Coverage — enforced, 95% lines, in every tier** (`just coverage`): the Rust
-core + CLI (fake provider included) by `cargo llvm-cov nextest --fail-under-lines
-95`; Python and TypeScript by the root project's `coverage-python` /
-`coverage-typescript`, over the union of each package's and its `<pkg>-e2e`'s data.
+**Coverage — 95% lines, every tier** (`just coverage`): Rust core + CLI by
+`cargo llvm-cov nextest --fail-under-lines 95`; Python/TypeScript by the root
+project's `coverage-python`/`-typescript` over each package plus its `<pkg>-e2e`.
+Shell has no line bar (`ci.md` allows dropping it): its tests run scripts from
+scratch copies or behind doubles, which bashcov cannot attribute, and kcov is a
+system package; `check-script-tests.sh` instead fails on any untested script.
 
 **E2E — real, in the gate.** `crates/skilltest-cli-e2e` drives the **built** CLI
-as a subprocess against `skilltest-fake-provider` (only the model is faked); each
-SDK and framework package's `<pkg>-e2e` project does the same through its public
-API, while the package's own `test` is the fast tier. The live tier (`live/`) is
-linted by every gate but runs only from its own workflows (`docs/e2e.md`).
+against `skilltest-fake-provider` (only the model is faked); each SDK and plugin's
+`<pkg>-e2e` does the same through its public API (the package's `test` is the
+fast tier). `live/` is linted by every gate but runs only from its own workflows
+(`docs/e2e.md`).
 
 <!-- llmlint: ignore-end[agents_md_durable_and_terse] -->
 
@@ -101,20 +103,18 @@ linted by every gate but runs only from its own workflows (`docs/e2e.md`).
 | --- | --- |
 | `crates/skilltest-core` | Library: config, skill + case models, the provider protocol and backends, evals, mocking, runner, report; the source of truth for the JSON contract. |
 | `crates/skilltest-cli` | The `skilltest` binary, plus the feature-gated `skilltest-fake-provider` reference provider. |
-| `crates/skilltest-cli-e2e` | The CLI's binary e2e tier (`publish = false`). |
-| `crates/skilltest-oneharness-e2e` | The CLI against the real `oneharness` binary (`just test-oneharness`; `publish = false`). |
+| `crates/skilltest-cli-e2e`, `crates/skilltest-oneharness-e2e` | The CLI's binary e2e tier, and the CLI against the real `oneharness` binary (`just test-oneharness`); both `publish = false`. |
 | `schemas/` | The generated CLI↔SDK contract (JSON Schemas) — project `skilltest-contract`. |
 | `sdks/python`, `sdks/typescript` | `skilltest-sdk` / `@skill-test/sdk`: one thin CLI wrapper per language, bundling the CLI. |
 | `sdks/typescript/platforms/cli-*` | The `@skill-test/cli-<os>-<arch>` npm packages carrying the prebuilt binary, one per `release-platforms.toml` platform. |
-| `plugins/pytest`, `plugins/vitest` | `skilltest-pytest` / `@skill-test/vitest`: one package per test framework, on its language's SDK. |
-| `sdks/*-e2e`, `plugins/*-e2e` | Each package's journeys through the built CLI (`type:e2e`; publish nothing); the root `project.json` merges their coverage. |
+| `plugins/pytest`, `plugins/vitest` | `skilltest-pytest` / `@skill-test/vitest`: one package per test framework, on its language's SDK. Each SDK/plugin's journeys through the built CLI are its `sdks/*-e2e`/`plugins/*-e2e` project; the root `project.json` merges their coverage. |
 | `live/{claude,judge-api}`, `live/harness/<id>` | The live suites: the deep claude-code suite, the direct-API judge, one smoke per harness. |
 | `package.json`, `bun.lock`, `pyproject.toml`, `uv.lock` | The bun and uv workspace roots; publish nothing. |
 | `tests/fixtures` | Sample skills and cases the e2e suites share (`tests/AGENTS.md`). |
 | `docs/` | Provider protocol, config/case schema, development, live-e2e and release references. |
-| `scripts/` | Repo-level glue: contract generation, the release-target, module-boundary and workflow-routing gates, the affected-tier base (`nx-base.sh`), install/bundle/smoke/version scripts, the budgets-gate test. |
+| `scripts/` | Repo-level glue (project `skilltest-scripts`: shfmt, shellcheck, each script's test and the untested-script gate): contract generation, the module-boundary and workflow-routing gates, the affected-tier base (`nx-base.sh`), install/bundle/smoke/version scripts; `scripts/release-packaging` is the packaging journey, `scripts/budgets-gate` the budgets-gate test. |
 | `.github/` | The workflows (`ci.yml` runs both tiers, the live calls and the release; tag-triggered `publish.yml` and its downstream `release.yml`) and the `github-workflows` project that tests their routing. |
-| `release-platforms.toml`, `release-targets.toml` | The platforms a release ships and what it publishes — cross-repository contracts (`docs/releasing.md`). |
+| `release-platforms.toml`, `release-targets.toml`, `release/` | The platforms a release ships and what it publishes — cross-repository contracts (`docs/releasing.md`) — and their `release-contract` project. |
 | `screenshots/`, `screencomp.toml`, `shots/baseline/` | Terminal screenshots, informational, never a gate (`screenshots/AGENTS.md`). |
 | `pool-maintenance/` | The warm-pool pruning recipe's declaration, its host budget and their tests. |
 

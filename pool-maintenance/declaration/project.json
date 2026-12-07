@@ -17,6 +17,18 @@
       "options": {
         "command": "bash pool-maintenance/declaration/pool-maintenance-test.sh"
       }
+    },
+    "format-check": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "uv run --no-sync shfmt -d pool-maintenance/declaration/pool-maintenance-test.sh"
+      }
+    },
+    "format": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "uv run --no-sync shfmt -w pool-maintenance/declaration/pool-maintenance-test.sh"
+      }
     }
   }
 }

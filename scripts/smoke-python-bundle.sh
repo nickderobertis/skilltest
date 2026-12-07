@@ -13,7 +13,7 @@ set -euo pipefail
 
 # Absolutize the binary args against the caller's cwd before we chdir, so the
 # paths stay valid no matter the working directory the plugin runs from.
-abspath() { case "$1" in /*) printf '%s\n' "$1" ;; *) printf '%s/%s\n' "$PWD" "$1" ;; esac; }
+abspath() { case "$1" in /*) printf '%s\n' "$1" ;; *) printf '%s/%s\n' "$PWD" "$1" ;; esac }
 
 target="${1:-}"
 cli_arg="${2:-}"
@@ -68,7 +68,7 @@ fi
 # workspace source in plugins/pytest/pyproject.toml resolves the SDK for
 # development only, and a wheel that shipped that instead of the pin would
 # install with no SDK at all.
-if ! build_output="$( cd "$repo/plugins/pytest" && uv build --wheel --out-dir "$work/dist" 2>&1 )"; then
+if ! build_output="$(cd "$repo/plugins/pytest" && uv build --wheel --out-dir "$work/dist" 2>&1)"; then
   echo "error: building the skilltest-pytest wheel failed" >&2
   echo "$build_output" >&2
   echo "hint: run \`uv build --wheel\` in plugins/pytest to reproduce it." >&2
@@ -88,7 +88,8 @@ uv venv --python "${SMOKE_PYTHON:-3.12}" "$work/venv" >/dev/null || {
 }
 uv pip install --python "$work/venv" "$wheel" pytest >/dev/null
 
-if ! pin="$("$work/venv/bin/python" - "$plugin_wheel" <<'PYEOF'
+if ! pin="$(
+  "$work/venv/bin/python" - "$plugin_wheel" <<'PYEOF'
 import re, sys, zipfile
 
 with zipfile.ZipFile(sys.argv[1]) as zf:
@@ -121,6 +122,10 @@ if env -u SKILLTEST_BIN SKILLTEST_PROVIDER="$work/missing-provider" \
   echo 'error: bundled Python plugin accepted a missing provider; inspect SDK error propagation' >&2
   exit 1
 fi
-grep -Ei 'provider|No such file|not found' "$work/failure.log" >/dev/null || { cat "$work/failure.log" >&2 || echo "(unreadable: $work/failure.log; rerun the plugin case by hand to see its output)" >&2; echo 'python bundle smoke: missing-provider failure had an unexpected diagnostic; reproduce the plugin case and inspect SDK error propagation' >&2; exit 1; }
+grep -Ei 'provider|No such file|not found' "$work/failure.log" >/dev/null || {
+  cat "$work/failure.log" >&2 || echo "(unreadable: $work/failure.log; rerun the plugin case by hand to see its output)" >&2
+  echo 'python bundle smoke: missing-provider failure had an unexpected diagnostic; reproduce the plugin case and inspect SDK error propagation' >&2
+  exit 1
+}
 
 echo "python bundle smoke ($target): ok (plugin pins $pin)"

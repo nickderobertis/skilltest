@@ -92,7 +92,7 @@ name="${identifier#*:}"
 # an `N!` epoch, a lowercase local label), never semver's `-rc.1`. Requiring
 # that shape is what separates a version from a word served in its place:
 # `latest` carries nothing a caller can order, nor do `1latest` or `1..`.
-# llmlint: ignore-block[contracts_have_one_source_or_a_drift_gate] Both grammars are transcribed from their specifications — semver.org's published regex, and PEP 440's normalized public form plus local label — which are prose and regex documents rather than code a standalone Bash probe could derive from; scripts/check-release-probe.sh holds each to the spec's own valid and invalid examples.
+# llmlint: ignore-block[contracts_have_one_source_or_a_drift_gate] Both grammars are transcribed from their specifications — semver.org's published regex, and PEP 440's normalized public form plus local label — which are prose and regex documents rather than code a standalone Bash probe could derive from; scripts/release-probe-test.sh holds each to the spec's own valid and invalid examples.
 # semver.org's own grammar: no leading zero in a numeric core or prerelease part.
 num='(0|[1-9][0-9]*)'
 pre="($num|[0-9]*[A-Za-z-][0-9A-Za-z-]*)"
@@ -179,12 +179,12 @@ esac
 # depend on which reader a host has.
 version=""
 if command -v jq >/dev/null 2>&1; then
-  version="$( { jq -j -s --argjson paths "$paths" \
+  version="$({ jq -j -s --argjson paths "$paths" \
     'if length != 1 then error("the response is not exactly one JSON document") else .[0] end
      | [$paths[] as $p | (try getpath($p) catch null)] | map(select(type == "string" and length > 0)) | first // ""' \
-    < "$response" 2>"$work/read-error" && printf X; } )" || version="__unreadable__"
+    <"$response" 2>"$work/read-error" && printf X; })" || version="__unreadable__"
 elif command -v python3 >/dev/null 2>&1; then
-  version="$( { python3 -c '
+  version="$({ python3 -c '
 import json, sys
 
 paths = json.loads(sys.argv[1])
@@ -199,7 +199,7 @@ for path in paths:
     if isinstance(value, str) and value:
         sys.stdout.write(value)
         break
-' "$paths" < "$response" 2>"$work/read-error" && printf X; } )" || version="__unreadable__"
+' "$paths" <"$response" 2>"$work/read-error" && printf X; })" || version="__unreadable__"
 else
   unanswered "neither jq nor python3 is available to read the $registry response; install one and retry"
 fi

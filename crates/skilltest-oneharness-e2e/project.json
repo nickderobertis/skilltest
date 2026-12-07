@@ -25,13 +25,13 @@
       ]
     },
     "lint": {
-      "command": "cargo clippy -p skilltest-oneharness-e2e --all-targets -- -D warnings"
+      "command": "cargo clippy -p skilltest-oneharness-e2e --all-targets -- -D warnings && uv run --no-sync shellcheck tests/fixtures/oneharness/*.sh"
     },
     "format-check": {
-      "command": "cargo fmt -p skilltest-oneharness-e2e --check"
+      "command": "cargo fmt -p skilltest-oneharness-e2e --check && uv run --no-sync shfmt -d tests/fixtures/oneharness/*.sh"
     },
     "format": {
-      "command": "cargo fmt -p skilltest-oneharness-e2e"
+      "command": "cargo fmt -p skilltest-oneharness-e2e && uv run --no-sync shfmt -w tests/fixtures/oneharness/*.sh"
     }
   }
 }

@@ -51,30 +51,30 @@ mkdir -p "$stage/schemas" "$stage/sdks/python/skilltest_sdk" "$stage/sdks/typesc
 # The ruff formatter datamodel-codegen invokes discovers its config from the
 # *output* path, so pin one in the staging dir to keep --check and write
 # byte-identical. Must match [tool.ruff] in sdks/python/pyproject.toml.
-printf 'line-length = 100\ntarget-version = "py312"\n' > "$stage/ruff.toml"
+printf 'line-length = 100\ntarget-version = "py312"\n' >"$stage/ruff.toml"
 
 cargo build -p skilltest-cli --quiet
 
-./target/debug/skilltest schema report > "$stage/schemas/report.schema.json"
-./target/debug/skilltest schema validation > "$stage/schemas/validation.schema.json"
+./target/debug/skilltest schema report >"$stage/schemas/report.schema.json"
+./target/debug/skilltest schema validation >"$stage/schemas/validation.schema.json"
 # The input contract: the test-case shape (`--case-json` / YAML case files),
 # from which each SDK's *case* models are generated — so the code-first case
 # builders construct generated types and cannot drift from the Rust parse.
-./target/debug/skilltest schema case > "$stage/schemas/case.schema.json"
+./target/debug/skilltest schema case >"$stage/schemas/case.schema.json"
 # The structured error contract: the `--format json` output when a run cannot
 # produce a report, from which each SDK's error model is generated so consumers
 # branch on a typed `kind` instead of parsing the message string.
-./target/debug/skilltest schema error > "$stage/schemas/error.schema.json"
+./target/debug/skilltest schema error >"$stage/schemas/error.schema.json"
 # The streaming contract: one `--format json-stream` line (the `type`-tagged
 # event/result/error envelope), from which each SDK's stream types are generated.
-./target/debug/skilltest schema stream > "$stage/schemas/stream.schema.json"
+./target/debug/skilltest schema stream >"$stage/schemas/stream.schema.json"
 # The custom command-provider protocol (docs/protocol.md §2): what skilltest
 # writes to a provider and what it accepts back. A plug-in interface for
 # provider authors — no SDK consumes it, so it generates no models.
-./target/debug/skilltest schema provider-request > "$stage/schemas/provider_request.schema.json"
-./target/debug/skilltest schema provider-response > "$stage/schemas/provider_response.schema.json"
+./target/debug/skilltest schema provider-request >"$stage/schemas/provider_request.schema.json"
+./target/debug/skilltest schema provider-response >"$stage/schemas/provider_response.schema.json"
 
-if ! ./target/debug/skilltest schema config > "$stage/schemas/config.schema.json"; then
+if ! ./target/debug/skilltest schema config >"$stage/schemas/config.schema.json"; then
   echo "could not write Config schema; check staging directory permissions and run just gen-contract again" >&2
   exit 1
 fi
@@ -128,13 +128,14 @@ gen_python stream
 # ToolEvent class rather than a structurally equal copy.
 py_sdk="$stage/sdks/python/skilltest_sdk"
 python3 schemas/share_python_models.py "$py_sdk/_stream.py" "$py_sdk/_report.py" "$py_sdk/_error.py"
-(enter_python_sdk && uv run --quiet ruff check --select I,F401 --fix --quiet "$py_sdk/_stream.py" \
-  && uv run --quiet ruff format --quiet "$py_sdk/_stream.py")
+(enter_python_sdk && uv run --quiet ruff check --select I,F401 --fix --quiet "$py_sdk/_stream.py" &&
+  uv run --quiet ruff format --quiet "$py_sdk/_stream.py")
 
 # TypeScript: type declarations via json-schema-to-typescript (pinned in
 # bun.lock). Types only by design — the drift gate is what guarantees
 # the shape, so the SDK does not re-validate it at runtime.
-ts_banner=$(cat <<'BANNER'
+ts_banner=$(
+  cat <<'BANNER'
 /* eslint-disable -- Generated schema declarations are checked by tsc and contract drift; hand-written lint rewrites would violate the Rust contract. */
 /**
  * Generated from the golden JSON Schemas in schemas/ by `just gen-contract`.
@@ -146,11 +147,11 @@ BANNER
 
 gen_typescript() {
   local name="$1"
-  ( cd sdks/typescript && bunx json2ts \
+  (cd sdks/typescript && bunx json2ts \
     -i "$stage/schemas/$name.schema.json" \
     -o "$stage/sdks/typescript/src/generated/$name.ts" \
     --additionalProperties false \
-    --bannerComment "$ts_banner" )
+    --bannerComment "$ts_banner")
 }
 gen_typescript config
 gen_typescript config_overrides

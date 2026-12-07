@@ -1,7 +1,6 @@
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { beforeAll, describe, expect, it } from "vitest";
 import {
   assistantText,
   runSkill,
@@ -12,6 +11,7 @@ import {
   toolCalls,
   validateSkill,
 } from "@skill-test/sdk";
+import { beforeAll, describe, expect, it } from "vitest";
 import { caseFile, requireBinaries, skillDir } from "./helpers.js";
 
 /**

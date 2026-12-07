@@ -53,7 +53,9 @@ export function bundledOneharness(): string | undefined {
   const sdk = createRequire(join(REPO_ROOT, "sdks", "typescript", "package.json"));
   try {
     const cli = createRequire(sdk.resolve("oneharness-cli/package.json"));
-    const manifest = cli.resolve(`@oneharness/cli-${process.platform}-${process.arch}/package.json`);
+    const manifest = cli.resolve(
+      `@oneharness/cli-${process.platform}-${process.arch}/package.json`,
+    );
     const exe = process.platform === "win32" ? "oneharness.exe" : "oneharness";
     const native = join(dirname(manifest), "bin", exe);
     return existsSync(native) ? native : undefined;

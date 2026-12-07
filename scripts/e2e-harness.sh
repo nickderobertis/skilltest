@@ -27,7 +27,10 @@ set -euo pipefail
 
 id="${1:-}"
 case_file="${2:-}"
-[ -n "$id" ] || { echo "usage: $0 <harness-id> [case-file]" >&2; exit 2; }
+[ -n "$id" ] || {
+  echo "usage: $0 <harness-id> [case-file]" >&2
+  exit 2
+}
 
 # shellcheck source=scripts/e2e-lib.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/e2e-lib.sh"

@@ -90,7 +90,6 @@ check tier="affected": (budgets tier)
     @just boundaries-check
     @just workflows-lint
     @just workflows-check
-    @just base-check
     @just msrv
     {{ if tier == "all" { nx + " run-many" } else { affected } }} -t format-check lint typecheck test --exclude={{live}}
     {{nx}} run-many -t lint format-check --projects={{live}}
@@ -136,25 +135,18 @@ gen-contract:
 contract-check:
     @{{nx}} run skilltest-contract:contract-check --output-style=stream-without-prefixes
 
-# Release-target gate (part of `just check`; workspace-level, not per-project,
-# so it runs even when only release-targets.toml or a workflow changed): the
-# declaration against what publish.yml publishes, that gate's own drift tests,
-# the release probe's offline outcome tests (curl doubled; no network), the
-# release-archive verifier's tests on stand-in archives, install.sh's
-# install/refusal journeys (host identity and download transport doubled),
-# release.yml's release-ensuring script in a real Git repository (gh doubled),
-# publish.yml's registry-install retries (npm and uv doubled), and the docs that
-# state the release checksum names against scripts/release-checksums.txt.
+# Release-target gate (part of `just check`; every tier, uncached, so it runs
+# even when only release-targets.toml or a workflow changed): the
+# `release-contract` project's `check` — the declaration against what
+# publish.yml publishes, and the docs that state the release checksum names
+# against scripts/release-checksums.txt — then `skilltest-scripts`' `test`, every
+# script's offline test (drift-gate mutations, the release probe with curl
+# doubled, the archive verifier, install.sh's journeys, release.yml's
+# release-ensuring script against real Git, publish.yml's registry-install
+# retries, the affected tier's base derivation, …) and the gate that every
+# script under scripts/ has one.
 release-targets-check:
-    @bash scripts/check-release-targets.sh >/dev/null
-    @bash scripts/check-release-targets-test.sh >/dev/null
-    @bash scripts/check-release-checksum-docs.sh
-    @bash scripts/check-release-checksum-docs-test.sh >/dev/null
-    @bash scripts/check-release-probe.sh >/dev/null
-    @bash scripts/verify-release-archive-test.sh >/dev/null
-    @bash scripts/install-test.sh >/dev/null
-    @bash scripts/ensure-github-release-test.sh >/dev/null
-    @bash scripts/await-registry-install-test.sh >/dev/null
+    @{{nx}} run-many -t check test -p release-contract skilltest-scripts --output-style=static
 
 # Workflow lint (part of `just check`; workspace-level, since no nx project owns
 # .github/workflows/): actionlint over every workflow, handing each `run:` script
@@ -186,9 +178,10 @@ workflows-check:
     @uv run --quiet --script scripts/check-workflow-routing.py >/dev/null
     @uv run --quiet --script scripts/check-workflow-routing-test.py >/dev/null
 
-# The affected tier's base derivation (part of every `just check` tier;
-# workspace-level): scripts/nx-base.sh against throwaway git repositories, every
-# way NX_BASE resolves and every way it must fail closed.
+# The affected tier's base derivation on its own (also part of
+# `skilltest-scripts`' `test`, which every `just check` tier runs):
+# scripts/nx-base.sh against throwaway git repositories, every way NX_BASE
+# resolves and every way it must fail closed.
 base-check:
     @bash scripts/nx-base-test.sh >/dev/null
 

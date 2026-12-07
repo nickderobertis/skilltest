@@ -7,18 +7,9 @@
  * `git status`, `rm -rf /tmp/build`), so interception and observation are
  * deterministic.
  */
+
+import { anything, contains, deny, matching, rewrite, runSkill, spy, stub } from "@skill-test/sdk";
 import { beforeAll, describe, expect, test } from "vitest";
-import {
-  anything,
-  contains,
-  deny,
-  matching,
-  rewrite,
-  runSkill,
-  SkilltestUsageError,
-  spy,
-  stub,
-} from "@skill-test/sdk";
 import { caseFile, requireBinaries } from "./helpers.js";
 
 beforeAll(requireBinaries);
@@ -79,5 +70,4 @@ describe("mocks and spies", () => {
     await runSkill(DEPLOY, { mocks: [git] });
     expect(git.callCount).toBe(first);
   });
-
 });

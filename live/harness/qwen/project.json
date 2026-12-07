@@ -3,7 +3,7 @@
   "name": "skilltest-live-harness-qwen",
   "projectType": "application",
   "tags": ["type:live", "lang:bash"],
-  "implicitDependencies": ["skilltest-cli"],
+  "implicitDependencies": ["skilltest-cli", "skilltest-scripts"],
   "namedInputs": {
     "default": [
       "{projectRoot}/**/*",
@@ -23,7 +23,7 @@
       ]
     },
     "lint": {
-      "command": "uvx --from shellcheck-py==0.11.0.1 shellcheck -x scripts/e2e-harness.sh scripts/e2e-lib.sh"
+      "command": "uv run --no-sync shellcheck -x scripts/e2e-harness.sh scripts/e2e-lib.sh"
     }
   }
 }

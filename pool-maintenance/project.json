@@ -16,6 +16,18 @@
       "options": {
         "command": "bunx onebudgetspec check pool-maintenance/budgets.yaml --label host"
       }
+    },
+    "format-check": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "uv run --no-sync shfmt -d pool-maintenance/measure.sh"
+      }
+    },
+    "format": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "uv run --no-sync shfmt -w pool-maintenance/measure.sh"
+      }
     }
   }
 }

@@ -1,0 +1,8 @@
+# Read by shfmt (`format-check`/`format` on every shell project): two-space
+# indent with indented `case` branches, the style most scripts already used.
+root = true
+
+[*.sh]
+indent_style = space
+indent_size = 2
+switch_case_indent = true

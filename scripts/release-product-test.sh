@@ -1,9 +1,18 @@
 #!/usr/bin/env bash
 # Native packaging journey through the production builder and fresh consumers.
 set -euo pipefail
-cd "$(dirname "$0")/.." || { echo 'release-product-test: cannot enter repository; restore a complete checkout' >&2; exit 1; }
-target="$(rustc -vV | sed -n 's/^host: //p')" || { echo 'release-product-test: host detection failed; install the pinned Rust toolchain and verify sed is available' >&2; exit 1; }
-work="$(mktemp -d)" || { echo 'release-product-test: cannot create scratch directory; check TMPDIR permissions and free space' >&2; exit 1; }
+cd "$(dirname "$0")/.." || {
+  echo 'release-product-test: cannot enter repository; restore a complete checkout' >&2
+  exit 1
+}
+target="$(rustc -vV | sed -n 's/^host: //p')" || {
+  echo 'release-product-test: host detection failed; install the pinned Rust toolchain and verify sed is available' >&2
+  exit 1
+}
+work="$(mktemp -d)" || {
+  echo 'release-product-test: cannot create scratch directory; check TMPDIR permissions and free space' >&2
+  exit 1
+}
 exec 3>&1 4>&2
 finish() {
   journey_status=$?
@@ -11,11 +20,17 @@ finish() {
     cat "$work/journey.log" >&4 || echo 'release-product-test: cannot read journey log; check scratch permissions' >&4
     echo 'release-product-test: journey failed; rerun just release-product-test and inspect the named artifact or consumer error' >&4
   fi
-  rm -rf "$work" || { echo 'release-product-test: cannot remove scratch directory; check its permissions' >&4; exit 1; }
+  rm -rf "$work" || {
+    echo 'release-product-test: cannot remove scratch directory; check its permissions' >&4
+    exit 1
+  }
   exit "$journey_status"
 }
 trap finish EXIT
-exec >"$work/journey.log" 2>&1 || { echo 'release-product-test: cannot create journey log; check scratch permissions and free space' >&4; exit 1; }
+exec >"$work/journey.log" 2>&1 || {
+  echo 'release-product-test: cannot create journey log; check scratch permissions and free space' >&4
+  exit 1
+}
 cargo build --release --locked -p skilltest-cli --bin skilltest --target "$target"
 cargo build --release --locked -p skilltest-cli --bin skilltest-fake-provider --features fake-provider --target "$target"
 binary="target/$target/release/skilltest"
@@ -25,7 +40,7 @@ version="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -1)"
 bash scripts/verify-release-archive.sh "$work/products" "$target" skilltest "$version"
 # The emitted payload evidence must name the staged files and hash the bytes
 # each form actually carries, all equal to the compiled binary.
-python3 - "$work/products" "$binary" "$target" "$version" <<'PY' || { echo 'release-product-test: payload.json disagrees with the staged products; fix the evidence written by scripts/stage-and-verify-release-product.py' >&2; exit 1; }
+python3 - "$work/products" "$binary" "$target" "$version" <<'PY' || {
 import hashlib, json, sys, tarfile, zipfile
 from pathlib import Path
 products, binary, target, version = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3], sys.argv[4]
@@ -47,9 +62,15 @@ with tarfile.open(products / evidence["npm"]) as t:
 assert evidence["payload_sha256"] == {"archive": archive, "wheel": wheel, "npm": npm}, evidence
 assert {archive, wheel, npm} == {built}, "a packaging form carries different bytes"
 PY
+  echo 'release-product-test: payload.json disagrees with the staged products; fix the evidence written by scripts/stage-and-verify-release-product.py' >&2
+  exit 1
+}
 bash scripts/smoke-python-bundle.sh "$target" "$binary" "$provider" "$work/products"
 bash scripts/smoke-npm-bundle.sh "$target" "$binary" "$provider" "$work/products"
-cp -r "$work/products" "$work/native-products" || { echo 'release-product-test: cannot retain native products; check scratch permissions and free space' >&2; exit 1; }
+cp -r "$work/products" "$work/native-products" || {
+  echo 'release-product-test: cannot retain native products; check scratch permissions and free space' >&2
+  exit 1
+}
 # Tamper with a payload after packing: the same production verifier must refuse it.
 python3 - "$work/products" <<'PY'
 from pathlib import Path
@@ -68,7 +89,11 @@ if python3 scripts/stage-and-verify-release-product.py "$target" "$binary" "$wor
   echo 'release-product-test: tampered wheel was accepted; restore binary identity verification' >&2
   exit 1
 fi
-grep -F 'wheel binary differs' "$work/failure.log" >/dev/null || { cat "$work/failure.log" >&2; echo 'release-product-test: expected wheel binary differs; inspect production verifier diagnostics before adjusting the fixture' >&2; exit 1; }
+grep -F 'wheel binary differs' "$work/failure.log" >/dev/null || {
+  cat "$work/failure.log" >&2
+  echo 'release-product-test: expected wheel binary differs; inspect production verifier diagnostics before adjusting the fixture' >&2
+  exit 1
+}
 echo 'release-product-test: real native archive/wheel/npm install and failure journeys passed'
 # Foreign platforms: exercise the real packager's declared architecture and payload
 # contracts, using header fixtures. These bytes are never claimed to execute.

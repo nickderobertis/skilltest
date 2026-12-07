@@ -14,7 +14,7 @@ set -euo pipefail
 # Absolutize the binary args against the caller's cwd *before* we chdir, because
 # the smoke runs the plugin from a temp consumer project — a relative provider
 # path would not resolve from there.
-abspath() { case "$1" in /*) printf '%s\n' "$1" ;; *) printf '%s/%s\n' "$PWD" "$1" ;; esac; }
+abspath() { case "$1" in /*) printf '%s\n' "$1" ;; *) printf '%s/%s\n' "$PWD" "$1" ;; esac }
 
 target="${1:-}"
 cli_arg="${2:-}"
@@ -54,13 +54,13 @@ if [ -n "${4:-}" ]; then
     exit 1
   }
 else
-  ( cd "$pkgdir" && npm pack --pack-destination "$work" >/dev/null ) || {
+  (cd "$pkgdir" && npm pack --pack-destination "$work" >/dev/null) || {
     echo "error: carrier packing failed; run npm pack in $pkgdir to reproduce" >&2
     exit 1
   }
 fi
 for pkg in sdks/typescript plugins/vitest; do
-  ( cd "$pkg" && bun pm pack --quiet --destination "$work" >/dev/null ) || {
+  (cd "$pkg" && bun pm pack --quiet --destination "$work" >/dev/null) || {
     echo "error: packing $pkg failed; run \`bun pm pack\` in $pkg to reproduce (a stale bun.lock workspace version fails it: run scripts/set-version.sh)" >&2
     exit 1
   }
@@ -72,29 +72,33 @@ done
 proj="$work/proj"
 mkdir -p "$proj"
 cp -r tests/fixtures/smoke "$proj/smoke"
-cat > "$proj/package.json" <<'JSON'
+cat >"$proj/package.json" <<'JSON'
 { "name": "bundle-smoke", "private": true, "type": "module" }
 JSON
-cat > "$proj/smoke.test.ts" <<'TS'
+cat >"$proj/smoke.test.ts" <<'TS'
 import { skillTest } from "@skill-test/vitest";
 
 skillTest("bundled binary runs the greeter", "smoke/greet.skilltest.yaml");
 TS
-( cd "$proj" && npm install --no-audit --no-fund --no-save \
+(cd "$proj" && npm install --no-audit --no-fund --no-save \
   "$work"/skill-test-sdk-*.tgz \
   "$work"/skill-test-cli-*.tgz \
   "$work"/skill-test-vitest-*.tgz \
-  vitest >/dev/null 2>&1 )
+  vitest >/dev/null 2>&1)
 
 # 3. Run the case through the plugin. SKILLTEST_BIN unset + the deterministic fake.
-( cd "$proj" && env -u SKILLTEST_BIN SKILLTEST_PROVIDER="$provider" \
-  ./node_modules/.bin/vitest run smoke.test.ts )
+(cd "$proj" && env -u SKILLTEST_BIN SKILLTEST_PROVIDER="$provider" \
+  ./node_modules/.bin/vitest run smoke.test.ts)
 
-if ( cd "$proj" && env -u SKILLTEST_BIN SKILLTEST_PROVIDER="$work/missing-provider" \
-  ./node_modules/.bin/vitest run smoke.test.ts ) >"$work/failure.log" 2>&1; then
+if (cd "$proj" && env -u SKILLTEST_BIN SKILLTEST_PROVIDER="$work/missing-provider" \
+  ./node_modules/.bin/vitest run smoke.test.ts) >"$work/failure.log" 2>&1; then
   echo 'error: bundled npm plugin accepted a missing provider; inspect SDK error propagation' >&2
   exit 1
 fi
-grep -Ei 'provider|ENOENT|not found' "$work/failure.log" >/dev/null || { cat "$work/failure.log" >&2 || echo "(unreadable: $work/failure.log; rerun the plugin case by hand to see its output)" >&2; echo 'npm bundle smoke: missing-provider failure had an unexpected diagnostic; reproduce the plugin case and inspect SDK error propagation' >&2; exit 1; }
+grep -Ei 'provider|ENOENT|not found' "$work/failure.log" >/dev/null || {
+  cat "$work/failure.log" >&2 || echo "(unreadable: $work/failure.log; rerun the plugin case by hand to see its output)" >&2
+  echo 'npm bundle smoke: missing-provider failure had an unexpected diagnostic; reproduce the plugin case and inspect SDK error propagation' >&2
+  exit 1
+}
 
 echo "npm bundle smoke ($target): ok"

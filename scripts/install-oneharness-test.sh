@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# Test of scripts/install-oneharness.sh, run as a subprocess with `gh` and
+# `uname` doubled on PATH: it installs the release asset whose checksum matches,
+# and refuses a checksum mismatch, a host the release ships no prebuilt for, a
+# version that is not tag-shaped and a missing `gh` — each before installing.
+#
+# Quiet on success, one line. On failure it names the case and what it did.
+set -euo pipefail
+
+script="$(cd "$(dirname "$0")" && pwd)/install-oneharness.sh" || {
+  echo "install-oneharness-test: cannot locate scripts/install-oneharness.sh beside $0; run it from a complete checkout" >&2
+  exit 1
+}
+work="$(mktemp -d)" || {
+  echo "install-oneharness-test: could not create a scratch directory; check that \$TMPDIR (or /tmp) is writable" >&2
+  exit 1
+}
+trap 'rm -rf "$work" || echo "install-oneharness-test: could not remove $work; delete it by hand" >&2' EXIT
+
+fail() {
+  echo "install-oneharness-test: $1 — fix scripts/install-oneharness.sh (or this test, if the rule changed on purpose)" >&2
+  exit 1
+}
+
+# The release asset gh "downloads": a tarball holding a stand-in binary, and
+# its checksum file (corrupted on request).
+mkdir -p "$work/asset" "$work/bin"
+printf '#!/bin/sh\necho stand-in oneharness\n' >"$work/asset/oneharness"
+chmod +x "$work/asset/oneharness"
+tar -czf "$work/asset.tar.gz" -C "$work/asset" oneharness
+cat >"$work/bin/gh" <<DOUBLE
+#!/usr/bin/env bash
+dir=""; patterns=()
+while [ \$# -gt 0 ]; do
+  case "\$1" in
+    --dir) dir="\$2"; shift 2 ;;
+    --pattern) patterns+=("\$2"); shift 2 ;;
+    *) shift ;;
+  esac
+done
+for pattern in "\${patterns[@]}"; do
+  case "\$pattern" in
+    *.tar.gz) cp "$work/asset.tar.gz" "\$dir/\$pattern" ;;
+    *.sha256)
+      sum="\$(sha256sum "$work/asset.tar.gz" 2>/dev/null || shasum -a 256 "$work/asset.tar.gz")"
+      [ -z "\${CORRUPT:-}" ] || sum="0000\${sum#????}"
+      echo "\$sum" >"\$dir/\$pattern" ;;
+  esac
+done
+DOUBLE
+cat >"$work/bin/uname" <<'DOUBLE'
+#!/bin/sh
+case "$1" in -s) echo "${HOST_OS:-Linux}" ;; -m) echo "${HOST_ARCH:-x86_64}" ;; esac
+DOUBLE
+chmod +x "$work/bin/gh" "$work/bin/uname"
+
+run() { # run <dest> [args…] — the installer with the doubles first on PATH
+  local dest="$1"
+  shift
+  PATH="$work/bin:$PATH" ONEHARNESS_INSTALL_DIR="$dest" bash "$script" "$@" 2>&1
+}
+refused() { # refused <case> <needle> <dest> [args…]
+  local name="$1" needle="$2" dest="$3" out status=0
+  shift 3
+  out="$(run "$dest" "$@")" || status=$?
+  [ "$status" -eq 1 ] || fail "$name exited $status, not 1: $out"
+  case "$out" in *"$needle"*) ;; *) fail "$name did not say '$needle': $out" ;; esac
+  [ ! -e "$dest/oneharness" ] || fail "$name installed a binary anyway"
+}
+
+out="$(run "$work/ok" v1.2.3)" || fail "a matching checksum was not installed: $out"
+[ "$("$work/ok/oneharness")" = "stand-in oneharness" ] || fail "the installed binary is not the release asset"
+case "$out" in *"oneharness v1.2.3 installed to $work/ok/oneharness"*) ;; *) fail "the install line is missing: $out" ;; esac
+
+CORRUPT=1 refused "a checksum mismatch" "checksum mismatch" "$work/bad-sum" v1.2.3
+HOST_OS=Darwin HOST_ARCH=x86_64 refused "Intel macOS" "unsupported host Darwin/x86_64" "$work/intel" v1.2.3
+refused "a non-tag version" "must be tag-shaped" "$work/bad-version" 1.2.3
+nogh="$(mktemp -d "$work/nogh.XXXX")"
+for tool in bash awk; do ln -s "$(command -v "$tool")" "$nogh/$tool"; done
+status=0
+out="$(PATH="$nogh" ONEHARNESS_INSTALL_DIR="$work/no-gh" "$nogh/bash" "$script" v1.2.3 2>&1)" || status=$?
+[ "$status" -eq 1 ] || fail "a host without gh exited $status, not 1: $out"
+case "$out" in *"needs the GitHub CLI (\`gh\`)"*"cargo install --git"*) ;; *) fail "a host without gh was not told to install gh or build from source: $out" ;; esac
+
+echo "install-oneharness-test: installs a checksum-matched asset, and refuses a mismatch, Intel macOS, a non-tag version and a missing gh"

@@ -4,7 +4,7 @@
 # Live drift alarm for scripts/release-probe.sh: drives it against the REAL
 # crates.io, PyPI and npm for every [[target]] in release-targets.toml, the way
 # onevcs spawns it (repository root, only PATH and HOME). The offline test
-# (scripts/check-release-probe.sh) answers from response shapes written here;
+# (scripts/release-probe-test.sh) answers from response shapes written here;
 # this is what notices when a registry stops serving the URL or field the probe
 # reads. Every skilltest target has been released, so each must answer a
 # version — an empty answer means the URL the probe builds no longer exists.
@@ -46,7 +46,7 @@ while read -r id; do
   status=0
   version="$(env -i PATH="$PATH" HOME="$HOME" scripts/release-probe.sh "$id")" || status=$?
   if [ "$status" -ne 0 ]; then
-    echo "release-probe-live: $id was not answered (exit $status, reason above); if the registry is up, its API moved — update that registry's url/paths in scripts/release-probe.sh and the response shape in scripts/check-release-probe.sh" >&2
+    echo "release-probe-live: $id was not answered (exit $status, reason above); if the registry is up, its API moved — update that registry's url/paths in scripts/release-probe.sh and the response shape in scripts/release-probe-test.sh" >&2
     fails=$((fails + 1))
   elif [ -z "$version" ]; then
     echo "release-probe-live: $id answered 'no release yet', but it has been published; the URL scripts/release-probe.sh builds for it no longer finds it — check that registry's url= line there" >&2

@@ -52,9 +52,11 @@ main_tip="$(rev main)"
 # run <NX_BASE or "-" for unset>: sets $out, $err and $code.
 run() {
   if [ "$1" = "-" ]; then
-    code=0; (cd "$repo" && env -u NX_BASE bash "$script") >"$work/out" 2>"$work/err" || code=$?
+    code=0
+    (cd "$repo" && env -u NX_BASE bash "$script") >"$work/out" 2>"$work/err" || code=$?
   else
-    code=0; (cd "$repo" && NX_BASE="$1" bash "$script") >"$work/out" 2>"$work/err" || code=$?
+    code=0
+    (cd "$repo" && NX_BASE="$1" bash "$script") >"$work/out" 2>"$work/err" || code=$?
   fi
   out="$(cat "$work/out")" || fail "cannot read the captured stdout in $work"
   err="$(cat "$work/err")" || fail "cannot read the captured stderr in $work"

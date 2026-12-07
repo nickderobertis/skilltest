@@ -13,15 +13,21 @@
 # (`package = false`: they publish nothing).
 members = ["sdks/python", "plugins/pytest", "sdks/python-e2e", "plugins/pytest-e2e"]
 
-# Repo-level lint tools that belong to no member: actionlint over
-# .github/workflows/ (`just workflows-lint`, in `just check`), with shellcheck
-# pinned beside it so the `run:` scripts it hands to shellcheck are judged by the
-# same version locally and in CI. `just bootstrap`'s `uv sync` installs both.
+# Repo-level tools that belong to no member, pinned once for every project:
+# actionlint over .github/workflows/ (`just workflows-lint`), shellcheck and shfmt
+# over every tracked shell script (each shell project's `lint`/`format-check`, and
+# the `run:` scripts actionlint hands to shellcheck), and coverage for the
+# `coverage-python` aggregate. `just bootstrap`'s `uv sync` installs them.
 [dependency-groups]
-dev = ["actionlint-py==1.7.12.25", "shellcheck-py==0.11.0.1", "coverage>=7.10"]
+dev = [
+    "actionlint-py==1.7.12.25",
+    "shellcheck-py==0.11.0.1",
+    "coverage>=7.10",
+    "shfmt-py==4.2.0",
+]
 
 # Coverage is measured per project and enforced once over the union (the
-# `coverage-python` project's `coverage` target). Each project's `test` target
+# root project's `coverage-python` target). Each project's `test` target
 # runs `pytest --cov=<its package> --cov-config=../../pyproject.toml` with its
 # own COVERAGE_FILE, so every run reads this one config; the e2e projects measure
 # the package they drive. `relative_files` records paths relative to the

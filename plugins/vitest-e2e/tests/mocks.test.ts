@@ -6,8 +6,9 @@
  * `called`/`not_called` evals) is covered by `collected/deploy.skilltest.yaml`
  * via the discovery suite.
  */
-import { expect, test } from "vitest";
+
 import { contains, matching, runSkill, skillTest, spy, stub } from "@skill-test/vitest";
+import { expect, test } from "vitest";
 import { caseFile } from "./helpers.js";
 
 const push = stub({ pattern: /git push( --force)?\b/, output: "Everything up-to-date" });

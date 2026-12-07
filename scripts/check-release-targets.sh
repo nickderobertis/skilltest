@@ -235,7 +235,7 @@ pypi_guards="$(printf '%s\n' "$pypi_job" | sed -n 's/.*on_pypi \([A-Za-z0-9._-]*
 while read -r dir; do
   [ -n "$dir" ] || continue
   manifest="$dir/pyproject.toml"
-  name="$( [ -f "$manifest" ] && toml_section_name "$manifest" project || true)"
+  name="$([ -f "$manifest" ] && toml_section_name "$manifest" project || true)"
   if [ -z "$name" ]; then
     fail "$workflow publishes the Python project in '$dir' but $manifest has no [project] name; restore it or fix the pyproject_version call"
     continue
@@ -247,6 +247,7 @@ while read -r dir; do
 done < <(printf '%s\n' "$pypi_job" | sed -n 's/.*pyproject_version \([^)]*\)).*/\1/p')
 
 npm_job="$(job_body npm)"
+# shellcheck disable=SC2016 # the workflow's literal text, matched as written
 grep -Fq 'npm publish "$packed" --access public' <<<"$npm_job" ||
   fail "$workflow's npm job no longer publishes staged carriers; point this gate at its new publication path"
 grep -Fq "bash $stager" scripts/stage-release-product.sh ||
@@ -259,7 +260,7 @@ targets="$(printf '%s\n' "$npm_job" | awk '
   fail "$workflow's npm job has no 'for target in ...' loop over the platform packages; point this gate's target extraction at its new shape"
 while read -r target; do
   [ -n "$target" ] || continue
-  pkg="$(sed -n "s/^${target}) pkg=\"\\([^\"]*\\)\".*/\\1/p" "$stager")" || {
+  pkg="$(sed -n "s/^ *${target}) pkg=\"\\([^\"]*\\)\".*/\\1/p" "$stager")" || {
     echo "check-release-targets: could not read $stager; check its permissions" >&2
     exit 1
   }
@@ -284,7 +285,7 @@ done
 while read -r dir; do
   [ -n "$dir" ] || continue
   manifest="$dir/package.json"
-  name="$( [ -f "$manifest" ] && json_name "$manifest" || true)"
+  name="$([ -f "$manifest" ] && json_name "$manifest" || true)"
   if [ -z "$name" ]; then
     fail "$workflow publishes the npm package in '$dir' but $manifest is missing or has no string name; restore it or fix the publish_pkg call"
     continue
@@ -502,9 +503,15 @@ matrix_fix="write one '- { target: <triple>, os: <runner>, bin: <file> }' row pe
 rows="$(matrix_rows "$workflow" binaries)" || exit 1
 # Darwin builds in its own Apple Silicon job; its targets are read from that
 # job's real upload artifact names (github-workflows:test checks its build step).
-darwin_runner="$(job_body darwin | sed -n 's/^ *runs-on: *\([^ ]*\)$/\1/p')" || { echo 'check-release-targets: cannot extract Darwin runner; restore the literal runs-on field and verify sed is installed' >&2; exit 1; }
+darwin_runner="$(job_body darwin | sed -n 's/^ *runs-on: *\([^ ]*\)$/\1/p')" || {
+  echo 'check-release-targets: cannot extract Darwin runner; restore the literal runs-on field and verify sed is installed' >&2
+  exit 1
+}
 [ -n "$darwin_runner" ] || fail "$workflow has no literal Darwin runner; name the declared runner in its consolidated job"
-darwin_targets="$(job_body darwin | sed -n 's/^ *name: skilltest-\([^ ]*apple-darwin\)$/\1/p')" || { echo 'check-release-targets: cannot extract Darwin artifacts; restore upload names and verify sed is installed' >&2; exit 1; }
+darwin_targets="$(job_body darwin | sed -n 's/^ *name: skilltest-\([^ ]*apple-darwin\)$/\1/p')" || {
+  echo 'check-release-targets: cannot extract Darwin artifacts; restore upload names and verify sed is installed' >&2
+  exit 1
+}
 while read -r target; do
   [ -n "$target" ] || continue
   rows="${rows}
@@ -518,6 +525,7 @@ compare_platforms "$workflow's binaries matrix" "$declared_builds" "$rows" "$mat
 # checks exact-run downloads.
 grep -Eq '^ +bash scripts/verify-staged-archives\.sh products ' < <(job_body products) ||
   fail "$workflow's products job does not run scripts/verify-staged-archives.sh over products; verify every declared archive there before publishing"
+# shellcheck disable=SC2016 # the workflow's literal text, matched as written
 grep -Fq 'assets="$(bash scripts/verify-staged-archives.sh products "${TAG#v}" --list-assets)"' "$release_workflow" ||
   fail "$release_workflow does not run scripts/verify-staged-archives.sh over products; verify every declared archive before uploading and upload only the assets it lists"
 
@@ -560,12 +568,12 @@ dist_targets="${dist_line// /$'\n'}"
 [ -n "$dist_targets" ] || fail "$dist_script has no 'targets=\"...\"' line; restore it so this gate can read which platform wheels it builds"
 compare_platforms "$dist_script's targets" "$declared_targets" "$dist_targets" "list every declared target in its targets=\"...\" line"
 
-wheel_tags="$(read_lines "$wheel_script" 's/^\([A-Za-z0-9_.-]*\)) plat="\([^"]*\)" ;;$/\1	\2/p')" || exit 1
+wheel_tags="$(read_lines "$wheel_script" 's/^ *\([A-Za-z0-9_.-]*\)) plat="\([^"]*\)" ;;$/\1	\2/p')" || exit 1
 declared_tags="$(extract "$platforms_file's wheel tags" declared_cols 1,4)" || exit 1
 compare_platforms "$wheel_script's tag map" "$declared_tags" "$wheel_tags" \
   "give each declared target a '<target>) plat=\"<wheel_tag>\" ;;' arm with its declared wheel_tag"
 
-stager_dirs="$(read_lines "$stager" 's/^\([A-Za-z0-9_.-]*\)) pkg="\([^"]*\)" ;;$/\1	\2/p')" || exit 1
+stager_dirs="$(read_lines "$stager" 's/^ *\([A-Za-z0-9_.-]*\)) pkg="\([^"]*\)" ;;$/\1	\2/p')" || exit 1
 declared_target_dirs="$(extract "$platforms_file's npm dirs by target" declared_cols 1,6)" || exit 1
 compare_platforms "$stager's package map" "$declared_target_dirs" "$stager_dirs" \
   "give each declared target a '<target>) pkg=\"<npm_dir>\" ;;' arm with its declared npm_dir"

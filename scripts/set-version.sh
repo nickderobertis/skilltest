@@ -36,7 +36,8 @@ cd "$(dirname "$0")/.."
 # Run a lockfile refresh, swallowing output on success and surfacing the full output
 # plus a hint only when it fails.
 run() { # <description> <command...>
-  local desc="$1"; shift
+  local desc="$1"
+  shift
   local out
   if ! out="$("$@" 2>&1)"; then
     {

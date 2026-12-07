@@ -13,8 +13,8 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { contains, matching, runSkill, spy, stub } from "@skill-test/sdk";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { bundledOneharness, FIXTURES } from "./helpers.js";
 
 // The `oneharness` binary the CLI drives: the bundled launcher when installed

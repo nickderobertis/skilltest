@@ -1,7 +1,6 @@
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { beforeAll, expect, it } from "vitest";
 // One dependency is enough for a vitest suite: the SDK's code-level API is
 // re-exported straight from @skill-test/vitest.
 import {
@@ -19,6 +18,7 @@ import {
   toolCalls,
   user,
 } from "@skill-test/vitest";
+import { beforeAll, expect, it } from "vitest";
 import { caseFile, requireBinaries, skillDir } from "./helpers.js";
 
 beforeAll(() => {

@@ -88,7 +88,8 @@ matches() {
 # The command onevcs.toml declares, and the target dirs the committed
 # `.cargo/config.toml` files resolve to (relative to the directory holding
 # `.cargo/`, cargo's rule), repository-relative; `target` where none sets one.
-declared="$(python3 -I - "$root" <<'PY'
+declared="$(
+  python3 -I - "$root" <<'PY'
 import pathlib, subprocess, sys, tomllib
 
 root = pathlib.Path(sys.argv[1])

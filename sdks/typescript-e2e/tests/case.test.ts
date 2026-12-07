@@ -1,4 +1,3 @@
-import { beforeAll, describe, expect, it } from "vitest";
 import {
   boolean,
   called,
@@ -13,6 +12,7 @@ import {
   testCase,
   user,
 } from "@skill-test/sdk";
+import { beforeAll, describe, expect, it } from "vitest";
 import { requireBinaries, skillDir } from "./helpers.js";
 
 beforeAll(() => {

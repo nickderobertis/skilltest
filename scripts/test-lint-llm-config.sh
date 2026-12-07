@@ -58,13 +58,16 @@ port="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0))
 python3 -m http.server "$port" --bind 127.0.0.1 --directory "$work/www" >/dev/null 2>&1 &
 server_pid=$!
 stale_url="http://127.0.0.1:$port/plugin.yml"
-for _ in $(seq 50); do curl -sf -o /dev/null "$stale_url" && break; sleep 0.1; done
+for _ in $(seq 50); do
+  curl -sf -o /dev/null "$stale_url" && break
+  sleep 0.1
+done
 printf 'plugins:\n  - "%s@1"\n' "$stale_url" >"$work/stale-plugin/llmlint.yml"
-LLMLINT_CACHE_DIR="$work/user-cache" llmlint validate --cwd "$work/stale-plugin" >"$work/out" 2>&1 \
-  || fail "could not warm a cache from the local plugin server" "check python3 and llmlint are on PATH"
+LLMLINT_CACHE_DIR="$work/user-cache" llmlint validate --cwd "$work/stale-plugin" >"$work/out" 2>&1 ||
+  fail "could not warm a cache from the local plugin server" "check python3 and llmlint are on PATH"
 rm "$work/www/plugin.yml"
-LLMLINT_CACHE_DIR="$work/user-cache" llmlint validate --cwd "$work/stale-plugin" >"$work/out" 2>&1 \
-  || fail "llmlint no longer serves a removed plugin from cache, so this case proves nothing" \
+LLMLINT_CACHE_DIR="$work/user-cache" llmlint validate --cwd "$work/stale-plugin" >"$work/out" 2>&1 ||
+  fail "llmlint no longer serves a removed plugin from cache, so this case proves nothing" \
     "drop the stale-cache case from this test"
 status=0
 LLMLINT_CACHE_DIR="$work/user-cache" "$just_bin" --justfile "$root/justfile" lint-llm-config \

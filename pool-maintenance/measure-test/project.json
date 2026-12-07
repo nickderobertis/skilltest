@@ -17,6 +17,18 @@
       "options": {
         "command": "bash pool-maintenance/measure-test/budget-test.sh"
       }
+    },
+    "format-check": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "uv run --no-sync shfmt -d pool-maintenance/measure-test/budget-test.sh"
+      }
+    },
+    "format": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "uv run --no-sync shfmt -w pool-maintenance/measure-test/budget-test.sh"
+      }
     }
   }
 }

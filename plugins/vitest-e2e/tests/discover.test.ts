@@ -1,5 +1,5 @@
-import { beforeAll } from "vitest";
 import { discover } from "@skill-test/vitest";
+import { beforeAll } from "vitest";
 // Importing helpers first sets the SKILLTEST_BIN / SKILLTEST_PROVIDER env
 // defaults the runner relies on.
 import { collectedDir, requireBinaries } from "./helpers.js";

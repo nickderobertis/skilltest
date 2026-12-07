@@ -1,34 +1,27 @@
 {
-  "name": "release-packaging",
-  "implicitDependencies": ["github-workflows"],
-  "tags": ["type:e2e", "lang:bash"],
+  "$schema": "../node_modules/nx/schemas/project-schema.json",
+  "name": "skilltest-scripts",
+  "tags": ["type:lib", "lang:bash"],
   "metadata": {
-    "description": "release-packaging is the type:e2e host-tool tier: its release journey drives real Git. Its namedInputs also list the release-target scripts its `lint` target shellchecks (ensure-github-release*, await-registry-install*, install*), only so that lint's cache keys to them; those scripts' own tests run from `just release-targets-check`."
-  },
-  "namedInputs": {
-    "default": [
-      "{projectRoot}/stage-release-product.sh",
-      "{projectRoot}/stage-and-verify-release-product.py",
-      "{projectRoot}/release-product-test.sh",
-      "{projectRoot}/check-release-identity.sh",
-      "{projectRoot}/smoke-*-bundle.sh",
-      "{projectRoot}/verify-release-archive*",
-      "{projectRoot}/verify-staged-archives.sh",
-      "{projectRoot}/release-checksums.txt",
-      "{projectRoot}/check-release-checksum-docs*",
-      "{projectRoot}/ensure-github-release*",
-      "{projectRoot}/await-registry-install*",
-      "{projectRoot}/install.sh",
-      "{projectRoot}/install-test.sh",
-      "{workspaceRoot}/release-platforms.toml",
-      "{workspaceRoot}/.github/tests/release-journey.mjs"
-    ]
+    "description": "The repository's bash glue (release, install, gate and harness scripts, and the shared live-harness library e2e-lib.sh), linted, formatted and tested here. Its `test` runs each script's offline test with network and host tools doubled; most copy the whole tracked tree, so it is uncached. The release journey that drives real builders is release-packaging (scripts/release-packaging)."
   },
   "targets": {
+    "format-check": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "uv run --no-sync shfmt -d scripts/*.sh && uv run --no-sync ruff format --check scripts/stage-and-verify-release-product.py && bunx biome format scripts/project.json"
+      }
+    },
+    "format": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "uv run --no-sync shfmt -w scripts/*.sh && uv run --no-sync ruff format scripts/stage-and-verify-release-product.py"
+      }
+    },
     "lint": {
       "executor": "nx:run-commands",
       "options": {
-        "command": "uv run --no-sync shellcheck scripts/stage-release-product.sh scripts/release-product-test.sh scripts/check-release-identity.sh scripts/smoke-python-bundle.sh scripts/smoke-npm-bundle.sh scripts/verify-release-archive.sh scripts/verify-release-archive-test.sh scripts/verify-staged-archives.sh scripts/install-test.sh scripts/ensure-github-release.sh scripts/ensure-github-release-test.sh scripts/await-registry-install.sh scripts/await-registry-install-test.sh scripts/check-release-checksum-docs.sh scripts/check-release-checksum-docs-test.sh && uv run --no-sync ruff check scripts/stage-and-verify-release-product.py"
+        "command": "uv run --no-sync shellcheck -x scripts/*.sh && uv run --no-sync ruff check scripts/stage-and-verify-release-product.py"
       }
     },
     "typecheck": {
@@ -37,20 +30,26 @@
         "command": "uv run --no-sync ty check scripts/stage-and-verify-release-product.py"
       }
     },
-    "format-check": {
-      "executor": "nx:run-commands",
-      "options": {
-        "command": "uv run --no-sync ruff format --check scripts/stage-and-verify-release-product.py && bunx biome format scripts/project.json"
-      }
-    },
-    "packaging": {
-      "metadata": {
-        "description": "llmlint: ignore[new_projects_keep_the_graph_uniform] The production builder journey belongs to the explicit release-product-test edge; selecting it with the ordinary e2e `test` fan-out would add a slow unrelated rebuild to every workflow change."
-      },
+    "test": {
       "executor": "nx:run-commands",
       "cache": false,
       "options": {
-        "command": "bash scripts/release-product-test.sh"
+        "commands": [
+          "bash scripts/check-release-targets-test.sh >/dev/null",
+          "bash scripts/check-release-checksum-docs-test.sh >/dev/null",
+          "bash scripts/release-probe-test.sh >/dev/null",
+          "bash scripts/verify-release-archive-test.sh >/dev/null",
+          "bash scripts/install-test.sh >/dev/null",
+          "bash scripts/install-oneharness-test.sh >/dev/null",
+          "bash scripts/ensure-github-release-test.sh >/dev/null",
+          "bash scripts/await-registry-install-test.sh >/dev/null",
+          "bash scripts/nx-base-test.sh >/dev/null",
+          "bash scripts/setup-llmlint-test.sh >/dev/null",
+          "bash scripts/screenshots-test.sh >/dev/null",
+          "bash scripts/check-script-tests-test.sh >/dev/null",
+          "bash scripts/check-script-tests.sh >/dev/null"
+        ],
+        "parallel": false
       }
     }
   }

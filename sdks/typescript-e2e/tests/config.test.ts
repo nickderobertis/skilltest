@@ -3,8 +3,8 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it } from "vitest";
 import { type ConfigOverrides, runSkill, SkilltestUsageError, streamSkill } from "@skill-test/sdk";
+import { expect, it } from "vitest";
 import { caseFile, FAKE_PROVIDER, FIXTURES, REPO_ROOT, SKILLTEST_BIN } from "./helpers.js";
 
 it("reaches every schema leaf through generated partial types and the public SDK", async () => {

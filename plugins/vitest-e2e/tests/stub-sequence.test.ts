@@ -3,8 +3,9 @@
  * code-defined two-turn case registered with `skillTest`, whose mock answers
  * the poller's four status checks in order and repeats the last.
  */
-import { expect, test } from "vitest";
+
 import { called, skillTest, stub, testCase, user } from "@skill-test/vitest";
+import { expect, test } from "vitest";
 // Importing helpers first sets the SKILLTEST_BIN / SKILLTEST_PROVIDER env
 // defaults the helper relies on.
 import { skillDir } from "./helpers.js";

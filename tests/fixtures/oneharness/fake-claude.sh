@@ -49,135 +49,161 @@
 set -euo pipefail
 
 command -v jq >/dev/null 2>&1 || {
-    echo "fake-claude: jq is not on PATH, and every transcript record is written with it; install jq and rerun the oneharness integration tests" >&2
-    exit 2
+  echo "fake-claude: jq is not on PATH, and every transcript record is written with it; install jq and rerun the oneharness integration tests" >&2
+  exit 2
 }
 
 emit() { # emit <jq args…> — one transcript record, or stop the run loudly
-    # llmlint: ignore[tool_output_is_signal] This stdout record is the Claude stream-json protocol consumed by real oneharness; each transcript event requires its own JSON record.
-    jq -cn "$@" || {
-        echo "fake-claude: jq could not write a transcript record (see its error above); fix the record's arguments and rerun" >&2
-        exit 1
-    }
+  # llmlint: ignore[tool_output_is_signal] This stdout record is the Claude stream-json protocol consumed by real oneharness; each transcript event requires its own JSON record.
+  jq -cn "$@" || {
+    echo "fake-claude: jq could not write a transcript record (see its error above); fix the record's arguments and rerun" >&2
+    exit 1
+  }
 }
 
-
-prompt=""; settings=""; system=""; resume=""; schema=""; model=""; mode=""; input_format=""
+prompt=""
+settings=""
+system=""
+resume=""
+schema=""
+model=""
+mode=""
+input_format=""
 args=("$@")
 i=0
 while [ $i -lt ${#args[@]} ]; do
-    case "${args[$i]}" in
-        --input-format | --settings | --append-system-prompt-file | --json-schema | --model | --permission-mode | --output-format)
-            if [ "$((i + 1))" -ge "${#args[@]}" ]; then
-                echo "fake-claude: ${args[$i]} requires a value; pass ${args[$i]} <value> and rerun the integration test" >&2
-                exit 2
-            fi ;;
-    esac
-    case "${args[$i]}" in
-        --input-format) input_format="${args[$((i + 1))]}"; i=$((i + 2)) ;;
-        --settings) settings="${args[$((i + 1))]}"; i=$((i + 2)) ;;
-        --append-system-prompt-file)
-            if ! system="$(cat -- "${args[$((i + 1))]}")"; then
-                echo "fake-claude: could not read the system prompt file ${args[$((i + 1))]}; oneharness writes it per run, so rerun the integration test" >&2
-                exit 2
-            fi
-            i=$((i + 2)) ;;
-        --resume)
-            resume="${args[$((i + 1))]:-}"
-            if [ -z "$resume" ]; then
-                echo "fake-claude: --resume needs a session id; pass --resume <session-id> as echoed by the previous turn" >&2
-                exit 2
-            fi
-            i=$((i + 2)) ;;
-        # Value-carrying flags we accept and ignore.
-        --json-schema) schema="${args[$((i + 1))]}"; i=$((i + 2)) ;;
-        --model) model="${args[$((i + 1))]}"; i=$((i + 2)) ;;
-        --permission-mode) mode="${args[$((i + 1))]}"; i=$((i + 2)) ;;
-        --output-format)
-            i=$((i + 2)) ;;
-        *) i=$((i + 1)) ;;
-    esac
+  case "${args[$i]}" in
+    --input-format | --settings | --append-system-prompt-file | --json-schema | --model | --permission-mode | --output-format)
+      if [ "$((i + 1))" -ge "${#args[@]}" ]; then
+        echo "fake-claude: ${args[$i]} requires a value; pass ${args[$i]} <value> and rerun the integration test" >&2
+        exit 2
+      fi
+      ;;
+  esac
+  case "${args[$i]}" in
+    --input-format)
+      input_format="${args[$((i + 1))]}"
+      i=$((i + 2))
+      ;;
+    --settings)
+      settings="${args[$((i + 1))]}"
+      i=$((i + 2))
+      ;;
+    --append-system-prompt-file)
+      if ! system="$(cat -- "${args[$((i + 1))]}")"; then
+        echo "fake-claude: could not read the system prompt file ${args[$((i + 1))]}; oneharness writes it per run, so rerun the integration test" >&2
+        exit 2
+      fi
+      i=$((i + 2))
+      ;;
+    --resume)
+      resume="${args[$((i + 1))]:-}"
+      if [ -z "$resume" ]; then
+        echo "fake-claude: --resume needs a session id; pass --resume <session-id> as echoed by the previous turn" >&2
+        exit 2
+      fi
+      i=$((i + 2))
+      ;;
+    # Value-carrying flags we accept and ignore.
+    --json-schema)
+      schema="${args[$((i + 1))]}"
+      i=$((i + 2))
+      ;;
+    --model)
+      model="${args[$((i + 1))]}"
+      i=$((i + 2))
+      ;;
+    --permission-mode)
+      mode="${args[$((i + 1))]}"
+      i=$((i + 2))
+      ;;
+    --output-format)
+      i=$((i + 2))
+      ;;
+    *) i=$((i + 1)) ;;
+  esac
 done
 
 # oneharness delivers the prompt off argv: `-p --input-format text`, the
 # prompt on stdin.
 if [ "$input_format" != "text" ]; then
-    echo "fake-claude: expected the prompt on stdin (\`-p --input-format text\`, how oneharness v0.33 delivers it); got argv: $*" >&2
-    exit 2
+  echo "fake-claude: expected the prompt on stdin (\`-p --input-format text\`, how oneharness v0.33 delivers it); got argv: $*" >&2
+  exit 2
 fi
 prompt="$(cat)"
 
 if [ -n "${SKILLTEST_BOUNDARY_LOG:-}" ]; then
-    if ! jq -cn --arg schema "$schema" --arg model "$model" --arg mode "$mode" \
-        --arg role "${ROLE_MARKER:-responder}" --arg system "$system" --arg prompt "$prompt" \
-        --args '{schema:$schema,model:$model,mode:$mode,role:$role,system:$system,prompt:$prompt,argv:$ARGS.positional}' -- "${args[@]}" >> "$SKILLTEST_BOUNDARY_LOG"; then
-        echo "fake-claude: could not append boundary observations; fix SKILLTEST_BOUNDARY_LOG path/permissions and rerun the integration test" >&2
-        exit 2
-    fi
+  if ! jq -cn --arg schema "$schema" --arg model "$model" --arg mode "$mode" \
+    --arg role "${ROLE_MARKER:-responder}" --arg system "$system" --arg prompt "$prompt" \
+    --args '{schema:$schema,model:$model,mode:$mode,role:$role,system:$system,prompt:$prompt,argv:$ARGS.positional}' -- "${args[@]}" >>"$SKILLTEST_BOUNDARY_LOG"; then
+    echo "fake-claude: could not append boundary observations; fix SKILLTEST_BOUNDARY_LOG path/permissions and rerun the integration test" >&2
+    exit 2
+  fi
 fi
 
 if [ -n "${ROLE_SLEEP:-}" ] && ! sleep "$ROLE_SLEEP"; then
-    echo "fake-claude: invalid ROLE_SLEEP '$ROLE_SLEEP'; set a valid sleep duration and rerun the integration test" >&2
-    exit 2
+  echo "fake-claude: invalid ROLE_SLEEP '$ROLE_SLEEP'; set a valid sleep duration and rerun the integration test" >&2
+  exit 2
 fi
 
 # A boolean judge answers FAKE_CLAUDE_VERDICT (default true), so a test can
 # show a failing eval decides a run.
 verdict="${FAKE_CLAUDE_VERDICT:-true}"
 case "$verdict" in
-    true | false) ;;
-    *)
-        echo "fake-claude: FAKE_CLAUDE_VERDICT must be true or false, got '$verdict'; fix it and rerun the integration test" >&2
-        exit 2 ;;
+  true | false) ;;
+  *)
+    echo "fake-claude: FAKE_CLAUDE_VERDICT must be true or false, got '$verdict'; fix it and rerun the integration test" >&2
+    exit 2
+    ;;
 esac
 
 # A judge/user-simulation run (no skill => no --append-system-prompt-file): reply
 # with a passing verdict so judge-backed evals resolve deterministically.
 if [ -z "$system" ]; then
-    marker=""
-    case "$prompt" in *"single-line JSON object"*) marker="verdict" ;; esac
-    if [ -n "$settings" ]; then
-        # skilltest must never deliver mocks to the judge; make it loud.
-        text="JUDGE_SAW_SETTINGS"
-    elif [ "$marker" = "verdict" ]; then
-        if [[ "$prompt" == *"Score how well"* ]]; then
-            text='{"value": 9, "reason": "fake-claude numeric judge"}'
-        else
-            text="{\"value\": $verdict, \"reason\": \"fake-claude judge\"}"
-        fi
+  marker=""
+  case "$prompt" in *"single-line JSON object"*) marker="verdict" ;; esac
+  if [ -n "$settings" ]; then
+    # skilltest must never deliver mocks to the judge; make it loud.
+    text="JUDGE_SAW_SETTINGS"
+  elif [ "$marker" = "verdict" ]; then
+    if [[ "$prompt" == *"Score how well"* ]]; then
+      text='{"value": 9, "reason": "fake-claude numeric judge"}'
     else
-        text="continue"
+      text="{\"value\": $verdict, \"reason\": \"fake-claude judge\"}"
     fi
-    if [ -n "$schema" ]; then
-        structured="$text"
-        if [ -n "${SCHEMA_RETRY_MARKER:-}" ] && [ ! -f "$SCHEMA_RETRY_MARKER" ]; then
-            if ! touch "$SCHEMA_RETRY_MARKER"; then
-                echo "fake-claude: could not create retry marker; fix SCHEMA_RETRY_MARKER path/permissions and rerun the integration test" >&2
-                exit 2
-            fi
-            structured='{"value":"wrong type","reason":"retry me"}'
-        fi
-        # shellcheck disable=SC2016 # Single-quoted programs use jq variables, not shell expansions.
-        emit --arg t "$text" --argjson s "$structured" \
-            '{type:"result", result:$t, structured_output:$s, session_id:"fake-claude-judge", usage:{input_tokens:3, output_tokens:1}}'
-    else
-        # shellcheck disable=SC2016 # Single-quoted programs use jq variables, not shell expansions.
-        emit --arg t "$text" \
-            '{type:"result", result:$t, session_id:"fake-claude-judge", usage:{input_tokens:3, output_tokens:1}}'
+  else
+    text="continue"
+  fi
+  if [ -n "$schema" ]; then
+    structured="$text"
+    if [ -n "${SCHEMA_RETRY_MARKER:-}" ] && [ ! -f "$SCHEMA_RETRY_MARKER" ]; then
+      if ! touch "$SCHEMA_RETRY_MARKER"; then
+        echo "fake-claude: could not create retry marker; fix SCHEMA_RETRY_MARKER path/permissions and rerun the integration test" >&2
+        exit 2
+      fi
+      structured='{"value":"wrong type","reason":"retry me"}'
     fi
-    exit 0
+    # shellcheck disable=SC2016 # Single-quoted programs use jq variables, not shell expansions.
+    emit --arg t "$text" --argjson s "$structured" \
+      '{type:"result", result:$t, structured_output:$s, session_id:"fake-claude-judge", usage:{input_tokens:3, output_tokens:1}}'
+  else
+    # shellcheck disable=SC2016 # Single-quoted programs use jq variables, not shell expansions.
+    emit --arg t "$text" \
+      '{type:"result", result:$t, session_id:"fake-claude-judge", usage:{input_tokens:3, output_tokens:1}}'
+  fi
+  exit 0
 fi
 
 # The PreToolUse hook oneharness installed for this run, if any.
 hook=""
 if [ -n "$settings" ] && [ -f "$settings" ]; then
-    hook="$(jq -r '.hooks.PreToolUse[0].hooks[0].command // empty' "$settings")"
+  hook="$(jq -r '.hooks.PreToolUse[0].hooks[0].command // empty' "$settings")"
 fi
 
 marker_text() { # marker_text <marker>: text after the marker, sans a trailing -->
-    printf '%s\n' "$system" \
-        | sed -n "s/.*$1[[:space:]]*//p" \
-        | sed 's/[[:space:]]*-->.*$//' | sed 's/[[:space:]]*$//' | head -1
+  printf '%s\n' "$system" |
+    sed -n "s/.*$1[[:space:]]*//p" |
+    sed 's/[[:space:]]*-->.*$//' | sed 's/[[:space:]]*$//' | head -1
 }
 reply="$(marker_text 'fake-reply:')"
 [ -n "$reply" ] || reply="ok"
@@ -190,67 +216,67 @@ index=0
 
 # shellcheck disable=SC2016 # the single-quoted programs are jq's; their $ names are jq variables, not shell expansions
 emit_text() { # emit_text <text> — an assistant line of prose, as a real turn writes
-    emit --arg t "$1" '{type:"assistant", message:{content:[{type:"text", text:$t}]}}'
+  emit --arg t "$1" '{type:"assistant", message:{content:[{type:"text", text:$t}]}}'
 }
 
 # shellcheck disable=SC2016 # the single-quoted programs are jq's; their $ names are jq variables, not shell expansions
 emit_call() { # emit_call <index> <name> <input-json> <output-text>
-    emit --arg n "$2" \
-        '{type:"assistant", message:{content:[{type:"thinking", thinking:("deciding to call " + $n)}]}}'
-    emit_text "calling $2"
-    emit --arg n "$2" --argjson i "$3" --argjson idx "$1" \
-        '{type:"assistant", message:{content:[{type:"tool_use", id:("toolu_" + ($idx|tostring)), name:$n, input:$i}]}}'
-    emit --arg o "$4" --argjson idx "$1" \
-        '{type:"user", message:{content:[{type:"tool_result", tool_use_id:("toolu_" + ($idx|tostring)), content:$o}]}}'
+  emit --arg n "$2" \
+    '{type:"assistant", message:{content:[{type:"thinking", thinking:("deciding to call " + $n)}]}}'
+  emit_text "calling $2"
+  emit --arg n "$2" --argjson i "$3" --argjson idx "$1" \
+    '{type:"assistant", message:{content:[{type:"tool_use", id:("toolu_" + ($idx|tostring)), name:$n, input:$i}]}}'
+  emit --arg o "$4" --argjson idx "$1" \
+    '{type:"user", message:{content:[{type:"tool_result", tool_use_id:("toolu_" + ($idx|tostring)), content:$o}]}}'
 }
 # llmlint: ignore-end[tool_output_is_signal]
 
 # Iterate the scripted calls in a non-subshell loop so `surfaced` accumulates.
 while IFS= read -r line; do
-    rest="${line#*fake-tool:}"
-    rest="$(printf '%s' "$rest" | sed 's/[[:space:]]*-->.*$//' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
-    name="${rest%% *}"
-    command=""
-    [ "$rest" != "$name" ] && command="${rest#* }"
+  rest="${line#*fake-tool:}"
+  rest="$(printf '%s' "$rest" | sed 's/[[:space:]]*-->.*$//' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+  name="${rest%% *}"
+  command=""
+  [ "$rest" != "$name" ] && command="${rest#* }"
 
-    event="$(jq -cn --arg t "$name" --arg c "$command" \
-        '{tool_name:$t, tool_input:{command:$c}, cwd:"/tmp", session_id:"fake-claude"}')"
-    verdict=""
-    if [ -n "$hook" ]; then
-        # Exactly how claude-code invokes a command hook: the event JSON on
-        # stdin, the command through the shell. The hook (oneharness mock)
-        # appends to the spy log and prints a verdict or nothing.
-        verdict="$(printf '%s' "$event" | sh -c "$hook" 2>/dev/null || true)"
-    fi
+  event="$(jq -cn --arg t "$name" --arg c "$command" \
+    '{tool_name:$t, tool_input:{command:$c}, cwd:"/tmp", session_id:"fake-claude"}')"
+  verdict=""
+  if [ -n "$hook" ]; then
+    # Exactly how claude-code invokes a command hook: the event JSON on
+    # stdin, the command through the shell. The hook (oneharness mock)
+    # appends to the spy log and prints a verdict or nothing.
+    verdict="$(printf '%s' "$event" | sh -c "$hook" 2>/dev/null || true)"
+  fi
 
-    decision="$(jq -r '.hookSpecificOutput.permissionDecision // empty' <<<"$verdict" 2>/dev/null || true)"
-    final_input="$(jq -cn --arg c "$command" '{command:$c}')"
-    if [ "$decision" = "deny" ]; then
-        reason="$(jq -r '.hookSpecificOutput.permissionDecisionReason // "denied"' <<<"$verdict")"
-        output="$reason"
-        surfaced="$surfaced"$'\n'"[$name] denied: $reason"
-    elif [ "$decision" = "allow" ]; then
-        final_input="$(jq -c '.hookSpecificOutput.updatedInput' <<<"$verdict")"
-        substituted="$(jq -r '.command // empty' <<<"$final_input")"
-        if [ -n "$substituted" ]; then
-            # Execute the substituted command for real — it is oneharness's own
-            # safely-quoted printf stub, so this is the canned output.
-            output="$(sh -c "$substituted" 2>&1 || true)"
-        else
-            output="REWRITTEN:$final_input"
-        fi
-        surfaced="$surfaced"$'\n'"[$name] $output"
+  decision="$(jq -r '.hookSpecificOutput.permissionDecision // empty' <<<"$verdict" 2>/dev/null || true)"
+  final_input="$(jq -cn --arg c "$command" '{command:$c}')"
+  if [ "$decision" = "deny" ]; then
+    reason="$(jq -r '.hookSpecificOutput.permissionDecisionReason // "denied"' <<<"$verdict")"
+    output="$reason"
+    surfaced="$surfaced"$'\n'"[$name] denied: $reason"
+  elif [ "$decision" = "allow" ]; then
+    final_input="$(jq -c '.hookSpecificOutput.updatedInput' <<<"$verdict")"
+    substituted="$(jq -r '.command // empty' <<<"$final_input")"
+    if [ -n "$substituted" ]; then
+      # Execute the substituted command for real — it is oneharness's own
+      # safely-quoted printf stub, so this is the canned output.
+      output="$(sh -c "$substituted" 2>&1 || true)"
     else
-        # Allowed through: nothing real executes in this shim.
-        output="SIM:$command"
+      output="REWRITTEN:$final_input"
     fi
+    surfaced="$surfaced"$'\n'"[$name] $output"
+  else
+    # Allowed through: nothing real executes in this shim.
+    output="SIM:$command"
+  fi
 
-    emit_call "$index" "$name" "$final_input" "$output"
-    index=$((index + 1))
+  emit_call "$index" "$name" "$final_input" "$output"
+  index=$((index + 1))
 done < <(printf '%s\n' "$system" | grep 'fake-tool:' || true)
 
 # llmlint: ignore-block[tool_output_is_signal] The closing records of Claude Code's `stream-json` transcript, which the real oneharness binary parses; its stdout is that protocol, one JSON record per transcript event, not human-facing output.
 emit_text "$reply"
 jq -cn --arg t "$reply$surfaced" \
-    '{type:"result", result:$t, session_id:"fake-claude-1", usage:{input_tokens:11, output_tokens:5}}'
+  '{type:"result", result:$t, session_id:"fake-claude-1", usage:{input_tokens:11, output_tokens:5}}'
 # llmlint: ignore-end[tool_output_is_signal]

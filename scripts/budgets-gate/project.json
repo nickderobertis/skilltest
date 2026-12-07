@@ -12,7 +12,7 @@
     "format-check": {
       "executor": "nx:run-commands",
       "options": {
-        "command": "bunx biome format scripts/budgets-gate/project.json"
+        "command": "uv run --no-sync shfmt -d scripts/budgets-gate/budgets-gate-test.sh && bunx biome format scripts/budgets-gate/project.json"
       }
     },
     "test": {
@@ -23,6 +23,12 @@
       "cache": false,
       "options": {
         "command": "bash scripts/budgets-gate/budgets-gate-test.sh"
+      }
+    },
+    "format": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "uv run --no-sync shfmt -w scripts/budgets-gate/budgets-gate-test.sh"
       }
     }
   }
