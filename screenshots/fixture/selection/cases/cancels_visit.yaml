@@ -1,0 +1,7 @@
+# Skill selection: does this prompt, in the shared workspace, trigger the scheduler?
+name: cancels_visit
+skill: ../workspace/.claude/skills/scheduler
+input: "Cancel my Thursday visit and remind me to rebook."
+evals:
+  - type: invoked
+    skill: scheduler

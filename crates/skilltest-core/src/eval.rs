@@ -126,6 +126,18 @@ pub struct NotCalledEval {
     pub name: Option<String>,
 }
 
+/// SPIKE MOCK (throwaway): deterministic skill-selection check — passes iff the
+/// agent invoked `skill` during the run.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct InvokedEval {
+    /// The skill the prompt is expected to trigger.
+    pub skill: String,
+    /// Optional human label for reports.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
 /// An eval specification, as written in a test case's YAML (or compiled by an
 /// SDK's case builders).
 ///
@@ -147,6 +159,8 @@ pub enum Eval {
     #[serde(rename = "not_called")]
     #[schemars(title = "NotCalledEval")]
     NotCalled(NotCalledEval),
+    #[schemars(title = "InvokedEval")]
+    Invoked(InvokedEval),
 }
 
 impl Eval {
@@ -157,7 +171,7 @@ impl Eval {
         match self {
             Eval::Boolean(BooleanEval { criterion, .. })
             | Eval::Numeric(NumericEval { criterion, .. }) => Some(criterion),
-            Eval::Called(_) | Eval::NotCalled(_) => None,
+            Eval::Called(_) | Eval::NotCalled(_) | Eval::Invoked(_) => None,
         }
     }
 
@@ -178,6 +192,9 @@ impl Eval {
             Eval::NotCalled(NotCalledEval { name, mock, .. }) => name
                 .clone()
                 .unwrap_or_else(|| format!("not_called: {mock}")),
+            Eval::Invoked(InvokedEval { name, skill }) => {
+                name.clone().unwrap_or_else(|| format!("invoked: {skill}"))
+            }
         }
     }
 
@@ -238,7 +255,7 @@ impl Eval {
                 }
                 validate_where(r#where, &format!("eval `{}`", self.label()))?;
             }
-            Eval::Boolean(_) => {}
+            Eval::Boolean(_) | Eval::Invoked(_) => {}
         }
         Ok(())
     }
@@ -349,7 +366,7 @@ impl Eval {
             )),
             // Deterministic kinds are scored via `outcome_for_calls`, never by
             // a judge verdict — routing one here is a runner bug.
-            (Eval::Called(_) | Eval::NotCalled(_), _) => Err(Error::Invalid(
+            (Eval::Called(_) | Eval::NotCalled(_) | Eval::Invoked(_), _) => Err(Error::Invalid(
                 "a call eval cannot be scored by a judge verdict".into(),
             )),
         }
@@ -369,7 +386,7 @@ pub enum JudgeValue {
 ///
 /// The variant titles name the generated SDK model for each union arm, so keep
 /// them stable: they are part of the SDK API surface.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum EvalDetail {
     #[schemars(title = "BooleanDetail")]
@@ -393,6 +410,14 @@ pub enum EvalDetail {
         /// True for `not_called` (the eval required absence).
         #[serde(default)]
         negated: bool,
+    },
+    /// SPIKE MOCK: the skill-selection verdict.
+    #[schemars(title = "InvokedDetail")]
+    Invoked {
+        /// The skill the case expected the agent to invoke.
+        expected: String,
+        /// Every skill the agent did invoke, in order.
+        invoked: Vec<String>,
     },
 }
 
@@ -425,6 +450,20 @@ impl EvalDetail {
                     }
                 };
                 format!("{count} {noun} (expected {expected})")
+            }
+            EvalDetail::Invoked { expected, invoked } => {
+                if invoked.iter().any(|s| s == expected) {
+                    format!("`{expected}` invoked")
+                } else if invoked.is_empty() {
+                    format!("`{expected}` not invoked; the agent invoked no skill")
+                } else {
+                    let list = invoked
+                        .iter()
+                        .map(|s| format!("`{s}`"))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    format!("`{expected}` not invoked; the agent invoked {list} instead")
+                }
             }
         }
     }

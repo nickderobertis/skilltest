@@ -133,7 +133,11 @@ impl Report {
                 run.case, run.platform, run.model
             ));
             for eval in &run.evals {
-                if !eval.passed {
+                if !eval.passed && matches!(eval.detail, crate::eval::EvalDetail::Invoked { .. }) {
+                    // SPIKE MOCK: a selection miss reads as one sentence; the
+                    // deterministic reason would only repeat the skill list.
+                    out.push_str(&format!("      - {}\n", eval.detail.summary()));
+                } else if !eval.passed {
                     out.push_str(&format!(
                         "      - {}: {} ({})\n",
                         eval.label,

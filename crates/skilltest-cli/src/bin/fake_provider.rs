@@ -63,7 +63,29 @@ fn respond(request: &Value) -> Value {
         .and_then(Value::as_str)
         .unwrap_or("");
     let reply = marker(instructions, "fake-reply:").unwrap_or_else(|| "ok".to_string());
-    let calls = tool_calls(instructions);
+    let mut calls = tool_calls(instructions);
+    // SPIKE MOCK: `fake-select: <keyword> -> <skill>[, <skill>]` routes a prompt
+    // containing <keyword> to `Skill` tool calls, one per listed skill.
+    let prompt = request
+        .get("messages")
+        .and_then(Value::as_array)
+        .and_then(|m| m.first())
+        .and_then(|m| m.get("content"))
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_lowercase();
+    for line in instructions.lines() {
+        if let Some(idx) = line.find("fake-select:") {
+            let rest = line[idx + "fake-select:".len()..].trim().trim_end_matches("-->").trim();
+            if let Some((keyword, skills)) = rest.split_once("->") {
+                if prompt.contains(keyword.trim()) {
+                    for skill in skills.split(',') {
+                        calls.push(("Skill".to_string(), skill.trim().to_string()));
+                    }
+                }
+            }
+        }
+    }
     let Some(mocks) = request.get("mocks") else {
         // No mock channel requested: the pre-mock shape, no `mock_calls`.
         let events = plain_events(&calls);
@@ -190,7 +212,14 @@ fn plain_events(calls: &[(String, String)]) -> Vec<Value> {
     calls
         .iter()
         .enumerate()
-        .map(|(index, (name, command))| event(index, name, json!({ "command": command }), None))
+        .map(|(index, (name, command))| {
+            let input = if name == "Skill" {
+                json!({ "skill": command })
+            } else {
+                json!({ "command": command })
+            };
+            event(index, name, input, None)
+        })
         .collect()
 }
 

@@ -7,7 +7,10 @@ use std::ops::ControlFlow;
 use crate::config::Config;
 use crate::conversation::{Message, ToolEvent, Transcript};
 use crate::error::{Error, Result};
-use crate::eval::{BooleanEval, CalledEval, Eval, JudgeValue, NotCalledEval, NumericEval};
+use crate::eval::{
+    BooleanEval, CalledEval, Eval, EvalDetail, EvalOutcome, InvokedEval, JudgeValue,
+    NotCalledEval, NumericEval,
+};
 use crate::mock::{describe_records, where_matches, MockCall, MockPlan, MockSet};
 use crate::provider::{JudgeKind, JudgeQuery, Provider, SkillRef, Usage};
 use crate::report::{CaseRun, Report};
@@ -409,6 +412,33 @@ impl<'a> Runner<'a> {
                     criterion,
                     scale: Some((*min, *max)),
                 },
+                Eval::Invoked(InvokedEval { skill, .. }) => {
+                    // SPIKE MOCK: the skills the agent invoked are its `Skill`
+                    // tool calls, read off the transcript's tool events.
+                    let invoked: Vec<String> = transcript
+                        .messages
+                        .iter()
+                        .flat_map(|m| m.events.iter())
+                        .filter(|e| e.name.as_deref() == Some("Skill"))
+                        .filter_map(|e| e.input.as_ref()?.get("skill")?.as_str().map(String::from))
+                        .collect();
+                    let passed = invoked.iter().any(|s| s == skill);
+                    let reason = if invoked.is_empty() {
+                        "no Skill tool call in the transcript".to_string()
+                    } else {
+                        format!("Skill tool calls: {}", invoked.join(", "))
+                    };
+                    outcomes.push(EvalOutcome {
+                        label: eval.label(),
+                        passed,
+                        detail: EvalDetail::Invoked {
+                            expected: skill.clone(),
+                            invoked,
+                        },
+                        reason,
+                    });
+                    continue;
+                }
                 Eval::Called(CalledEval { mock, r#where, .. })
                 | Eval::NotCalled(NotCalledEval { mock, r#where, .. }) => {
                     // Deterministic: no judge call. A missing channel is loud —

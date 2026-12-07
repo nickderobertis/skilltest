@@ -1,0 +1,7 @@
+# Skill selection: does this prompt, in the shared workspace, trigger the scheduler?
+name: books_a_slot
+skill: ../workspace/.claude/skills/scheduler
+input: "Find me a 30-minute slot with Dr. Smith next week."
+evals:
+  - type: invoked
+    skill: scheduler

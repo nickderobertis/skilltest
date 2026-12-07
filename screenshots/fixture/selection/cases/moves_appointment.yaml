@@ -1,0 +1,7 @@
+# Skill selection: does this prompt, in the shared workspace, trigger the scheduler?
+name: moves_appointment
+skill: ../workspace/.claude/skills/scheduler
+input: "Can you move my appointment to Friday morning?"
+evals:
+  - type: invoked
+    skill: scheduler

@@ -161,6 +161,17 @@ out="$tmp_state/mocks.txt"
 ( cd "$fixture" && "${run_cmd[@]}" mocks/guardrail.yaml ) >"$out" 2>/dev/null || true
 render_scene "mocks" "{}" "mocks.svg" "$out"
 
+# --- selection (SPIKE MOCK): three skill-selection cases sharing one workspace -
+# Human report of the directory run, and the JSON report of the failing case.
+out="$tmp_state/selection-human.txt"
+( cd "$fixture/selection" && "${run_cmd[@]}" cases ) >"$out" 2>/dev/null || true
+render_scene "selection" '{"format":"human"}' "selection-human.svg" "$out"
+
+out="$tmp_state/selection-json.txt"
+( cd "$fixture/selection" && "${run_cmd[@]}" cases/cancels_visit.yaml --format json ) \
+  >"$out" 2>/dev/null || true
+render_scene "selection" '{"format":"json"}' "selection-json.svg" "$out"
+
 # --- validate: a folder of skills, one missing its `description` --------------
 # Findings print to stderr; run from the fixture dir so the finding's skill path
 # is the stable relative `skills/broken`, not a per-checkout absolute path.
