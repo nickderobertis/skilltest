@@ -16,7 +16,10 @@ for ((i = 0; i < ${#args[@]}; i++)); do
       exit 2
     fi
     if [[ "${args[$((i + 1))]}" == "-" ]]; then
-      prompt="$(cat)"
+      prompt="$(cat)" || {
+        echo "fake-goose: could not read the instructions from stdin; check that oneharness still pipes them (-i -) and rerun the integration test" >&2
+        exit 2
+      }
     elif ! prompt="$(cat -- "${args[$((i + 1))]}")"; then
       echo "fake-goose: could not read instructions file ${args[$((i + 1))]}; pass -i - (stdin) and rerun the integration test" >&2
       exit 2

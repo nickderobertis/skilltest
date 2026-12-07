@@ -130,7 +130,10 @@ if [ "$input_format" != "text" ]; then
   echo "fake-claude: expected the prompt on stdin (\`-p --input-format text\`, how oneharness v0.33 delivers it); got argv: $*" >&2
   exit 2
 fi
-prompt="$(cat)"
+prompt="$(cat)" || {
+  echo "fake-claude: could not read the prompt from stdin; check that oneharness still pipes it (-p --input-format text) and rerun the integration test" >&2
+  exit 2
+}
 
 if [ -n "${SKILLTEST_BOUNDARY_LOG:-}" ]; then
   if ! jq -cn --arg schema "$schema" --arg model "$model" --arg mode "$mode" \

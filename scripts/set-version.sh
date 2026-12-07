@@ -75,12 +75,22 @@ done
 # bun.lock records each workspace package's version but neither refreshes nor
 # checks it, so it is set here too; those lockstep workspace entries are the only
 # `"version":` keys the lockfile has (resolved packages are arrays).
-# perl -i only warns on a file it cannot rewrite, so the result is checked.
+# perl -i only warns on a file it cannot rewrite, so the result is checked: every
+# workspace version line read back must carry $VERSION.
 perl -i -pe 's/^(\s*)"version": "[^"]*"/$1"version": "'"$VERSION"'"/' bun.lock
-if grep -E '^[[:space:]]*"version": "' bun.lock | grep -vqF "\"$VERSION\""; then
-  echo "error: bun.lock still records a workspace version other than $VERSION; check that bun.lock is writable, then rerun set-version.sh $VERSION" >&2
+versions="$(grep -E '^[[:space:]]*"version": "' bun.lock)" || {
+  echo "error: could not read a workspace version back from bun.lock; check that bun.lock exists and is readable, then rerun set-version.sh $VERSION" >&2
   exit 1
-fi
+}
+while IFS= read -r line; do
+  case "$line" in
+    *"\"$VERSION\""*) ;;
+    *)
+      echo "error: bun.lock still records a workspace version other than $VERSION ($line); check that bun.lock is writable, then rerun set-version.sh $VERSION" >&2
+      exit 1
+      ;;
+  esac
+done <<<"$versions"
 run "refresh bun.lock" bun install --lockfile-only --silent
 
 echo "set-version: all packages pinned to $VERSION"
