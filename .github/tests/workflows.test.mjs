@@ -583,10 +583,10 @@ const checkBudgets = (...paths) => {
   const result = spawnSync("bunx", ["onebudgetspec", "check", "--json", ...paths], {
     encoding: "utf8",
   });
-  const verdicts = Object.fromEntries(
-    JSON.parse(result.stdout).results.map((budget) => [budget.id, budget.verdict]),
-  );
-  return { status: result.status, stderr: result.stderr, verdicts };
+  const results = JSON.parse(result.stdout).results;
+  const verdicts = Object.fromEntries(results.map((budget) => [budget.id, budget.verdict]));
+  const actuals = Object.fromEntries(results.map((budget) => [budget.id, budget.actual]));
+  return { status: result.status, stderr: result.stderr, verdicts, actuals };
 };
 
 // llmlint: ignore[shell_test_tiers_stay_split] This task mandates real subprocess boundaries in the deterministic workflow-recording target; these are integrated contract proofs without external-service or model probes.
@@ -643,9 +643,18 @@ test("onebudgetspec alone judges an induced matrix expansion", () => {
   const overLifecycle = checkBudgets(".github/.telemetry/induced-budgets.yaml");
   assert.equal(overLifecycle.status, 1, overLifecycle.stderr);
   assert.equal(overLifecycle.verdicts["skilltest-macos-runs-per-change"], "over");
-  const within = checkBudgets(".github/budgets.yaml");
-  assert.equal(within.status, 0, within.stderr);
-  assert.deepEqual(new Set(Object.values(within.verdicts)), new Set(["within"]));
+  // The control: the committed graph measures below each induced one. Whether it is
+  // within the committed thresholds is github-workflows:budgets' verdict, not this
+  // test's, so a tightened threshold fails that gate rather than this test.
+  const committed = checkBudgets(".github/budgets.yaml");
+  assert.ok(
+    committed.actuals["skilltest-macos-jobs-per-run"] <
+      result.actuals["skilltest-macos-jobs-per-run"],
+  );
+  assert.ok(
+    committed.actuals["skilltest-macos-runs-per-change"] <
+      overLifecycle.actuals["skilltest-macos-runs-per-change"],
+  );
   const manual = original.runs.find((r) => r.manual).id;
   for (const [mutate, message] of [
     [(t) => t.lifecycles[0].runs.push("missing-run"), /unresolved lifecycle run/],

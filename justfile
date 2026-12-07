@@ -109,9 +109,11 @@ pool-maintenance:
 # and `budgets-host` targets (the host-labelled ones read this host's clock, and
 # the pool-maintenance measurement builds the workspace twice), then the root
 # `budgets.yaml` where one exists, leaving out the `release-tail` budgets a
-# release reports and the `host-variable` one a gate run warns on.
+# release reports and the `host-variable` one a gate run warns on. Static output
+# inlines each task's log, so an over budget prints its own verdict and the file
+# it checked rather than a pointer into Nx's cache (scripts/budgets-gate/).
 budgets tier="affected":
-    {{ if tier == "all" { nx + " run-many" } else if tier == "affected" { affected } else { error("unknown tier '" + tier + "' — use 'affected' (the default) or 'all'") } }} -t budgets budgets-host --exclude={{live}}
+    {{ if tier == "all" { nx + " run-many" } else if tier == "affected" { affected } else { error("unknown tier '" + tier + "' — use 'affected' (the default) or 'all'") } }} -t budgets budgets-host --exclude={{live}} --output-style=static
     @[ ! -f budgets.yaml ] || bunx onebudgetspec check budgets.yaml --exclude-label release-tail --exclude-label host-variable
 
 # Build the artifacts for affected projects (Rust CLI + fake provider, TS dist).
