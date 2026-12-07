@@ -52,6 +52,7 @@ extend-exclude = [
   "skilltest_sdk/_validation.py",
   "skilltest_sdk/_case.py",
   "skilltest_sdk/_error.py",
+  "skilltest_sdk/_stream.py",
 ]
 
 [tool.ruff.lint]

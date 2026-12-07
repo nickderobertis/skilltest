@@ -139,6 +139,11 @@ writes **one** JSON request object to stdin (newline-terminated), and reads
 **one** JSON response object from stdout; a non-zero exit (message on stderr) is a
 provider error.
 
+The request and response shapes are JSON Schemas generated from the Rust protocol
+types: [`schemas/provider_request.schema.json`](../schemas/provider_request.schema.json)
+and [`schemas/provider_response.schema.json`](../schemas/provider_response.schema.json).
+A response outside the schema is refused as a provider error.
+
 ```yaml
 provider:
   kind: command
@@ -206,7 +211,8 @@ offers an opt-in **NDJSON stream** the SDKs consume to watch a run live and
 ```
 
 The terminal `result` line carries the same `Report` the buffered format
-returns. Under the hood the runner drives each turn through the provider's
+returns. Every line's shape is
+[`schemas/stream.schema.json`](../schemas/stream.schema.json). Under the hood the runner drives each turn through the provider's
 streaming path (`OneharnessProvider` uses `oneharness run --stream`, which emits
 its own NDJSON events); the buffered format is unchanged.
 

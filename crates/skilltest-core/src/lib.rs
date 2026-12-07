@@ -20,6 +20,7 @@ pub mod error;
 pub mod eval;
 pub mod exit;
 pub mod mock;
+pub mod protocol;
 pub mod provider;
 pub mod report;
 pub mod runner;
@@ -41,12 +42,17 @@ pub use mock::{
     DenyMessage, DenySpec, FieldPredicate, FieldPredicateSpec, MockCall, MockDecl, MockMatch,
     MockPlan, MockSet, StubOutput, StubResponse, StubSpec,
 };
+pub use protocol::{
+    JudgeResponse, MocksPayload, ProviderRequest, ProviderResponse, RespondResponse, SkillPayload,
+    UserResponse,
+};
 pub use provider::{
     supports_resume, ApiJudgeProvider, AssistantTurn, CommandProvider, JudgeKind, JudgeQuery,
     JudgeVerdict, OneharnessProvider, Provider, SkillRef, SplitProvider, Usage, UserTurn,
 };
 pub use report::{
-    CaseRun, ErrorCode, Report, ReportError, Summary, ValidationFinding, ValidationReport,
+    CaseRun, ErrorCode, Report, ReportError, StreamLine, Summary, ValidationFinding,
+    ValidationReport,
 };
 pub use runner::{Runner, StreamEvent};
 pub use skill::{load_skill, validate_path, validate_skill, Finding, SkillDefinition};

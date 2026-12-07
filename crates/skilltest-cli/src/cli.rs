@@ -12,7 +12,8 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 use skilltest_core::{
     discover_cases, validate_path, ApiJudgeProvider, CommandProvider, Config, Error, ExitCode,
     JudgeConfig, OneharnessProvider, Overrides, Provider, ProviderConfig, ProviderErrorKind,
-    Report, ReportError, Result, Runner, SplitProvider, StreamEvent, TestCase, ValidationReport,
+    ProviderRequest, ProviderResponse, Report, ReportError, Result, Runner, SplitProvider,
+    StreamEvent, StreamLine, TestCase, ValidationReport,
 };
 
 /// Test AI skills across harness/model platforms with natural-language evals.
@@ -151,6 +152,13 @@ enum SchemaTarget {
     /// The structured error emitted on `--format json` when a run cannot
     /// produce a report (the shape the SDKs parse for a failure's `kind`).
     Error,
+    /// One line of `skilltest run --format json-stream` (the `type`-tagged
+    /// event / result / error envelope).
+    Stream,
+    /// A request skilltest writes to a custom command provider's stdin.
+    ProviderRequest,
+    /// A response a custom command provider writes to stdout.
+    ProviderResponse,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -284,15 +292,7 @@ fn cmd_run(config_path: Option<&Path>, args: &RunArgs) -> Result<ExitCode> {
 fn run_streamed(runner: &Runner, cases: &[TestCase]) -> Result<ExitCode> {
     let stdout = std::io::stdout();
     let mut sink = |ev: &StreamEvent| -> ControlFlow<()> {
-        let line = serde_json::json!({
-            "type": "event",
-            "case": ev.case,
-            "platform": ev.platform,
-            "model": ev.model,
-            "turn": ev.turn,
-            "event": ev.event,
-        });
-        if write_ndjson(&stdout, &line).is_err() {
+        if write_ndjson(&stdout, &StreamLine::Event(*ev)).is_err() {
             // The consumer closed the stream; ask the runner to short-circuit.
             ControlFlow::Break(())
         } else {
@@ -302,10 +302,7 @@ fn run_streamed(runner: &Runner, cases: &[TestCase]) -> Result<ExitCode> {
     let report = runner.run_all_streaming(cases, &mut sink)?;
     let passed = report.passed;
     // Best-effort terminal line: the consumer may have already closed the pipe.
-    let _ = write_ndjson(
-        &stdout,
-        &serde_json::json!({ "type": "result", "report": report }),
-    );
+    let _ = write_ndjson(&stdout, &StreamLine::Result { report: &report });
     Ok(if passed {
         ExitCode::Success
     } else {
@@ -313,12 +310,13 @@ fn run_streamed(runner: &Runner, cases: &[TestCase]) -> Result<ExitCode> {
     })
 }
 
-/// Serialize `value` as one line to `stdout` and flush. Returns `Err` when the
+/// Serialize `line` as one line to `stdout` and flush. Returns `Err` when the
 /// write fails (e.g. the consumer closed the read end — a broken pipe), which
 /// the streaming sink uses as the short-circuit signal.
-fn write_ndjson(stdout: &std::io::Stdout, value: &serde_json::Value) -> std::io::Result<()> {
+fn write_ndjson(stdout: &std::io::Stdout, line: &StreamLine) -> std::io::Result<()> {
+    let text = line.to_line()?;
     let mut lock = stdout.lock();
-    serde_json::to_writer(&mut lock, value)?;
+    lock.write_all(text.as_bytes())?;
     lock.write_all(b"\n")?;
     lock.flush()
 }
@@ -460,6 +458,14 @@ fn cmd_schema(args: &SchemaArgs) -> Result<ExitCode> {
         SchemaTarget::Validation => generator.into_root_schema_for::<ValidationReport>(),
         SchemaTarget::Case => generator.into_root_schema_for::<TestCase>(),
         SchemaTarget::Error => generator.into_root_schema_for::<ReportError>(),
+        SchemaTarget::Stream => generator.into_root_schema_for::<StreamLine>(),
+        // Requests are only ever serialized by skilltest, so describe what it
+        // writes: an always-present `Option` (`mocks.rules`) is required-nullable.
+        SchemaTarget::ProviderRequest => schemars::generate::SchemaSettings::draft07()
+            .for_serialize()
+            .into_generator()
+            .into_root_schema_for::<ProviderRequest>(),
+        SchemaTarget::ProviderResponse => generator.into_root_schema_for::<ProviderResponse>(),
     };
     let json = serde_json::to_string_pretty(&schema)
         .map_err(|e| Error::Invalid(format!("could not serialize schema: {e}")))?;
@@ -516,9 +522,8 @@ fn emit_json_error(error: &ReportError) {
 /// Emit the terminal `{"type":"error","error":{…}}` NDJSON line for the
 /// `--format json-stream` output (matching the stream's `type`-tagged envelope).
 fn emit_json_stream_error(error: &ReportError) {
-    let line = serde_json::json!({ "type": "error", "error": error });
     let stdout = std::io::stdout();
-    let _ = write_ndjson(&stdout, &line);
+    let _ = write_ndjson(&stdout, &StreamLine::Error { error });
 }
 
 #[cfg(test)]

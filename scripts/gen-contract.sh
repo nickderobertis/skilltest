@@ -29,14 +29,19 @@ artifacts=(
   "schemas/validation.schema.json"
   "schemas/case.schema.json"
   "schemas/error.schema.json"
+  "schemas/stream.schema.json"
+  "schemas/provider_request.schema.json"
+  "schemas/provider_response.schema.json"
   "sdks/python/skilltest_sdk/_report.py"
   "sdks/python/skilltest_sdk/_validation.py"
   "sdks/python/skilltest_sdk/_case.py"
   "sdks/python/skilltest_sdk/_error.py"
+  "sdks/python/skilltest_sdk/_stream.py"
   "sdks/typescript/src/generated/report.ts"
   "sdks/typescript/src/generated/validation.ts"
   "sdks/typescript/src/generated/case.ts"
   "sdks/typescript/src/generated/error.ts"
+  "sdks/typescript/src/generated/stream.ts"
 )
 
 stage="$(mktemp -d)"
@@ -60,6 +65,14 @@ cargo build -p skilltest-cli --quiet
 # produce a report, from which each SDK's error model is generated so consumers
 # branch on a typed `kind` instead of parsing the message string.
 ./target/debug/skilltest schema error > "$stage/schemas/error.schema.json"
+# The streaming contract: one `--format json-stream` line (the `type`-tagged
+# event/result/error envelope), from which each SDK's stream types are generated.
+./target/debug/skilltest schema stream > "$stage/schemas/stream.schema.json"
+# The custom command-provider protocol (docs/protocol.md §2): what skilltest
+# writes to a provider and what it accepts back. A plug-in interface for
+# provider authors — no SDK consumes it, so it generates no models.
+./target/debug/skilltest schema provider-request > "$stage/schemas/provider_request.schema.json"
+./target/debug/skilltest schema provider-response > "$stage/schemas/provider_response.schema.json"
 
 if ! ./target/debug/skilltest schema config > "$stage/schemas/config.schema.json"; then
   echo "could not write Config schema; check staging directory permissions and run just gen-contract again" >&2
@@ -109,6 +122,14 @@ gen_python report
 gen_python validation
 gen_python case
 gen_python error
+gen_python stream
+# The stream schema restates Report, ToolEvent, ReportError, …; import those
+# from the modules that own them so a streamed event's `event` is the public
+# ToolEvent class rather than a structurally equal copy.
+py_sdk="$stage/sdks/python/skilltest_sdk"
+python3 schemas/share_python_models.py "$py_sdk/_stream.py" "$py_sdk/_report.py" "$py_sdk/_error.py"
+(enter_python_sdk && uv run --quiet ruff check --select I,F401 --fix --quiet "$py_sdk/_stream.py" \
+  && uv run --quiet ruff format --quiet "$py_sdk/_stream.py")
 
 # TypeScript: type declarations via json-schema-to-typescript (pinned in
 # bun.lock). Types only by design — the drift gate is what guarantees
@@ -137,6 +158,7 @@ gen_typescript report
 gen_typescript validation
 gen_typescript case
 gen_typescript error
+gen_typescript stream
 
 status=0
 for artifact in "${artifacts[@]}"; do

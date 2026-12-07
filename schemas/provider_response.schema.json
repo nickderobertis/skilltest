@@ -1,0 +1,274 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "ProviderResponse",
+  "description": "One response object, read as the single line a provider writes to stdout.\nWhich shape applies follows from the request's `op`: `respond` →\n[`RespondResponse`], `user` → [`UserResponse`], `judge` → [`JudgeResponse`].\nThis union exists to publish the schema; the provider parses the op's own\ntype.",
+  "anyOf": [
+    {
+      "description": "The response to `respond`.",
+      "allOf": [
+        {
+          "$ref": "#/definitions/RespondResponse"
+        }
+      ]
+    },
+    {
+      "description": "The response to `user`.",
+      "allOf": [
+        {
+          "$ref": "#/definitions/UserResponse"
+        }
+      ]
+    },
+    {
+      "description": "The response to `judge`.",
+      "allOf": [
+        {
+          "$ref": "#/definitions/JudgeResponse"
+        }
+      ]
+    }
+  ],
+  "definitions": {
+    "JudgeResponse": {
+      "description": "The response to a `judge` request.",
+      "type": "object",
+      "properties": {
+        "reason": {
+          "description": "The judge's stated reason.",
+          "type": "string",
+          "default": ""
+        },
+        "usage": {
+          "description": "Token/cost usage for this call, each field individually optional.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Usage"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "value": {
+          "description": "The verdict: a boolean for a boolean judgement, a number for a numeric\none (a mismatch is a provider error).",
+          "allOf": [
+            {
+              "$ref": "#/definitions/JudgeValue"
+            }
+          ]
+        }
+      },
+      "required": [
+        "value"
+      ]
+    },
+    "JudgeValue": {
+      "description": "The raw value a judge returns: either a boolean or a number, matching the\neval kind. Deserialized untagged from the provider's `value` field.",
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "number",
+          "format": "double"
+        }
+      ]
+    },
+    "MockCall": {
+      "description": "One observed tool call, as recorded by the mock/spy channel: the harness\nhook's spy log for real runs, or the provider's `mock_calls` response for\nthe command protocol. Carries the **original, pre-rewrite** input — the\ntranscript's `events` show post-rewrite reality (the stub that actually\nran); this shows what the skill *attempted*.",
+      "type": "object",
+      "properties": {
+        "action": {
+          "description": "The verdict applied: `allow` (fell through every rule), `deny`,\n`rewrite`, or `stub`.",
+          "type": "string"
+        },
+        "input": {
+          "description": "The tool's original input arguments; `null` when the event carried none."
+        },
+        "mock": {
+          "description": "Name of the mock declaration the intercepting rule came from; `null`\nfor `allow`. Filled by the runner, so SDKs bind records to mock objects\nby name instead of re-deriving rule indices.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "rule": {
+          "description": "Index of the compiled rule that intercepted; `null` for `allow`.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint",
+          "minimum": 0
+        },
+        "tool": {
+          "description": "Tool name as the harness reported it; `null` when the event named none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "action"
+      ]
+    },
+    "RespondResponse": {
+      "description": "The response to a `respond` request.",
+      "type": "object",
+      "properties": {
+        "done": {
+          "description": "The skill considers the task complete.",
+          "type": "boolean",
+          "default": false
+        },
+        "events": {
+          "description": "Normalized tool events the provider took this turn (parallel to\noneharness's `events`); absent or `null` when it surfaces none.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "default": null,
+          "items": {
+            "$ref": "#/definitions/ToolEvent"
+          }
+        },
+        "message": {
+          "description": "The assistant's reply text.",
+          "type": "string"
+        },
+        "mock_calls": {
+          "description": "The mock/spy records for the turn: required (may be `[]`) whenever the\nrequest carried a `mocks` block — omitting it then is a provider error —\nand absent otherwise.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "default": null,
+          "items": {
+            "$ref": "#/definitions/MockCall"
+          }
+        },
+        "session_id": {
+          "description": "A session handle the runner passes back as the next turn's `session`.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "usage": {
+          "description": "Token/cost usage for this call, each field individually optional.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Usage"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "message"
+      ]
+    },
+    "ToolEvent": {
+      "description": "One normalized tool-call / action event the skill took during a turn, lifted\nfrom oneharness's `events` array (its `--events` output). Harness-agnostic, so\na consumer can inspect *what the skill did* — shell commands, file edits, tool\nuses — across any harness, not just the final text. Mirrors the oneharness\naction-event shape; `input` is the structured, tool-shaped args so a consumer\ncan match on the command string or file path without re-parsing.\n\n`input` is a free-form JSON value, so `Message`/`Transcript` are `PartialEq`\nbut not `Eq`.",
+      "type": "object",
+      "properties": {
+        "index": {
+          "description": "Position within the turn, so ordering (\"did X before Y\") is expressible.",
+          "type": "integer",
+          "format": "uint",
+          "default": 0,
+          "minimum": 0
+        },
+        "input": {
+          "description": "Structured tool arguments (the command, the file path); `null` when none."
+        },
+        "kind": {
+          "description": "`tool_call` (the skill invoked a tool) or `tool_result` (the observation).",
+          "type": "string"
+        },
+        "name": {
+          "description": "Normalized tool name where knowable (e.g. `bash`, `edit_file`); `null` for\na `tool_result` or when the harness did not name it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "output": {
+          "description": "The result/observation text, when the transcript exposed it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "kind"
+      ]
+    },
+    "Usage": {
+      "description": "Token / cost usage for one provider call.\n\nEach field is independently optional because not every harness reports every\nsignal (cost is commonly absent on subscription auth; some harnesses report\nno usage at all). The whole struct is `Option<Usage>` on a turn — `None`\nmeans \"no signal,\" not \"zero.\"",
+      "type": "object",
+      "properties": {
+        "cost_usd": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "input_tokens": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "output_tokens": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        }
+      }
+    },
+    "UserResponse": {
+      "description": "The response to a `user` request.",
+      "type": "object",
+      "properties": {
+        "message": {
+          "description": "The simulated user's message.",
+          "type": "string"
+        },
+        "stop": {
+          "description": "The simulated user ends the conversation.",
+          "type": "boolean",
+          "default": false
+        },
+        "usage": {
+          "description": "Token/cost usage for this call, each field individually optional.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Usage"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "message"
+      ]
+    }
+  }
+}

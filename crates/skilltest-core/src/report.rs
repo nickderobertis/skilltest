@@ -11,6 +11,7 @@ use crate::error::{Error, ProviderErrorKind};
 use crate::eval::EvalOutcome;
 use crate::mock::MockCall;
 use crate::provider::Usage;
+use crate::runner::StreamEvent;
 use crate::skill::Finding;
 
 /// The result of running one test case on one (platform, model) pair.
@@ -295,6 +296,50 @@ impl ReportError {
     /// should not happen for these types.
     pub fn to_json(&self) -> Result<String, serde_json::Error> {
         serde_json::to_string_pretty(self)
+    }
+}
+
+/// One line of the `skilltest run --format json-stream` NDJSON output, tagged by
+/// `type`: an `event` line per tool event as it happens, then exactly one
+/// terminal line — `result` with the full [`Report`], or `error` with the
+/// [`ReportError`] when the run could not produce one. `skilltest schema
+/// stream` emits its schema (the golden `schemas/stream.schema.json`).
+///
+/// The variant titles name the generated SDK type for each line, so keep them
+/// stable.
+#[derive(Debug, Serialize, JsonSchema)]
+#[serde(tag = "type", rename_all = "lowercase")]
+pub enum StreamLine<'a> {
+    /// One tool event, tagged with the run it belongs to.
+    #[schemars(title = "StreamEventLine")]
+    Event(StreamEvent<'a>),
+    /// The terminal line of a completed run.
+    #[schemars(title = "StreamResultLine")]
+    Result {
+        /// The same report `--format json` emits.
+        report: &'a Report,
+    },
+    /// The terminal line of a run that could not produce a report.
+    #[schemars(title = "StreamErrorLine")]
+    Error {
+        /// The same structured error `--format json` emits.
+        error: &'a ReportError,
+    },
+}
+
+impl StreamLine<'_> {
+    /// Serialize to one NDJSON line (no trailing newline).
+    ///
+    /// The line goes through a [`serde_json::Value`], whose map orders keys
+    /// alphabetically, so every object on the line — the envelope and the
+    /// nested event/report/error — keeps the sorted-key form the stream has
+    /// always emitted (unlike `--format json`, which keeps declaration order).
+    ///
+    /// # Errors
+    /// [`serde_json::Error`] only if a contained value cannot serialize, which
+    /// should not happen for these types.
+    pub fn to_line(&self) -> Result<String, serde_json::Error> {
+        serde_json::to_string(&serde_json::to_value(self)?)
     }
 }
 

@@ -1,0 +1,278 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "ProviderRequest",
+  "description": "One request object, written as a single line to the provider's stdin.\nThe `op` tag selects the operation; every op carries the conversation so\nfar in `messages`.",
+  "oneOf": [
+    {
+      "description": "Produce one assistant/skill turn.",
+      "type": "object",
+      "properties": {
+        "messages": {
+          "description": "The conversation so far.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Message"
+          }
+        },
+        "mocks": {
+          "description": "Present only when the run declares tool mocks or spies.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/MocksPayload"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "model": {
+          "description": "The model under test.",
+          "type": "string"
+        },
+        "op": {
+          "type": "string",
+          "const": "respond"
+        },
+        "platform": {
+          "description": "The harness platform under test.",
+          "type": "string"
+        },
+        "session": {
+          "description": "A `session_id` a previous `respond` returned on this run, so a\nstateful provider can continue the same session.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "skill": {
+          "description": "The skill under test.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/SkillPayload"
+            }
+          ]
+        }
+      },
+      "required": [
+        "op",
+        "platform",
+        "model",
+        "skill",
+        "messages"
+      ]
+    },
+    {
+      "description": "Play the simulated user for one turn.",
+      "type": "object",
+      "properties": {
+        "messages": {
+          "description": "The conversation so far.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Message"
+          }
+        },
+        "model": {
+          "description": "The simulated user's model.",
+          "type": "string"
+        },
+        "op": {
+          "type": "string",
+          "const": "user"
+        },
+        "persona": {
+          "description": "The persona the simulated user plays.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "op",
+        "model",
+        "persona",
+        "messages"
+      ]
+    },
+    {
+      "description": "Judge the transcript against one criterion.",
+      "type": "object",
+      "properties": {
+        "criterion": {
+          "description": "The natural-language criterion to judge.",
+          "type": "string"
+        },
+        "kind": {
+          "description": "Whether the verdict is a boolean or a number.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/JudgeKind"
+            }
+          ]
+        },
+        "max": {
+          "description": "The numeric scale's upper bound (numeric judgements only).",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "messages": {
+          "description": "The transcript to judge.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Message"
+          }
+        },
+        "min": {
+          "description": "The numeric scale's lower bound (numeric judgements only).",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "model": {
+          "description": "The judge's model.",
+          "type": "string"
+        },
+        "op": {
+          "type": "string",
+          "const": "judge"
+        }
+      },
+      "required": [
+        "op",
+        "model",
+        "kind",
+        "criterion",
+        "messages"
+      ]
+    }
+  ],
+  "definitions": {
+    "JudgeKind": {
+      "description": "The kind of judgement requested (`\"boolean\"`/`\"numeric\"` on the wire).",
+      "type": "string",
+      "enum": [
+        "boolean",
+        "numeric"
+      ]
+    },
+    "Message": {
+      "description": "A single turn in the conversation.",
+      "type": "object",
+      "properties": {
+        "content": {
+          "type": "string"
+        },
+        "events": {
+          "description": "The normalized tool events the skill took producing this turn (assistant\nturns only, and only when the harness exposed a tool transcript via\noneharness `--events`). Empty otherwise. Surfaced for post-hoc analysis\nand streamed live for short-circuiting.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ToolEvent"
+          }
+        },
+        "role": {
+          "$ref": "#/definitions/Role"
+        }
+      },
+      "required": [
+        "role",
+        "content"
+      ]
+    },
+    "MocksPayload": {
+      "description": "The mock/spy block of a `respond` request. Its presence turns the channel\non: the provider must apply `rules` to its tool calls and answer with\n`mock_calls`.",
+      "type": "object",
+      "properties": {
+        "rules": {
+          "description": "The compiled oneharness mock ruleset (`{\"rules\": [{\"match\": …,\n\"action\": …}]}`, first match wins), or `null` for a spy-only run."
+        }
+      },
+      "required": [
+        "rules"
+      ]
+    },
+    "Role": {
+      "description": "Who produced a message.",
+      "oneOf": [
+        {
+          "description": "The (real or simulated) user driving the skill.",
+          "type": "string",
+          "const": "user"
+        },
+        {
+          "description": "The skill / assistant under test.",
+          "type": "string",
+          "const": "assistant"
+        },
+        {
+          "description": "System-level framing, if a provider chooses to surface it.",
+          "type": "string",
+          "const": "system"
+        }
+      ]
+    },
+    "SkillPayload": {
+      "description": "The skill under test, as sent on a `respond` request.",
+      "type": "object",
+      "properties": {
+        "instructions": {
+          "description": "The skill's instructions (the `SKILL.md` body).",
+          "type": "string"
+        },
+        "name": {
+          "description": "The skill's name (its `SKILL.md` frontmatter `name`).",
+          "type": "string"
+        },
+        "path": {
+          "description": "The skill's directory.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "path",
+        "instructions"
+      ]
+    },
+    "ToolEvent": {
+      "description": "One normalized tool-call / action event the skill took during a turn, lifted\nfrom oneharness's `events` array (its `--events` output). Harness-agnostic, so\na consumer can inspect *what the skill did* — shell commands, file edits, tool\nuses — across any harness, not just the final text. Mirrors the oneharness\naction-event shape; `input` is the structured, tool-shaped args so a consumer\ncan match on the command string or file path without re-parsing.\n\n`input` is a free-form JSON value, so `Message`/`Transcript` are `PartialEq`\nbut not `Eq`.",
+      "type": "object",
+      "properties": {
+        "index": {
+          "description": "Position within the turn, so ordering (\"did X before Y\") is expressible.",
+          "type": "integer",
+          "format": "uint",
+          "default": 0,
+          "minimum": 0
+        },
+        "input": {
+          "description": "Structured tool arguments (the command, the file path); `null` when none."
+        },
+        "kind": {
+          "description": "`tool_call` (the skill invoked a tool) or `tool_result` (the observation).",
+          "type": "string"
+        },
+        "name": {
+          "description": "Normalized tool name where knowable (e.g. `bash`, `edit_file`); `null` for\na `tool_result` or when the harness did not name it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "output": {
+          "description": "The result/observation text, when the transcript exposed it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "index"
+      ]
+    }
+  }
+}
