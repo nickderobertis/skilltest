@@ -245,7 +245,7 @@ audit:
 # installing that toolchain first if it is missing. Every tier of `check` runs
 # it, so CI holds the promise without a workflow of its own.
 msrv:
-    @v="$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)" && [ -n "$v" ] || { echo "msrv: no rust-version in Cargo.toml's [workspace.package]; declare the minimum there" >&2; exit 1; }; rustup toolchain install "$v" --profile minimal --no-self-update >/dev/null 2>&1 || { echo "msrv: cannot install Rust $v; run \`rustup toolchain install $v\` to see why" >&2; exit 1; }; cargo +"$v" check --locked --workspace --all-targets --all-features --quiet
+    @v="$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)" && [ -n "$v" ] || { echo "msrv: no rust-version in Cargo.toml's [workspace.package]; declare the minimum there" >&2; exit 1; }; rustup toolchain install "$v" --profile minimal --no-self-update >/dev/null 2>&1 || { echo "msrv: cannot install Rust $v; run \`rustup toolchain install $v\` to see why" >&2; exit 1; }; RUSTFLAGS="-D warnings" cargo +"$v" check --locked --workspace --all-targets --all-features --quiet
 
 # Upgrade dependencies across all stacks (nx + the three toolchains), then re-run
 # the full gate as the broader tier: an upgrade can reach every project. `bun
