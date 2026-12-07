@@ -1,8 +1,8 @@
 /**
  * `discover`'s directory handling, which needs no built CLI: a tree holding no
- * case files registers nothing, and an unreadable directory fails loudly with
- * the path rather than registering an empty suite that passes. The registered
- * cases running end to end is `@skill-test/vitest-e2e`'s job.
+ * case files is walked without error, and an unreadable directory fails loudly
+ * with the path rather than registering an empty suite that passes. Which files
+ * it registers, and their runs, is `@skill-test/vitest-e2e`'s job.
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -14,11 +14,11 @@ const scratch = mkdtempSync(join(tmpdir(), "skilltest-vitest-discover-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
 describe("discover", () => {
-  it("collects only the skilltest case suffixes", () => {
+  it("declares the .skilltest.yaml and .skilltest.yml suffixes as its case files", () => {
     expect(CASE_SUFFIXES).toEqual([".skilltest.yaml", ".skilltest.yml"]);
   });
 
-  it("registers nothing for a tree with no case files", () => {
+  it("walks a tree with no case files without throwing", () => {
     const empty = join(scratch, "no-cases");
     mkdirSync(join(empty, "nested"), { recursive: true });
     writeFileSync(join(empty, "nested", "notes.yaml"), "name: not-a-case\n");

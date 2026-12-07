@@ -1,8 +1,8 @@
 """Shared test setup: point the plugin at the locally built Rust binaries.
 
 These tests exercise the *real* `skilltest` binary and the deterministic
-`skilltest-fake-provider`, both built by `cargo build` (run via `just bootstrap`
-/ `just check` before the Python suite). Only the model is faked.
+`skilltest-fake-provider`, both built by this project's `test` target's
+dependency on the CLI's `build` before the suite runs. Only the model is faked.
 
 `pytester` is enabled so the suite can run the collector end-to-end in a child
 pytest process and assert on its outcome — including failures, which cannot be
