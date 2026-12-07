@@ -52,7 +52,8 @@ fn release_assets() -> BTreeSet<String> {
 }
 
 /// Everything `set-version.sh` writes, read out of the script itself: the last
-/// argument of each `perl -i -pe` rewrite (the file it edits in place), the
+/// argument of each `perl -i -pe` rewrite (the file it edits in place, before
+/// any `|| {` failure handler), the
 /// platform manifests its one `for` loop globs, and the lockfile each
 /// `run "refresh <path>"` step regenerates.
 // llmlint: ignore[code_lands_in_the_domain_that_owns_it] `scripts/set-version.sh` writes this crate's version too, and the repo keeps script parsing here: `pins.rs` reads `scripts/install-oneharness.sh` the same way.
@@ -62,7 +63,11 @@ fn files_set_version_writes() -> BTreeSet<String> {
     for line in script.lines() {
         let line = line.trim();
         if let Some(rest) = line.strip_prefix("perl -i -pe ") {
-            let target = rest.split_whitespace().last().expect("perl edits a file");
+            let command = rest.split(" || ").next().unwrap_or(rest);
+            let target = command
+                .split_whitespace()
+                .last()
+                .expect("perl edits a file");
             // `"$pkg"` — the loop variable, covered by the glob below.
             if !target.starts_with('"') {
                 written.insert(target.to_string());
