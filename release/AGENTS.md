@@ -6,10 +6,7 @@ cross-repository release contracts `release-platforms.toml` and
 repositories and `onevcs release declaration` read them; this directory holds
 only the project.
 
-- `check` (every `just check` tier, through `just release-targets-check`,
-  uncached): `scripts/check-release-targets.sh` holds the declaration against
-  what `publish.yml` publishes and every platform list against
-  `release-platforms.toml`; `scripts/check-release-checksum-docs.sh` holds the
-  docs' checksum names to `scripts/release-checksums.txt`.
+- `check` is uncached: its drift gates read workflows and docs across the tree,
+  so it must run when only one of those changed.
 - It depends on nothing; a change to either TOML is a contract change
   (`docs/releasing.md`).

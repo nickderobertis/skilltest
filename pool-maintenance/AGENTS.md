@@ -3,13 +3,14 @@
 The pruning onevcs runs in each idle warm-pool slot of this repository:
 `onevcs.toml` declares `just pool-maintenance`, which runs the pinned
 `cargo-prune-superseded --keep-within 2d` over the cargo target dir
-`.cargo/config.toml` sets. Three projects prove it, split by cost:
+`.cargo/config.toml` sets. Three projects prove it, split by cost so the
+expensive proofs stay off the ordinary affected tier:
 
-| Project | Proves | Runs |
-| --- | --- | --- |
-| `pool-maintenance` | `budgets-host`: one steady-state pass after a run's worth of superseded builds stays within `budgets.yaml` (`measure.sh` builds the workspace twice and prunes this checkout's `target/`). | Only from `just budgets`, i.e. `just check`, when affected. |
-| `pool-maintenance-declaration` | The declared command reaches the pruner with the window and the target dirs the committed cargo config resolves to; bootstrap installs the pin; the budgets recipe selects the host budget. Offline, with recording stubs. | `test`, from `just check` when affected. |
-| `pool-maintenance-measure-test` | `measure.sh` and the `budgets-host` command over a one-crate fixture: real cargo and pruner, never this workspace. | `just check all`, or when its own files change. |
+- `pool-maintenance` holds the host budget (`budgets-host`). Its measurement
+  builds this workspace twice, so only `just budgets` reaches it.
+- `pool-maintenance-declaration` is the offline proof, with recording stubs.
+- `pool-maintenance-measure-test` drives real cargo and the real pruner, but
+  over a one-crate fixture and never this workspace.
 
 Rules:
 

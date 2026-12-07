@@ -6,12 +6,10 @@ glue — release, install, gate and contract-generation scripts, and
 project in `implicitDependencies`). Bash, tested on Linux and macOS; each script
 sets `set -euo pipefail` and names its fix on failure.
 
-- `format-check`/`lint`: shfmt (style from the root `.editorconfig`) and
-  shellcheck over every `scripts/*.sh`, both pinned once in the root
-  `pyproject.toml`. `test`: each `<script>-test.sh`, network and host tools
-  doubled, then `check-script-tests.sh` — the gate that every script here is
-  run by a committed test. Uncached: most tests copy the whole tracked tree.
-- A new script gets a `<name>-test.sh` beside it, added to `test`'s commands.
+- `test` is uncached because most tests copy the whole tracked tree. A test
+  that drives a real host tool (Git) joins `skilltest-scripts-git` instead.
+- A new script gets a `<name>-test.sh` beside it, added to a `test` target;
+  `check-script-tests.sh` fails while a script has none.
 - Workflows call these scripts by path; moving one is a workflow change.
 - The release journey that builds for real is `release-packaging`
   (`scripts/release-packaging`); `budgets-gate` is its own project.
