@@ -1,0 +1,44 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "@skill-test/vitest-e2e",
+  "projectType": "application",
+  "tags": ["type:e2e", "lang:typescript"],
+  "implicitDependencies": ["@skill-test/vitest", "skilltest-cli"],
+  "targets": {
+    "test": {
+      "executor": "nx:run-commands",
+      "dependsOn": ["^build"],
+      "outputs": ["{projectRoot}/coverage"],
+      "options": {
+        "command": "rm -rf coverage && SKILLTEST_BIN=\"$PWD/../../target/debug/skilltest\" SKILLTEST_PROVIDER=\"$PWD/../../target/debug/skilltest-fake-provider\" bunx vitest run --coverage",
+        "cwd": "{projectRoot}"
+      }
+    },
+    "lint": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "bunx biome check {projectRoot}"
+      }
+    },
+    "format-check": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "bunx biome format {projectRoot}"
+      }
+    },
+    "format": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "bunx biome check --write {projectRoot}"
+      }
+    },
+    "typecheck": {
+      "dependsOn": ["^build"],
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "bunx tsc -p tsconfig.json",
+        "cwd": "{projectRoot}"
+      }
+    }
+  }
+}

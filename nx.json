@@ -48,11 +48,6 @@
       "inputs": ["default", "^default"],
       "cache": true
     },
-    "test-e2e": {
-      "dependsOn": ["^build"],
-      "inputs": ["default", "^default"],
-      "cache": true
-    },
     "live": {
       "cache": false
     },

@@ -7,7 +7,9 @@
     ".github",
     "sdks/typescript",
     "sdks/typescript/platforms/*",
-    "plugins/vitest"
+    "plugins/vitest",
+    "sdks/typescript-e2e",
+    "plugins/vitest-e2e"
   ],
   "devDependencies": {
     "@biomejs/biome": "^2.6.10",

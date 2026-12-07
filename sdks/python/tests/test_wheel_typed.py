@@ -55,7 +55,7 @@ def wheel_members(wheel: Path) -> set[str]:
         return set(zf.namelist())
 
 
-# Not a marker-deselected tier: this runs unconditionally in the project's `test-e2e`
+# Not a marker-deselected tier: this runs unconditionally in the project's `test`
 # target, which is its whole test tier by design (the SDKs shell out to the built CLI);
 # a pure-wheel build takes ~1s and reaches no external service.
 # llmlint: ignore[test_tiers_split_by_project_not_by_marker] unconditional in the project's own tier
@@ -101,7 +101,7 @@ def _package_digest() -> dict[str, str]:
 
 # Same tier as above: the generator runs on the local toolchain `just bootstrap` installs
 # (no external service), and this check belongs beside the marker it guards so the
-# project's `test-e2e` is what proves regeneration keeps it.
+# project's `test` is what proves regeneration keeps it.
 # llmlint: ignore[test_tiers_split_by_project_not_by_marker] unconditional in the project's own tier
 def test_contract_regeneration_keeps_marker() -> None:
     """Running the real generator (write mode) rewrites only the four models it

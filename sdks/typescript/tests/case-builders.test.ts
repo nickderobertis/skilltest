@@ -1,0 +1,46 @@
+/**
+ * The code-defined case builders compile to the generated case model before
+ * any run: object references resolve to the assigned declaration names, and a
+ * reference outside the case's own `mocks` is a loud usage error.
+ */
+import { describe, expect, it } from "vitest";
+import { compileCase } from "../src/case.js";
+import { called, notCalled, runSkill, spy, stub } from "../src/index.js";
+import { skillDir } from "./paths.js";
+
+describe("code-defined case builders", () => {
+  it("compiles object refs to the assigned declaration names", () => {
+    // The compile-level pin for object references: unnamed mocks/spies get
+    // the positional auto-name, named ones keep their name, and every
+    // referencing eval carries the resolved string.
+    const push = stub({ pattern: /git push\b/, output: "ok" });
+    const sudo = spy({ contains: "sudo" });
+    const net = spy({ contains: "curl", name: "net" });
+    const compiled = compileCase({
+      skill: "skills/deployer",
+      input: "Deploy the app",
+      mocks: [push, sudo, net],
+      evals: [called(push), notCalled(sudo), notCalled(net)],
+    });
+    expect(compiled.mocks?.map((m) => m.name)).toEqual(["__case_mock_0", "__case_mock_1", "net"]);
+    expect(compiled.evals.map((e) => ("mock" in e ? e.mock : null))).toEqual([
+      "__case_mock_0",
+      "__case_mock_1",
+      "net",
+    ]);
+  });
+
+  it("throws when an eval references a mock outside the case", async () => {
+    // An object reference only resolves against the case's own `mocks` — a
+    // forgotten entry must be a loud usage error, never a vacuous pass. The
+    // refusal happens while compiling the case, before any binary runs.
+    const orphan = spy({ contains: "sudo" });
+    await expect(
+      runSkill({
+        skill: skillDir("deployer"),
+        input: "Deploy the app",
+        evals: [notCalled(orphan)],
+      }),
+    ).rejects.toThrowError(/not in this case's `mocks`/);
+  });
+});

@@ -1,0 +1,15 @@
+# sdks/python-e2e — `skilltest-sdk-e2e`
+
+Nx project `skilltest-sdk-e2e` (`type:e2e`, `lang:python`): the Python SDK's
+journeys through the **built** CLI and the fake provider — `run_skill`,
+streaming, code-defined cases, mocks/spies, config overrides, the real
+oneharness seam and the per-platform wheels. A uv workspace member that
+publishes nothing (`package = false`) and depends on `skilltest-sdk`, so it
+runs against the installed workspace package.
+
+- Run: `bunx nx run skilltest-sdk-e2e:test` (builds `skilltest-cli` first;
+  `SKILLTEST_BIN`/`SKILLTEST_PROVIDER` point at `target/debug`).
+- Its `pytest --cov=skilltest_sdk` data joins the SDK's own in the root
+  project's `coverage-python`, which holds the 95% bar over the union; never add
+  a per-project `--cov-fail-under`.
+- A test that needs no CLI belongs in `sdks/python/tests`, the fast tier.

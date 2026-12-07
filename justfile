@@ -92,7 +92,7 @@ check tier="affected": (budgets tier)
     @just workflows-check
     @just base-check
     @just msrv
-    {{ if tier == "all" { nx + " run-many" } else { affected } }} -t format-check lint typecheck test test-e2e --exclude={{live}}
+    {{ if tier == "all" { nx + " run-many" } else { affected } }} -t format-check lint typecheck test --exclude={{live}}
     {{nx}} run-many -t lint format-check --projects={{live}}
     @just coverage
     @echo "check ({{tier}}): all gates passed"
@@ -192,16 +192,16 @@ workflows-check:
 base-check:
     @bash scripts/nx-base-test.sh >/dev/null
 
-# The `test` target of affected projects: the Rust unit suites and the CLI's
-# binary e2e project (`skilltest-cli-e2e`, which builds the CLI first).
+# The `test` target of affected projects: every package's fast suite and every
+# `type:e2e` project (the CLI's binary e2e and each SDK/framework `<pkg>-e2e`,
+# which build the CLI first).
 test:
     {{affected}} -t test --exclude={{live}}
 
-# The SDK/framework e2e suites of affected projects, driving the built CLI as
-# users do. nx builds prerequisites first via the project graph (SDKs depend on
-# skilltest-cli; framework packages depend on their SDK).
+# Only the e2e projects of the affected set, driving the built CLI as users do.
+# nx builds prerequisites first via the project graph.
 test-e2e:
-    {{affected}} -t test-e2e --exclude={{live}}
+    {{affected}} -t test --projects=tag:type:e2e --exclude={{live}}
 
 # Coverage gate on the artifact's Rust core (skilltest-core + the skilltest CLI,
 # including the binary e2e suite and the bundled fake provider). Measured with
@@ -212,8 +212,15 @@ test-e2e:
 # Rust file changed. The non-default `fake-provider` feature is enabled so the
 # e2e suite (which drives the bundled provider) is included in the measurement.
 # Requires `cargo-llvm-cov` and `cargo-nextest`.
+#
+# Then the Python and TypeScript bars: each package and `<pkg>-e2e` project's
+# `test` writes its coverage (pytest-cov data / vitest LCOV) and the root
+# project's `coverage-python` / `coverage-typescript` combine them and fail below
+# 95% over the union (`coverage report --fail-under=95`,
+# `scripts/coverage-merge.mjs --fail-under-lines 95`).
 coverage:
     cargo llvm-cov nextest --workspace --features fake-provider --no-tests=pass --fail-under-lines 95
+    {{nx}} run-many -t coverage-python coverage-typescript -p skilltest-coverage --output-style=static
 
 # Lint affected projects; fail on findings.
 lint:

@@ -128,6 +128,13 @@ def cases() -> list[Case]:
         ),
         graph_case("lib -> live", CLEAN.with_edge("core", "live").nx_json(), 1, "core (type:lib) -> live (type:live)"),
         graph_case("app -> e2e", CLEAN.with_edge("cli", "cli-e2e").nx_json(), 1, "cli (type:app) -> cli-e2e"),
+        graph_case(
+            "e2e -> the sdk and plugin it drives",
+            CLEAN.with_edge("cli-e2e", "sdk").with_edge("cli-e2e", "plugin").nx_json(),
+            0,
+            "7 projects within their boundaries",
+        ),
+        graph_case("e2e -> live", CLEAN.with_edge("cli-e2e", "live").nx_json(), 1, "cli-e2e (type:e2e) -> live"),
         graph_case("missing lang tag", CLEAN.with_tags("core", "type:lib").nx_json(), 1, "exactly one `lang:*` tag"),
         graph_case("two type tags", CLEAN.with_tags("core", "type:lib", "type:app", "lang:rust").nx_json(), 1, "has 2"),
         graph_case("unknown type", CLEAN.with_tags("core", "type:utils", "lang:rust").nx_json(), 1, "`type:utils`"),

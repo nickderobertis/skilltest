@@ -82,17 +82,16 @@ composed at v1.47.3) — `compose_repo_plan.py --shape cli --language rust
   driver (release-plz) — skilltest releases on merge with semantic-release. The
   CI/CD shape (`--ci-cd`) is adopted on its own, not by this composition.
 
-**Coverage — enforced, 95% lines** of `skilltest-core` + the `skilltest` CLI
-(fake provider included): `just coverage` runs `cargo llvm-cov nextest
---workspace --features fake-provider --fail-under-lines 95` in every tier,
-because the binary is the published artifact. The SDKs carry no coverage bar;
-their `test-e2e` targets and the bundled-binary smokes prove them.
+**Coverage — enforced, 95% lines, in every tier** (`just coverage`): the Rust
+core + CLI (fake provider included) by `cargo llvm-cov nextest --fail-under-lines
+95`; Python and TypeScript by the root project's `coverage-python` /
+`coverage-typescript`, over the union of each package's and its `<pkg>-e2e`'s data.
 
 **E2E — real, in the gate.** `crates/skilltest-cli-e2e` drives the **built** CLI
 as a subprocess against `skilltest-fake-provider` (only the model is faked); each
-SDK and framework package has a `test-e2e` target doing the same through its own
-API. The live tier (`live/`) is linted by every gate but runs only from its own
-workflows (`docs/e2e.md`).
+SDK and framework package's `<pkg>-e2e` project does the same through its public
+API, while the package's own `test` is the fast tier. The live tier (`live/`) is
+linted by every gate but runs only from its own workflows (`docs/e2e.md`).
 
 <!-- llmlint: ignore-end[agents_md_durable_and_terse] -->
 
@@ -108,6 +107,7 @@ workflows (`docs/e2e.md`).
 | `sdks/python`, `sdks/typescript` | `skilltest-sdk` / `@skill-test/sdk`: one thin CLI wrapper per language, bundling the CLI. |
 | `sdks/typescript/platforms/cli-*` | The `@skill-test/cli-<os>-<arch>` npm packages carrying the prebuilt binary, one per `release-platforms.toml` platform. |
 | `plugins/pytest`, `plugins/vitest` | `skilltest-pytest` / `@skill-test/vitest`: one package per test framework, on its language's SDK. |
+| `sdks/*-e2e`, `plugins/*-e2e` | Each package's journeys through the built CLI (`type:e2e`; publish nothing); the root `project.json` merges their coverage. |
 | `live/{claude,judge-api}`, `live/harness/<id>` | The live suites: the deep claude-code suite, the direct-API judge, one smoke per harness. |
 | `package.json`, `bun.lock`, `pyproject.toml`, `uv.lock` | The bun and uv workspace roots; publish nothing. |
 | `tests/fixtures` | Sample skills and cases the e2e suites share (`tests/AGENTS.md`). |

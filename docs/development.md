@@ -32,7 +32,7 @@ just check       # the affected tier: format, lint, types, unit + e2e over the p
 just check all   # the broader tier: the same over every project (what CI runs at merge-to-main)
 just format      # auto-format all three stacks
 just test        # fast Rust unit tests only
-just test-e2e    # the cross-language e2e suites (nx builds prerequisites first)
+just test-e2e    # only the type:e2e projects (nx builds prerequisites first)
 just release-targets-check # release-targets.toml vs publish.yml + the release probe's offline tests
 just gen-contract # regenerate schemas/ + the generated SDK models from the Rust types
 just graph       # open the interactive nx project graph

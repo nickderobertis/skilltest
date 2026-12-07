@@ -41,10 +41,19 @@
         "cwd": "{projectRoot}"
       }
     },
-    "test-e2e": {
+    "test": {
       "executor": "nx:run-commands",
+      "outputs": ["{projectRoot}/coverage"],
       "options": {
-        "command": "SKILLTEST_BIN=\"$PWD/../../target/debug/skilltest\" SKILLTEST_PROVIDER=\"$PWD/../../target/debug/skilltest-fake-provider\" uv run pytest",
+        "command": "rm -rf coverage && COVERAGE_FILE=coverage/.coverage uv run pytest --cov=skilltest_pytest --cov-config=../../pyproject.toml --cov-report=",
+        "cwd": "{projectRoot}"
+      }
+    },
+    "build": {
+      "executor": "nx:run-commands",
+      "outputs": ["{projectRoot}/dist"],
+      "options": {
+        "command": "rm -rf dist && uv build --out-dir dist",
         "cwd": "{projectRoot}"
       }
     }

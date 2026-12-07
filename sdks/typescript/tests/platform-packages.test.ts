@@ -14,7 +14,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { REPO_ROOT } from "./helpers.js";
+import { REPO_ROOT } from "./paths.js";
 
 const STAGER = join(REPO_ROOT, "scripts", "stage-npm-binary.sh");
 

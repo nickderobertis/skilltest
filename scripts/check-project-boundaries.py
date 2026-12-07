@@ -59,7 +59,9 @@ ALLOWED: dict[Kind, frozenset[Kind]] = {
     Kind.SDK: frozenset({Kind.APP, Kind.CONTRACT, Kind.CARRIER}),
     Kind.PLUGIN: frozenset({Kind.SDK}),
     Kind.CARRIER: frozenset(),
-    Kind.E2E: frozenset({Kind.APP, Kind.LIB, Kind.CONTRACT}),
+    # An e2e project drives the package it proves (`<pkg>-e2e` over an SDK or a
+    # framework plugin), so it may depend on any producing kind.
+    Kind.E2E: frozenset({Kind.APP, Kind.LIB, Kind.CONTRACT, Kind.SDK, Kind.PLUGIN}),
     Kind.LIVE: frozenset({Kind.APP, Kind.LIB, Kind.CONTRACT}),
 }
 

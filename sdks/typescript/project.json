@@ -37,10 +37,11 @@
         "cwd": "{projectRoot}"
       }
     },
-    "test-e2e": {
+    "test": {
       "executor": "nx:run-commands",
+      "outputs": ["{projectRoot}/coverage"],
       "options": {
-        "command": "SKILLTEST_BIN=\"$PWD/../../target/debug/skilltest\" SKILLTEST_PROVIDER=\"$PWD/../../target/debug/skilltest-fake-provider\" bunx vitest run",
+        "command": "rm -rf coverage && bunx vitest run --coverage",
         "cwd": "{projectRoot}"
       }
     }

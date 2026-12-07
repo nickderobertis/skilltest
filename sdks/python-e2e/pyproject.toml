@@ -1,0 +1,36 @@
+# The SDK's binary-driving e2e tier: a uv workspace member that publishes
+# nothing (`package = false`) and depends on the SDK it drives, so the suite runs
+# against the installed workspace package from the one root `uv.lock`.
+[project]
+name = "skilltest-sdk-e2e"
+version = "0.0.0"
+requires-python = ">=3.12"
+dependencies = ["skilltest-sdk"]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "pytest-cov>=7",
+    "ruff>=0.6",
+    "ty>=0.0.1a1",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+skilltest-sdk = { workspace = true }
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+
+[tool.pytest.ini_options]
+# `-p no:skilltest`: the workspace venv also installs skilltest-pytest, whose
+# pytest11 entry point would import skilltest_sdk before pytest-cov starts and
+# hide the SDK's import-time lines from coverage. The SDK suites never use it.
+addopts = "-q -p no:skilltest"
+testpaths = ["tests"]

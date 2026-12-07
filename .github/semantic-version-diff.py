@@ -21,9 +21,17 @@ CARGO_MEMBERS = frozenset(
         "skilltest-core",
         "skilltest-live-claude",
         "skilltest-live-judge-api",
+        "skilltest-oneharness-e2e",
     }
 )
-UV_MEMBERS = {"skilltest-sdk": "sdks/python", "skilltest-pytest": "plugins/pytest"}
+# The e2e members are virtual (`package = false`) at a fixed 0.0.0, so the
+# editable-source match below never treats them as versioned content.
+UV_MEMBERS = {
+    "skilltest-sdk": "sdks/python",
+    "skilltest-pytest": "plugins/pytest",
+    "skilltest-sdk-e2e": "sdks/python-e2e",
+    "skilltest-pytest-e2e": "plugins/pytest-e2e",
+}
 
 
 def table(value: object, where: str) -> dict:

@@ -9,11 +9,39 @@
 # the root `package.json`'s `workspaces`); this is the Python one. nx still drives each package
 # through its own `project.json`.
 [tool.uv.workspace]
-members = ["sdks/python", "plugins/pytest"]
+# The two published packages, then the test-only e2e projects that drive them
+# (`package = false`: they publish nothing).
+members = ["sdks/python", "plugins/pytest", "sdks/python-e2e", "plugins/pytest-e2e"]
 
 # Repo-level lint tools that belong to no member: actionlint over
 # .github/workflows/ (`just workflows-lint`, in `just check`), with shellcheck
 # pinned beside it so the `run:` scripts it hands to shellcheck are judged by the
 # same version locally and in CI. `just bootstrap`'s `uv sync` installs both.
 [dependency-groups]
-dev = ["actionlint-py==1.7.12.25", "shellcheck-py==0.11.0.1"]
+dev = ["actionlint-py==1.7.12.25", "shellcheck-py==0.11.0.1", "coverage>=7.10"]
+
+# Coverage is measured per project and enforced once over the union (the
+# `coverage-python` project's `coverage` target). Each project's `test` target
+# runs `pytest --cov=<its package> --cov-config=../../pyproject.toml` with its
+# own COVERAGE_FILE, so every run reads this one config; the e2e projects measure
+# the package they drive. `relative_files` records paths relative to the
+# measuring project's directory, and `[tool.coverage.paths]` folds every
+# spelling back onto the package's repo-relative directory when they combine.
+# `patch = ["subprocess"]` measures the pytest child processes the plugin's e2e
+# suite runs its collector in.
+[tool.coverage.run]
+parallel = true
+relative_files = true
+patch = ["subprocess"]
+
+[tool.coverage.paths]
+skilltest_sdk = ["sdks/python/skilltest_sdk", "*/sdks/python/skilltest_sdk", "skilltest_sdk"]
+skilltest_pytest = [
+  "plugins/pytest/skilltest_pytest",
+  "*/plugins/pytest/skilltest_pytest",
+  "skilltest_pytest",
+]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true

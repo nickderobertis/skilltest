@@ -48,8 +48,11 @@ for (const path of [
   "Cargo.toml",
   "package.json",
   "bun.lock",
-  // bun resolves `workspace:*` from bun.lock, which names every workspace.
+  // bun resolves `workspace:*` from bun.lock, which names every workspace, so
+  // every workspace manifest the root `package.json` lists must be present.
   ".github/package.json",
+  "sdks/typescript-e2e/package.json",
+  "plugins/vitest-e2e/package.json",
   "release-platforms.toml",
   "sdks/python",
   "plugins/pytest",

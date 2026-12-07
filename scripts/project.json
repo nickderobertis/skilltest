@@ -45,7 +45,7 @@
     },
     "packaging": {
       "metadata": {
-        "description": "llmlint: ignore[new_projects_keep_the_graph_uniform] The production builder journey belongs to the explicit release-product-test edge; selecting it with the ordinary test-e2e fan-out would add a slow unrelated rebuild to every workflow change."
+        "description": "llmlint: ignore[new_projects_keep_the_graph_uniform] The production builder journey belongs to the explicit release-product-test edge; selecting it with the ordinary e2e `test` fan-out would add a slow unrelated rebuild to every workflow change."
       },
       "executor": "nx:run-commands",
       "cache": false,

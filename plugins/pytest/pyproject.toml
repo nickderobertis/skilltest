@@ -20,6 +20,7 @@ skilltest = "skilltest_pytest.plugin"
 
 [dependency-groups]
 dev = [
+    "pytest-cov>=7",
     "ruff>=0.6",
     "ty>=0.0.1a1",
 ]
