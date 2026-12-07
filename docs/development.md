@@ -52,7 +52,9 @@ runs, naming `NX_BASE`. Set `NX_BASE=<ref>` to diff against something else.
 contract drift (`just contract-check`), release targets (`just
 release-targets-check`), module boundaries (`just boundaries-check`), workflow
 routing and toolchain targets (`just workflows-check`), the base derivation's
-own test (`just base-check`), and the Rust coverage floor (`just coverage`).
+own test (`just base-check`), the promised minimum Rust version (`just msrv`,
+`cargo check` on Cargo.toml's `rust-version`), and the Rust coverage floor
+(`just coverage`).
 Each is also a recipe of its own for iterating.
 It is strict: `clippy`, `ruff`, `ty`, `biome`, and `tsc` all fail the build on
 findings.

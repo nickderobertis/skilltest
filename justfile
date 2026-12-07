@@ -77,8 +77,9 @@ bootstrap-node:
 # Live projects are excluded from both. Their code still lints here (compile-
 # but-skip: the live tier must not rot), but no live suite runs from this
 # recipe. Then the workspace-level gates (contract, release targets, module
-# boundaries, workflow lint and routing, base derivation), which run on every
-# tier because they span every stack, and the Rust coverage floor. just resolves
+# boundaries, workflow lint and routing, base derivation, the promised MSRV),
+# which run on every tier because they span every stack, and the Rust coverage
+# floor. just resolves
 # the tier itself, so a mistyped one aborts before anything runs, and the
 # affected tier derives its base first, so a bad NX_BASE fails closed before any
 # gate spends time.
@@ -90,6 +91,7 @@ check tier="affected": (budgets tier)
     @just workflows-lint
     @just workflows-check
     @just base-check
+    @just msrv
     {{ if tier == "all" { nx + " run-many" } else { affected } }} -t format-check lint typecheck test test-e2e --exclude={{live}}
     {{nx}} run-many -t lint format-check --projects={{live}}
     @just coverage
@@ -240,7 +242,8 @@ audit:
 
 # Check the workspace on its minimum supported Rust version — the
 # `rust-version` Cargo.toml's [workspace.package] promises crates.io users —
-# installing that toolchain first if it is missing.
+# installing that toolchain first if it is missing. Every tier of `check` runs
+# it, so CI holds the promise without a workflow of its own.
 msrv:
     @v="$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)" && [ -n "$v" ] || { echo "msrv: no rust-version in Cargo.toml's [workspace.package]; declare the minimum there" >&2; exit 1; }; rustup toolchain install "$v" --profile minimal --no-self-update >/dev/null 2>&1 || { echo "msrv: cannot install Rust $v; run \`rustup toolchain install $v\` to see why" >&2; exit 1; }; cargo +"$v" check --locked --workspace --all-targets --all-features --quiet
 
