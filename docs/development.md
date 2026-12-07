@@ -9,7 +9,9 @@ test-framework package (Python: `sdks/python` + `plugins/pytest`; TypeScript:
 
 - **Rust** via `rustup`, which installs the toolchain `rust-toolchain.toml` pins
   (run `rustup toolchain install` once), plus [`cargo-nextest`](https://nexte.st).
-- [**uv**](https://docs.astral.sh/uv/) for the Python packages.
+- [**uv**](https://docs.astral.sh/uv/) for the Python packages. `.python-version`
+  pins the interpreter uv builds `.venv` on, so a runner's newer system Python (one
+  the pinned `datamodel-code-generator` cannot import on) never becomes the gate's.
 - **Node** 22+ and [**bun**](https://bun.sh) (the version `package.json`'s
   `packageManager` pins) for the TypeScript packages.
 
@@ -98,17 +100,17 @@ hand. Merge a Conventional-Commits PR to `main` and
 [`semantic-release.yml`](../.github/workflows/semantic-release.yml) computes the next
 0.x version from the commit history, writes it into every manifest + lockfile +
 `CHANGELOG.md` via [`scripts/set-version.sh`](../scripts/set-version.sh), commits
-`chore(release): X.Y.Z`, and pushes tag `vX.Y.Z`. That tag then fires
-[`release.yml`](../.github/workflows/release.yml) (binaries) and
-[`publish.yml`](../.github/workflows/publish.yml) (registries). See the "Publishing"
-section of [`AGENTS.md`](../AGENTS.md) for the version policy and the PAT.
+`chore(release): X.Y.Z`, and pushes tag `vX.Y.Z`. That tag fires
+[`publish.yml`](../.github/workflows/publish.yml) (binaries → registries), whose
+completion triggers [`release.yml`](../.github/workflows/release.yml) (archives). See
+[`releasing.md`](releasing.md) for the version policy, the PAT and per-registry details.
 
 - Since PRs are squash-merged, the **PR title** is the commit subject semantic-release
   parses; `pr-title.yml` enforces a conventional title.
 - `just audit` (`cargo deny`, advisories + licenses) and the live suite above are
   worth running on a release-bearing PR before merge.
-- A manual `vX.Y.Z` tag remains a re-publish escape hatch (fires `release.yml` /
-  `publish.yml` directly; `publish.yml` skips anything already live).
+- A manual `vX.Y.Z` tag remains a re-publish escape hatch (fires `publish.yml` and
+  its downstream `release.yml`; `publish.yml` skips anything already live).
 - One-time rollout: sync `RELEASE_PAT`, push a `v0.0.0` seed tag (guarded so it never
   publishes) to anchor the first release at `0.1.0`, and add `pr-title` to the branch's
   required checks.

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Drift gate for the prose that states the release checksum names: README.md's
-# install section, AGENTS.md's release paragraph and release-targets.toml's
+# install section, docs/releasing.md's release paragraph and release-targets.toml's
 # comment on the GitHub Release archives each name every checksum file
 # scripts/release-checksums.txt declares, and no other. Each declared line is
 # rendered with {asset} as `skilltest-<target>.tar.gz` and {target} as
@@ -21,7 +21,7 @@ err() {
 
 root="${1:-$(dirname "$0")/..}"
 declared="$root/scripts/release-checksums.txt"
-docs=(README.md AGENTS.md release-targets.toml)
+docs=(README.md docs/releasing.md release-targets.toml)
 bt='`'
 
 lines="$(grep -vE '^[[:space:]]*(#|$)' "$declared")" ||
