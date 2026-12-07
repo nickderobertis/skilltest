@@ -830,7 +830,7 @@
   "tests/fixtures/live/cases/multiturn.yaml": {
     "evals": [
       {
-        "criterion": "the assistant produced a reply to the user on each of its turns",
+        "criterion": "the assistant sent a non-empty message after each user message; any text counts as a reply, including the single word \"ok\" the skill under test is designed to send",
         "expected": true,
         "name": "assistant-responded",
         "type": "boolean"
