@@ -1,3 +1,4 @@
+// llmlint: ignore-file[shell_test_tiers_stay_split] Hermetic, so it stays in this project's tier: the oneharness it drives is this SDK's own lockfile-pinned oneharness-cli dependency, not a host tool, and the harness behind it is the fake-claude shim, so nothing reaches the network or a model. The skip is a capability check for a checkout whose dependencies are not installed.
 /**
  * SDK mock/spy objects through the REAL oneharness binary (the hermetic middle
  * tier, see docs/e2e.md): the fake-claude shim stands in for the harness and
@@ -17,8 +18,8 @@ import { contains, matching, runSkill, spy, stub } from "@skill-test/sdk";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { bundledOneharness, FIXTURES } from "./helpers.js";
 
-// The `oneharness` binary the CLI drives: the bundled launcher when installed
-// (the common case), else `oneharness` on PATH as a fallback.
+// The `oneharness` binary the CLI drives: the SDK's bundled one, or undefined
+// (the suite skips) in a checkout without `bun install`.
 const ONEHARNESS_BIN = bundledOneharness();
 
 const OH_FIXTURES = join(FIXTURES, "oneharness");

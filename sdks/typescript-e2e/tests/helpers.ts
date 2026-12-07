@@ -9,7 +9,6 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
-// sdks/typescript-e2e/tests -> repo root
 export const REPO_ROOT = join(here, "..", "..", "..");
 const TARGET = join(REPO_ROOT, "target", "debug");
 

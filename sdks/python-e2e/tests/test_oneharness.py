@@ -1,3 +1,7 @@
+# llmlint: ignore-file[shell_test_tiers_stay_split] Hermetic, so it stays in this project's tier:
+# the oneharness it drives is this SDK's own lockfile-pinned oneharness-cli dependency, not a host
+# tool, and the harness behind it is the fake-claude shim, so nothing reaches the network or a
+# model. The skip is a capability check for a checkout whose dependencies are not installed.
 """SDK mock/spy objects through the REAL oneharness binary (the hermetic
 middle tier, see docs/e2e.md): the fake-claude shim stands in for the harness
 and executes the ephemerally installed mock hook, so `run_skill(mocks=[...])`
