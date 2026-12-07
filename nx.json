@@ -10,6 +10,7 @@
       "{workspaceRoot}/Cargo.toml",
       "{workspaceRoot}/Cargo.lock",
       "{workspaceRoot}/rustfmt.toml",
+      "{workspaceRoot}/clippy.toml",
       "{workspaceRoot}/rust-toolchain.toml",
       "{workspaceRoot}/.cargo/config.toml",
       "{workspaceRoot}/deny.toml",

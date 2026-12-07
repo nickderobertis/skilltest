@@ -20,6 +20,7 @@
       "Bash(just format-check)",
       "Bash(just typecheck)",
       "Bash(just upgrade)",
+      "Bash(just msrv)",
       "Bash(cargo build:*)",
       "Bash(cargo fetch)",
       "Bash(cargo fmt:*)",

@@ -238,6 +238,12 @@ graph:
 audit:
     cargo deny check
 
+# Check the workspace on its minimum supported Rust version — the
+# `rust-version` Cargo.toml's [workspace.package] promises crates.io users —
+# installing that toolchain first if it is missing.
+msrv:
+    @v="$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)" && [ -n "$v" ] || { echo "msrv: no rust-version in Cargo.toml's [workspace.package]; declare the minimum there" >&2; exit 1; }; rustup toolchain install "$v" --profile minimal --no-self-update >/dev/null 2>&1 || { echo "msrv: cannot install Rust $v; run \`rustup toolchain install $v\` to see why" >&2; exit 1; }; cargo +"$v" check --locked --workspace --all-targets --all-features --quiet
+
 # Upgrade dependencies across all stacks (nx + the three toolchains), then re-run
 # the full gate as the broader tier: an upgrade can reach every project.
 upgrade:
