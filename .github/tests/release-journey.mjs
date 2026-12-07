@@ -5,8 +5,8 @@ import {
   chmodSync,
   cpSync,
   mkdirSync,
-  readFileSync,
   readdirSync,
+  readFileSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -15,6 +15,7 @@ import {
 import { join, resolve } from "node:path";
 import YAML from "yaml";
 import { evaluate } from "../workflow-graph.mjs";
+
 const root = process.cwd();
 if (process.argv.length !== 4 || !process.argv[2] || !process.argv[3])
   throw new Error(

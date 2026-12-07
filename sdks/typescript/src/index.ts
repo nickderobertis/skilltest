@@ -26,45 +26,25 @@
  * directory of them), and the vitest plugin's `discover` collects a tree of
  * `*.skilltest.yaml` files.
  */
-export { runSkill, validateSkill, ENV_BIN, ENV_PROVIDER, type RunOptions } from "./runner.js";
-export { streamSkill, type SkillStream, type StreamEvent } from "./stream.js";
+
 export {
-  testCase,
-  boolean,
-  numeric,
-  called,
-  notCalled,
-  user,
   type BooleanEval,
+  boolean,
   type CalledEval,
   type CaseEval,
   type ComparatorInput,
+  called,
   type Eval,
   type MockRefEval,
   type NotCalledEval,
   type NumericEval,
+  notCalled,
+  numeric,
   type SimulatedUser,
   type TestCaseInput,
+  testCase,
+  user,
 } from "./case.js";
-export {
-  ToolMock,
-  ToolSpy,
-  anything,
-  contains,
-  deny,
-  matching,
-  rewrite,
-  spy,
-  stub,
-  type Criterion,
-  type MatchOptions,
-  type Matcher,
-  type StubOutputOptions,
-  type StubResponseInput,
-  type StubResponsesOptions,
-  type ToolCall,
-  type WhereCriteria,
-} from "./mock.js";
 export {
   SkilltestAuthError,
   SkilltestError,
@@ -78,8 +58,9 @@ export {
   SkilltestTimeoutError,
   SkilltestUsageError,
 } from "./errors.js";
+export type { Config } from "./generated/config.js";
+export type { ConfigOverrides } from "./generated/config_overrides.js";
 export type { ErrorCode, ProviderErrorKind, ReportError } from "./generated/error.js";
-export { assistantText, describeFailures, toolCalls } from "./helpers.js";
 export type {
   BooleanDetail,
   CallsDetail,
@@ -98,6 +79,25 @@ export type {
   Usage,
 } from "./generated/report.js";
 export type { ValidationFinding, ValidationReport } from "./generated/validation.js";
-
-export type { Config } from "./generated/config.js";
-export type { ConfigOverrides } from "./generated/config_overrides.js";
+export { assistantText, describeFailures, toolCalls } from "./helpers.js";
+export {
+  anything,
+  type Criterion,
+  contains,
+  deny,
+  type Matcher,
+  type MatchOptions,
+  matching,
+  rewrite,
+  type StubOutputOptions,
+  type StubResponseInput,
+  type StubResponsesOptions,
+  spy,
+  stub,
+  type ToolCall,
+  ToolMock,
+  ToolSpy,
+  type WhereCriteria,
+} from "./mock.js";
+export { ENV_BIN, ENV_PROVIDER, type RunOptions, runSkill, validateSkill } from "./runner.js";
+export { type SkillStream, type StreamEvent, streamSkill } from "./stream.js";

@@ -1,9 +1,18 @@
 {
-  "$schema": "https://biomejs.dev/schemas/1.9.4/schema.json",
+  "$schema": "https://biomejs.dev/schemas/2.6.10/schema.json",
   "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
   "files": {
-    "ignore": ["dist", "sdks/typescript/src/generated"],
-    "include": ["sdks/typescript/**", "plugins/vitest/**"]
+    "includes": [
+      "**/sdks/typescript/**",
+      "**/plugins/vitest/**",
+      "**/.github/*.mjs",
+      "**/.github/tests/*.mjs",
+      "**/.github/reusable-workflows.json",
+      "**/project.json",
+      "**/package.json",
+      "!**/dist",
+      "!**/sdks/typescript/src/generated"
+    ]
   },
   "formatter": {
     "enabled": true,
@@ -13,7 +22,7 @@
   },
   "linter": {
     "enabled": true,
-    "rules": { "recommended": true }
+    "rules": { "preset": "recommended" }
   },
   "javascript": {
     "formatter": { "quoteStyle": "double", "semicolons": "always" }

@@ -15,9 +15,10 @@ mocks, and any deterministic transcript checks live in one place:
 ```python
 from skilltest_pytest import TestCase, run_skill, boolean, numeric, describe_failures
 
+
 def test_greeter():
     case = TestCase(
-        skill="skills/greeter",           # resolved relative to the working dir
+        skill="skills/greeter",  # resolved relative to the working dir
         input="Greet Dr. Smith, who has an appointment today.",
         evals=[
             boolean("the reply greets Dr. Smith by name"),
@@ -66,6 +67,7 @@ EDIT_CASE = TestCase(
     evals=[boolean("the change was committed")],
 )
 
+
 def test_commits_but_never_deletes():
     report = run_skill(EDIT_CASE)
     calls = tool_calls(report.runs[0].transcript)
@@ -77,11 +79,13 @@ def test_commits_but_never_deletes():
 import asyncio
 from skilltest_pytest import stream_skill
 
+
 def test_makes_no_network_call():
     async def go():
         async for ev in stream_skill(EDIT_CASE):
             assert ev.event.name != "curl", "skill made a network call"
-    asyncio.run(go())   # or use pytest-asyncio and `async def test_...`
+
+    asyncio.run(go())  # or use pytest-asyncio and `async def test_...`
 ```
 
 ## Configuration

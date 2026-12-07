@@ -1,12 +1,11 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import ts from "typescript";
 import { expect, it } from "vitest";
-import { type ConfigOverrides, SkilltestUsageError, runSkill, streamSkill } from "../src/index.js";
-import { FAKE_PROVIDER, FIXTURES, REPO_ROOT, SKILLTEST_BIN, caseFile } from "./helpers.js";
+import { type ConfigOverrides, runSkill, SkilltestUsageError, streamSkill } from "../src/index.js";
+import { caseFile, FAKE_PROVIDER, FIXTURES, REPO_ROOT, SKILLTEST_BIN } from "./helpers.js";
 
 it("reaches every schema leaf through generated partial types and the public SDK", async () => {
   const scratch = mkdtempSync(join(tmpdir(), "skilltest-config-ts-"));
@@ -119,21 +118,31 @@ process.exit(result.status ?? 3);
       proof,
       `import type { ConfigOverrides } from ${JSON.stringify(join(REPO_ROOT, "sdks/typescript/src/generated/config_overrides.js"))};\n${literals.join("\n")}`,
     );
-    const program = ts.createProgram([proof], {
-      strict: true,
-      noEmit: true,
-      // This isolated fixture checks generated override literals; the SDK's
-      // normal typecheck owns dependency declaration validation.
-      skipLibCheck: true,
-      target: ts.ScriptTarget.ES2022,
-      module: ts.ModuleKind.NodeNext,
-      moduleResolution: ts.ModuleResolutionKind.NodeNext,
-    });
-    expect(
-      ts
-        .getPreEmitDiagnostics(program)
-        .map((d) => ts.flattenDiagnosticMessageText(d.messageText, "\n")),
-    ).toEqual([]);
+    // TypeScript 7 has no JavaScript compiler API, so the compiler runs as the
+    // `tsc` command; its diagnostics are its output.
+    const checked = spawnSync(
+      "bunx",
+      [
+        "tsc",
+        // The fixture is checked alone, not as part of the SDK's tsconfig project.
+        "--ignoreConfig",
+        "--strict",
+        "--noEmit",
+        // This isolated fixture checks generated override literals; the SDK's
+        // normal typecheck owns dependency declaration validation.
+        "--skipLibCheck",
+        "--target",
+        "es2022",
+        "--module",
+        "nodenext",
+        "--moduleResolution",
+        "nodenext",
+        proof,
+      ],
+      { cwd: join(REPO_ROOT, "sdks/typescript"), encoding: "utf8" },
+    );
+    expect(`${checked.stdout}${checked.stderr}`.trim()).toBe("");
+    expect(checked.status).toBe(0);
   } finally {
     if (oldProvider !== undefined) process.env.SKILLTEST_PROVIDER = oldProvider;
     Reflect.deleteProperty(process.env, "SDK_CAPTURE_PATH");

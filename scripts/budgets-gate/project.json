@@ -12,7 +12,7 @@
     "format-check": {
       "executor": "nx:run-commands",
       "options": {
-        "command": "bunx biome format --config-path .github scripts/budgets-gate/project.json"
+        "command": "bunx biome format scripts/budgets-gate/project.json"
       }
     },
     "test": {

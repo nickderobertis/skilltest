@@ -9,13 +9,13 @@
  */
 import { beforeAll, describe, expect, test } from "vitest";
 import {
-  SkilltestUsageError,
   anything,
   contains,
   deny,
   matching,
   rewrite,
   runSkill,
+  SkilltestUsageError,
   spy,
   stub,
 } from "../src/index.js";

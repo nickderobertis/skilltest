@@ -64,10 +64,11 @@ jobs:
         with:
           bun-version-file: package.json
 
+      # semantic-release 26 requires Node 26.13 or newer.
       - name: Install Node
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 26
 
       # semantic-release + the prepare step (scripts/set-version.sh) need the JS deps
       # and a warm cargo registry so `cargo update` can resolve.

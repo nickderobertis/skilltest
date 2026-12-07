@@ -4,15 +4,15 @@ import {
   cpSync,
   mkdirSync,
   mkdtempSync,
-  readFileSync,
   readdirSync,
+  readFileSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import { join, resolve } from "node:path";
 import test from "node:test";
 import YAML from "yaml";
-import { join, resolve } from "node:path";
 import { releaseVersion } from "../macos-policy.mjs";
 import { workflow as validateWorkflow, workload } from "../validation.mjs";
 import {
@@ -20,8 +20,8 @@ import {
   matrixRows,
   resolveRun,
   scenarioRuns,
-  stepEnv,
   sourceDigest,
+  stepEnv,
   triggered,
   triggerOf,
 } from "../workflow-graph.mjs";
@@ -308,6 +308,7 @@ test("routing resolver rejects unsupported calls, runners, needs and matrix inpu
   const e = scenario("pr-opened", "pull_request", "opened", "source", "same-repository");
   for (const mutation of [
     (g) => {
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: a literal GitHub Actions expression, compared with the workflow YAML's own text
       g["ci.yml"].jobs["mac-check"]["runs-on"] = "${{ vars.unknown }}";
     },
     (g) => {
@@ -317,6 +318,7 @@ test("routing resolver rejects unsupported calls, runners, needs and matrix inpu
       g["ci.yml"].jobs["mac-check"].needs = ["missing"];
     },
     (g) => {
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: a literal GitHub Actions expression, compared with the workflow YAML's own text
       g["ci.yml"].jobs["mac-check"].strategy = { matrix: { os: "${{ vars.missing }}" } };
     },
   ]) {
@@ -410,6 +412,7 @@ test("release artifact authority retains every platform and enforces pre-publica
       (s.run ?? "").includes(`bash scripts/await-registry-install.sh ${registry} "$TARGET"`),
     );
     assert.ok(step, registry);
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: a literal GitHub Actions expression, compared with the workflow YAML's own text
     assert.equal(step.env.TARGET, "${{ matrix.target }}");
     assert.ok(step.run.indexOf("await-registry-install.sh") < step.run.indexOf(runs), registry);
     assert.doesNotMatch(step.run, /for i in|sleep/);
@@ -451,7 +454,9 @@ test("release artifact authority retains every platform and enforces pre-publica
   // artifacts; these assertions preserve the exact-run/head request arguments
   // that GitHub's hosted action, unavailable locally, sends to that boundary.
   const download = release.jobs.upload.steps.find((s) => s.uses === "actions/download-artifact@v4");
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: a literal GitHub Actions expression, compared with the workflow YAML's own text
   assert.equal(download.with["run-id"], "${{ github.event.workflow_run.id }}");
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: a literal GitHub Actions expression, compared with the workflow YAML's own text
   assert.equal(release.jobs.upload.steps[0].with.ref, "${{ github.event.workflow_run.head_sha }}");
   for (const invalid of [
     { event: "workflow_dispatch" },
@@ -948,6 +953,7 @@ test("workflow decoder rejects unsupported step controls and policy output drift
     assert.throws(() => validateWorkflow(broken["ci.yml"]), /step outcome control/);
   }
   const broken = structuredClone(graph);
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: a literal GitHub Actions expression, compared with the workflow YAML's own text
   broken["ci.yml"].jobs.policy.outputs.macosRequired = "${{ steps.other.outputs.macosRequired }}";
   assert.throws(
     () =>

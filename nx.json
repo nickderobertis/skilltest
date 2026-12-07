@@ -1,7 +1,8 @@
 {
   "$schema": "./node_modules/nx/schemas/nx-schema.json",
   "affected": {
-    "defaultBase": "main"
+    "defaultBase": "main",
+    "legacy": true
   },
   "namedInputs": {
     "default": ["{projectRoot}/**/*", "sharedGlobals"],

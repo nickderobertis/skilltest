@@ -1,8 +1,8 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 // Private interpreter for this repository's workflow contract; unknown routing is fatal.
-import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { Evaluator, Lexer, Parser, data } from "@actions/expressions";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { data, Evaluator, Lexer, Parser } from "@actions/expressions";
 import { truthy } from "@actions/expressions/result";
 import YAML from "yaml";
 import { array, object, string, workflow } from "./validation.mjs";
@@ -81,7 +81,7 @@ export function loadGraph(directory = ".github/workflows") {
     const doc = workflow(
       YAML.parse(readFileSync(`${directory}/${name}`, "utf8"), { uniqueKeys: true }),
     );
-    if (!doc || !doc.on || !doc.jobs) throw new Error(`${name}: invalid workflow`);
+    if (!doc?.on || !doc.jobs) throw new Error(`${name}: invalid workflow`);
     graph[name] = doc;
   }
   const external = object(
@@ -394,6 +394,7 @@ export function resolveRun(
     let outputs = {};
     if (id === "policy" && result === "success") {
       if (
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: a literal GitHub Actions expression, compared with the workflow YAML's own text
         job.outputs?.macosRequired !== "${{ steps.classify.outputs.macosRequired }}" ||
         !(job.steps ?? []).some(
           (step) =>
@@ -406,6 +407,7 @@ export function resolveRun(
     }
     if (file.startsWith("nickderobertis/screencomp/") && id === "arches" && result === "success") {
       if (
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: a literal GitHub Actions expression, compared with the workflow YAML's own text
         job.outputs?.matrix !== "${{ steps.read.outputs.matrix }}" ||
         !(job.steps ?? []).some(
           (step) => step.id === "read" && step.run?.includes("screencomp arches --format json"),

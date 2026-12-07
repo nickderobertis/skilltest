@@ -20,18 +20,18 @@
  */
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
-import { type TestCaseInput, isTestCaseInput } from "./case.js";
+import { isTestCaseInput, type TestCaseInput } from "./case.js";
 import { SkilltestProviderError } from "./errors.js";
 import type { ReportError } from "./generated/error.js";
 import type { Report, ToolEvent } from "./generated/report.js";
-import { type ToolSpy, bindMocks } from "./mock.js";
+import { bindMocks, type ToolSpy } from "./mock.js";
 import {
-  ENV_BIN,
-  type RunOptions,
   buildRunArgs,
   caseRunArgs,
   childEnv,
+  ENV_BIN,
   mockRunArgs,
+  type RunOptions,
   raiseForCode,
   resolveBin,
 } from "./runner.js";

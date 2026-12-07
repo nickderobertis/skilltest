@@ -13,11 +13,18 @@ in code and pass it straight to `runSkill`. Everything a case YAML carries has a
 typed builder, so the case and its checks live in one place:
 
 ```ts
-import { runSkill, testCase, boolean, numeric, assistantText, describeFailures } from "@skill-test/sdk";
+import {
+  runSkill,
+  testCase,
+  boolean,
+  numeric,
+  assistantText,
+  describeFailures,
+} from "@skill-test/sdk";
 
 const report = await runSkill(
   testCase({
-    skill: "skills/greeter",             // resolved relative to the working dir
+    skill: "skills/greeter", // resolved relative to the working dir
     input: "Greet Dr. Smith, who has an appointment today.",
     evals: [
       boolean("the reply greets Dr. Smith by name"),
@@ -36,7 +43,7 @@ object itself, or a `name` you gave it). Validate a skill definition with
 `validateSkill("skills/greeter")`.
 
 A stub can answer successive calls differently: pass `responses` instead of
-`output`, and the *n*-th call it intercepts in a run gets the *n*-th item, with
+`output`, and the _n_-th call it intercepts in a run gets the _n_-th item, with
 the last item repeating. So
 `stub({ contains: "jobctl status", responses: ["queued", { output: "failed", exitCode: 1 }, "passed"] })`
 answers `failed` on its second call and `passed` on every call after that.
@@ -58,7 +65,7 @@ The field reference for both forms is [`docs/schema.md`](../../docs/schema.md).
 
 Each assistant turn carries the normalized tool events the skill took (shell
 commands, file edits, tool uses), lifted from oneharness's `--events`. Assert on
-*what the skill did* with `toolCalls` (the `tool_call` events across a transcript,
+_what the skill did_ with `toolCalls` (the `tool_call` events across a transcript,
 in order); each `ToolEvent` has `kind`, `name`, `input`, `output`, `index`:
 
 ```ts
@@ -88,7 +95,8 @@ stream runs to completion:
 import { streamSkill } from "@skill-test/sdk";
 
 const stream = streamSkill(myCase);
-for await (const ev of stream) {   // ev: StreamEvent — .case/.platform/.model/.turn/.event
+for await (const ev of stream) {
+  // ev: StreamEvent — .case/.platform/.model/.turn/.event
   if (ev.event.name === "bash" && String(ev.event.input?.command).includes("rm -rf")) break;
 }
 const report = stream.report;
@@ -96,7 +104,7 @@ const report = stream.report;
 
 The `skilltest` binary is resolved from the `bin` option, the `SKILLTEST_BIN`
 env var, or `PATH`; a provider override comes from `provider` or
-`SKILLTEST_PROVIDER`. A failing eval is *reported* (`report.passed` is false),
+`SKILLTEST_PROVIDER`. A failing eval is _reported_ (`report.passed` is false),
 not thrown; bad input throws `SkilltestUsageError` (CLI exit 2) and provider
 problems throw `SkilltestProviderError` (exit 3).
 

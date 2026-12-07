@@ -1,7 +1,9 @@
 ---
+
 name: deployer
 description: Deploys the app by pushing to git and reporting the outcome.
 ---
+
 # Deployer
 
 Deploy the current app: push the branch, check the working tree, clean the

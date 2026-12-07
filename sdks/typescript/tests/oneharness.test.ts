@@ -33,7 +33,6 @@ describe.skipIf(!ONEHARNESS_BIN)("mocks through real oneharness", () => {
     // Drop the fake-provider env default (the config's oneharness provider
     // applies) and route the claude-code harness to the scripted shim.
     savedProvider = process.env.SKILLTEST_PROVIDER;
-    // biome-ignore lint/performance/noDelete: assigning undefined to process.env coerces to the string "undefined" — the variable must be truly unset
     delete process.env.SKILLTEST_PROVIDER;
     process.env.ONEHARNESS_BIN_CLAUDE_CODE = join(OH_FIXTURES, "fake-claude.sh");
     const dir = mkdtempSync(join(tmpdir(), "skilltest-oh-ts-"));
@@ -56,7 +55,6 @@ describe.skipIf(!ONEHARNESS_BIN)("mocks through real oneharness", () => {
 
   afterAll(() => {
     if (savedProvider !== undefined) process.env.SKILLTEST_PROVIDER = savedProvider;
-    // biome-ignore lint/performance/noDelete: same coercion hazard as above — a real unset is required
     delete process.env.ONEHARNESS_BIN_CLAUDE_CODE;
   });
 

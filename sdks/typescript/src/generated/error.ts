@@ -28,15 +28,7 @@ export type ErrorCode = "usage" | "provider";
  * unhandled string.
  */
 export type ProviderErrorKind =
-  | "auth"
-  | "rate_limit"
-  | "model_not_found"
-  | "quota"
-  | "overloaded"
-  | "timeout"
-  | "spawn"
-  | "protocol"
-  | "other";
+  "auth" | "rate_limit" | "model_not_found" | "quota" | "overloaded" | "timeout" | "spawn" | "protocol" | "other";
 
 /**
  * A structured error, emitted as the `--format json` / `json-stream` output

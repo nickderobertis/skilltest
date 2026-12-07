@@ -245,9 +245,15 @@ msrv:
     @v="$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)" && [ -n "$v" ] || { echo "msrv: no rust-version in Cargo.toml's [workspace.package]; declare the minimum there" >&2; exit 1; }; rustup toolchain install "$v" --profile minimal --no-self-update >/dev/null 2>&1 || { echo "msrv: cannot install Rust $v; run \`rustup toolchain install $v\` to see why" >&2; exit 1; }; cargo +"$v" check --locked --workspace --all-targets --all-features --quiet
 
 # Upgrade dependencies across all stacks (nx + the three toolchains), then re-run
-# the full gate as the broader tier: an upgrade can reach every project.
+# the full gate as the broader tier: an upgrade can reach every project. `bun
+# update` reaches only the package.json it runs beside, so it runs in the root and
+# in every workspace. It also moves two pins that are set back by hand before
+# committing: `@types/node` stays on the Node major CI runs, and `oneharness-cli`
+# on the oneharness the provider targets (crates/skilltest-cli-e2e/tests/pins.rs
+# fails while its copies disagree).
 upgrade:
     bun update --latest
+    @jq -r '.workspaces[]' package.json | while IFS= read -r pattern; do for dir in $pattern; do (cd "$dir" && bun update --latest) || exit 1; done; done
     cargo update
     uv lock --upgrade && uv sync
     @just check all

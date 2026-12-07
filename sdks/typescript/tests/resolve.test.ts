@@ -12,12 +12,12 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
-  ENV_BIN,
-  ENV_ONEHARNESS_BIN,
-  ONEHARNESS_PACKAGES,
   bundledBin,
   bundledOneharness,
   childEnv,
+  ENV_BIN,
+  ENV_ONEHARNESS_BIN,
+  ONEHARNESS_PACKAGES,
   platformPackage,
   resolveBin,
 } from "../src/runner.js";

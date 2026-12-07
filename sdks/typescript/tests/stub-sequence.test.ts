@@ -7,15 +7,15 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
-  SkilltestUsageError,
-  type StubResponseInput,
   called,
   runSkill,
+  SkilltestUsageError,
+  type StubResponseInput,
   stub,
   testCase,
   user,
 } from "../src/index.js";
-import { EXIT_CODE_MAX, EXIT_CODE_MIN, compileDecls } from "../src/mock.js";
+import { compileDecls, EXIT_CODE_MAX, EXIT_CODE_MIN } from "../src/mock.js";
 import { REPO_ROOT, requireBinaries, skillDir } from "./helpers.js";
 
 beforeAll(requireBinaries);

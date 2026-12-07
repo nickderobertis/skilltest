@@ -5,6 +5,7 @@ import { parseArgs } from "node:util";
 import { report } from "@onebudgetspec/sdk";
 import { string, telemetry as validateTelemetry } from "./validation.mjs";
 import { loadGraph, reconcileTelemetry, sourceDigest } from "./workflow-graph.mjs";
+
 process.chdir(fileURLToPath(new URL("../", import.meta.url)));
 const usage = "usage: macos-budget.mjs --metric jobs-per-run|runs-per-change --telemetry PATH";
 /** @type {{metric: string, path: string}} */

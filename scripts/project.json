@@ -40,7 +40,7 @@
     "format-check": {
       "executor": "nx:run-commands",
       "options": {
-        "command": "uv run --no-sync ruff format --check scripts/stage-and-verify-release-product.py && bunx biome format --config-path .github scripts/project.json"
+        "command": "uv run --no-sync ruff format --check scripts/stage-and-verify-release-product.py && bunx biome format scripts/project.json"
       }
     },
     "packaging": {

@@ -3,11 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
+  assistantText,
+  runSkill,
   SkilltestProviderError,
   SkilltestTimeoutError,
   SkilltestUsageError,
-  assistantText,
-  runSkill,
   streamSkill,
   toolCalls,
   validateSkill,
@@ -128,7 +128,6 @@ describe("runSkill", () => {
     // line carries the classified kind, thrown once the stream is drained.
     const { config, cleanup } = fakeOneharnessStreamConfig("timeout");
     const savedProvider = process.env.SKILLTEST_PROVIDER;
-    // biome-ignore lint/performance/noDelete: the env var must be truly removed, not set to "undefined"
     delete process.env.SKILLTEST_PROVIDER;
     try {
       let caught: unknown;
@@ -173,7 +172,6 @@ describe("runSkill", () => {
     // provider — drop it so the fake oneharness bin applies. `delete` (not `=
     // undefined`, which sets the string "undefined") truly unsets it.
     const savedProvider = process.env.SKILLTEST_PROVIDER;
-    // biome-ignore lint/performance/noDelete: the env var must be truly removed, not set to "undefined"
     delete process.env.SKILLTEST_PROVIDER;
     try {
       let caught: unknown;

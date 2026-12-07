@@ -5,14 +5,14 @@ import { beforeAll, expect, it } from "vitest";
 // One dependency is enough for a vitest suite: the SDK's code-level API is
 // re-exported straight from @skill-test/vitest.
 import {
-  SkilltestProviderError,
-  SkilltestTimeoutError,
   assistantText,
   boolean,
   called,
   describeFailures,
   numeric,
   runSkill,
+  SkilltestProviderError,
+  SkilltestTimeoutError,
   streamSkill,
   stub,
   testCase,
@@ -103,7 +103,6 @@ it("re-exports the kind-specific provider error and throws it", async () => {
     `provider:\n  kind: oneharness\n  bin: ${oh}\n  judge_harness: claude-code\n  timeout_secs: 5\nplatforms: [claude-code]\nmodels: [sonnet]\n`,
   );
   const savedProvider = process.env.SKILLTEST_PROVIDER;
-  // biome-ignore lint/performance/noDelete: the env var must be truly removed, not set to "undefined"
   delete process.env.SKILLTEST_PROVIDER;
   try {
     let caught: unknown;

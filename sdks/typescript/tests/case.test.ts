@@ -1,13 +1,13 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { compileCase } from "../src/case.js";
 import {
-  SkilltestUsageError,
   boolean,
   called,
   contains,
   notCalled,
   numeric,
   runSkill,
+  SkilltestUsageError,
   spy,
   streamSkill,
   stub,
