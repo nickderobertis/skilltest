@@ -3,7 +3,7 @@
   "name": "skilltest-oneharness-e2e",
   "projectType": "application",
   "tags": ["type:e2e", "lang:rust"],
-  "implicitDependencies": ["skilltest-cli", "skilltest-core"],
+  "implicitDependencies": ["skilltest-cli", "skilltest-core", "skilltest-scripts"],
   "targets": {
     "test": {
       "command": "cargo nextest run -p skilltest-oneharness-e2e --no-tests=pass",

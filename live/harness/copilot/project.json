@@ -3,7 +3,7 @@
   "name": "skilltest-live-harness-copilot",
   "projectType": "application",
   "tags": ["type:live", "lang:bash"],
-  "implicitDependencies": ["skilltest-cli", "skilltest-scripts"],
+  "implicitDependencies": ["skilltest-cli"],
   "namedInputs": {
     "default": [
       "{projectRoot}/**/*",

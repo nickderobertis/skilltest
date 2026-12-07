@@ -4,7 +4,7 @@
   "implicitDependencies": ["skilltest-scripts", "github-workflows"],
   "tags": ["type:e2e", "lang:bash"],
   "metadata": {
-    "description": "release-packaging is the type:e2e host-tool tier: its release journey builds the CLI for release and drives real Git, bun and uv over the staged products. Its scripts live in scripts/ (the skilltest-scripts project), which lints and formats them."
+    "description": "release-packaging is the type:e2e host-tool tier: its release journey builds the CLI for release and drives real Git, bun and uv over the staged products. Its scripts live in scripts/ (the skilltest-scripts project), which lints and formats them. llmlint: ignore-file[expensive_tests_stay_behind_their_own_edge] The edge only marks this project affected when a script changes: its one target, packaging, sits outside the `test` fan-out every `just check` tier runs, so an affected run starts nothing here; the release edge selects it explicitly."
   },
   "namedInputs": {
     "default": [
@@ -28,7 +28,7 @@
   "targets": {
     "packaging": {
       "metadata": {
-        "description": "llmlint: ignore[new_projects_keep_the_graph_uniform] The production builder journey belongs to the explicit release-product-test edge; selecting it with the ordinary e2e `test` fan-out would add a slow unrelated rebuild to every workflow change."
+        "description": "llmlint: ignore-file[new_projects_keep_the_graph_uniform] The production builder journey belongs to the explicit release-product-test edge; selecting it with the ordinary e2e `test` fan-out would add a slow unrelated rebuild to every workflow change."
       },
       "executor": "nx:run-commands",
       "cache": false,

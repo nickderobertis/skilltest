@@ -4,7 +4,7 @@
   "implicitDependencies": ["skilltest-scripts"],
   "tags": ["type:e2e", "lang:bash"],
   "metadata": {
-    "description": "The host-tool tier of the skilltest-scripts tests: each drives real Git over throwaway repositories, so it stays out of the offline script project's test. Its scripts live in scripts/, which lints and formats them."
+    "description": "The host-tool tier of the skilltest-scripts tests: each drives real Git, so it stays out of the offline script project's test. Its scripts live in scripts/, which lints and formats them. llmlint: ignore-file[expensive_tests_stay_behind_their_own_edge] Nx selects by project edge and scripts/ is one project, so this edge is the narrowest that selects these tests when the scripts they run change; `test`'s cache key is only those scripts (namedInputs), so an unrelated script edit replays it from cache, and `check` runs on every tier by design."
   },
   "namedInputs": {
     "default": [
@@ -15,6 +15,16 @@
     ]
   },
   "targets": {
+    "check": {
+      "metadata": {
+        "description": "The gate that every script under scripts/ is named by a committed test. It reads every tracked test in the repository through git ls-files, so it is uncached."
+      },
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": {
+        "command": "bash scripts/check-script-tests.sh >/dev/null"
+      }
+    },
     "test": {
       "executor": "nx:run-commands",
       "inputs": ["default"],
