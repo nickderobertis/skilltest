@@ -10,6 +10,9 @@ files:
   # List committed files that shouldn't be judged (lock files, generated output).
   exclude:
     - "**/.git/**"
+    # Upstream-owned verbatim copies of create-repo assets: dero-skills lints the
+    # source, and create-repo's baseline checker holds each copy byte-identical to it.
+    - "scripts/coverage-merge.mjs"
 rationales: true
 # No `agents` block: the harness/model are NOT pinned here. `oneharness.toml`
 # (composed alongside this file) selects them in fallback mode — codex + gpt-6.1-sol
