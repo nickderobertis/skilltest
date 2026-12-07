@@ -12,7 +12,7 @@ the deterministic reference provider the e2e suites drive.
   proven end to end by the separate `skilltest-cli-e2e` project
   (`crates/skilltest-cli-e2e/AGENTS.md`), and by the SDKs' e2e suites, which
   shell out to it.
-- **Depends on.** `skilltest-core`. Depended on by the CLI e2e project, both
+- **Depends on.** `skilltest-core`. Depended on by the CLI and oneharness e2e projects, both
   SDKs, and the live projects.
 
 <!-- llmlint: ignore-end[agents_md_durable_and_terse] -->
@@ -36,8 +36,9 @@ the deterministic reference provider the e2e suites drive.
   The nx `build`/`lint` targets and the coverage run enable the feature; release
   builds do not. It implements the `CommandProvider` protocol deterministically —
   only the model is faked — which is why the whole pipeline is testable offline.
-- `tests/oneharness_integration.rs` stays here, `#[ignore]`d and out of the gate:
-  the hermetic suite against the real `oneharness` binary (`just
-  test-oneharness`, run in CI's `e2e-claude` workflow). Keeping one integration
-  test in this package also makes `cargo llvm-cov nextest --workspace` build this
-  crate's binaries instrumented, which the CLI e2e suites then drive.
+- Suites that spawn the binary live in their own crates: `skilltest-cli-e2e`
+  (the gate) and `skilltest-oneharness-e2e` (against the real `oneharness`
+  binary). Keep `tests/bin_targets.rs`, this package's one integration test:
+  cargo builds a package's binaries only for its own integration tests, so it
+  is what makes `cargo llvm-cov nextest --workspace` (`just coverage`) build
+  the instrumented binaries those crates resolve.

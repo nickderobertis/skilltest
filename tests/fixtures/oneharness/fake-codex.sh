@@ -3,7 +3,8 @@
 # llmlint: ignore-file[contracts_have_one_source_or_a_drift_gate] The codex CLI's argv, hooks.json, hook event and `exec --json` records belong to codex and oneharness, which publish no schema to derive this double from. Their drift alarms are the real oneharness binary, which writes the hooks.json and parses every record here in `just test-oneharness` (CI's e2e-claude workflow), and the live codex suite, which runs the same mock phase against real codex.
 #
 # fake-codex.sh — a scripted stand-in for the `codex` CLI, used by the hermetic
-# oneharness integration suite (tests/oneharness_integration.rs) via
+# oneharness integration suite
+# (crates/skilltest-oneharness-e2e/tests/oneharness_integration.rs) via
 # `ONEHARNESS_BIN_CODEX=<this script>`, so the live mock phase
 # (`e2e_mock_phase` in scripts/e2e-lib.sh) can run with no model call.
 #

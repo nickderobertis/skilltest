@@ -18,7 +18,7 @@
 //! — it is the drift alarm between skilltest's mirrored decision engine
 //! (`mock::decide`, proven in the gate) and oneharness's hook-side one.
 //!
-// llmlint: ignore-file[shell_test_tiers_stay_split] This file is the host-tool tier, and `tests/AGENTS.md` fixes the split: `just test-oneharness` and the `e2e-*` workflows are its only entry points, and `just check` never reaches it.
+// llmlint: ignore-file[shell_test_tiers_stay_split] This file is the host-tool tier, and `tests/AGENTS.md` fixes the split: `just test-oneharness` and the `e2e-*` workflows are its only entry points; `just check` only compiles it (every test here is `#[ignore]`d).
 
 use std::path::PathBuf;
 use std::process::{Command, Output};
@@ -26,8 +26,24 @@ use std::process::{Command, Output};
 use serde_json::Value;
 use skilltest_core::supports_resume;
 
+/// The `skilltest` binary `skilltest-cli:build` produced. This crate is not the
+/// binary's own package, so cargo gives it no `CARGO_BIN_EXE_*`; cargo puts test
+/// executables in `<target>/<profile>/deps/` and workspace binaries one level
+/// up, so resolve beside this test executable.
 fn skilltest() -> PathBuf {
-    PathBuf::from(env!("CARGO_BIN_EXE_skilltest"))
+    let exe = std::env::current_exe().expect("the test executable has a path");
+    let path = exe
+        .parent()
+        .and_then(std::path::Path::parent)
+        .expect("test executables live in <target>/<profile>/deps")
+        .join(format!("skilltest{}", std::env::consts::EXE_SUFFIX));
+    assert!(
+        path.is_file(),
+        "{} is missing: run this suite with `just test-oneharness`, whose nx target \
+         builds the CLI first (or `cargo build -p skilltest-cli --features fake-provider`)",
+        path.display()
+    );
+    path
 }
 
 fn fixtures() -> PathBuf {

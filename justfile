@@ -322,9 +322,11 @@ test-live:
 
 # Hermetic mock/spy suite against the REAL oneharness binary (no harness, no
 # credentials, no model — a scripted claude shim executes the installed hook).
-# Needs only `oneharness` on PATH (`just install-oneharness`); deterministic.
+# Needs only `oneharness` on PATH (`just install-oneharness`); deterministic. The
+# suite is its own nx project (crates/skilltest-oneharness-e2e); nx builds the
+# CLI first.
 test-oneharness:
-    cargo test -p skilltest-cli --test oneharness_integration -- --ignored
+    {{nx}} run skilltest-oneharness-e2e:oneharness --output-style=stream-without-prefixes
 
 # Generic per-harness live smoke against a real harness (claude-code | opencode |
 # goose | codex). Skips loudly when the harness / oneharness / secret is missing,

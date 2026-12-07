@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 #
 # fake-claude.sh — a scripted stand-in for the `claude` CLI, used by the
-# hermetic oneharness integration suite (tests/oneharness_integration.rs and
-# the SDK integration tests) via `ONEHARNESS_BIN_CLAUDE_CODE=<this script>`.
+# hermetic oneharness integration suite
+# (crates/skilltest-oneharness-e2e/tests/oneharness_integration.rs and the SDK
+# integration tests) via `ONEHARNESS_BIN_CLAUDE_CODE=<this script>`.
 #
 # It speaks just enough of Claude Code's headless surface for the REAL
 # oneharness binary to drive it exactly like the real thing — including the

@@ -103,6 +103,7 @@ workflows (`docs/e2e.md`).
 | `crates/skilltest-core` | Library: config, skill + case models, the provider protocol and backends, evals, mocking, runner, report; the source of truth for the JSON contract. |
 | `crates/skilltest-cli` | The `skilltest` binary, plus the feature-gated `skilltest-fake-provider` reference provider. |
 | `crates/skilltest-cli-e2e` | The CLI's binary e2e tier (`publish = false`). |
+| `crates/skilltest-oneharness-e2e` | The CLI against the real `oneharness` binary (`just test-oneharness`; `publish = false`). |
 | `schemas/` | The generated CLI↔SDK contract (JSON Schemas) — project `skilltest-contract`. |
 | `sdks/python`, `sdks/typescript` | `skilltest-sdk` / `@skill-test/sdk`: one thin CLI wrapper per language, bundling the CLI. |
 | `sdks/typescript/platforms/cli-*` | The `@skill-test/cli-<os>-<arch>` npm packages carrying the prebuilt binary, one per `release-platforms.toml` platform. |

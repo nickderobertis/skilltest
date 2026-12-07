@@ -1,0 +1,21 @@
+[package]
+name = "skilltest-oneharness-e2e"
+description = "Hermetic suites that drive the built `skilltest` binary against the real `oneharness` binary."
+# Test-only crate: never published. It is the project for the one external
+# system the CLI talks to (the `oneharness` host binary), so its `test` target
+# depends on `skilltest-cli:build` and nothing depends on it.
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+
+[dev-dependencies]
+skilltest-core = { workspace = true }
+serde_json = { workspace = true }
+serde-saphyr = { workspace = true }

@@ -2680,7 +2680,7 @@ mod tests {
     #[test]
     fn supports_resume_covers_known_harnesses() {
         // Every harness in the oneharness v0.21 registry (the drift alarm in
-        // the CLI's oneharness_integration suite holds this to the real
+        // the skilltest-oneharness-e2e suite holds this to the real
         // `oneharness list`).
         for harness in [
             "claude-code",

@@ -1280,7 +1280,7 @@ fn spy_flag_records_calls_without_any_mocks() {
 // report's `history_command` and the human `history:` line. Unix-only, like the
 // provider subprocess suite (the crate ships to a Linux/macOS matrix).
 
-// llmlint: ignore-block[e2e_not_mocked] A wire-format stub of `oneharness`, a separately published CLI, not a reproduction of it: it tests skilltest's own handling of its output (the history it reports). The real binary is proven by crates/skilltest-cli/tests/oneharness_integration.rs (`just test-oneharness`, e2e-claude.yml) and ci.yml's `live-*` jobs.
+// llmlint: ignore-block[e2e_not_mocked] A wire-format stub of `oneharness`, a separately published CLI, not a reproduction of it: it tests skilltest's own handling of its output (the history it reports). The real binary is proven by crates/skilltest-oneharness-e2e/tests/oneharness_integration.rs (`just test-oneharness`, e2e-claude.yml) and ci.yml's `live-*` jobs.
 /// A fake `oneharness` that echoes a recorded `history_file` on skill runs (the
 /// ones carrying `--history`) and a JSON verdict on judge/user runs (which do
 /// not). Written to a fresh temp dir; returns (binary path, history dir).
@@ -1405,7 +1405,7 @@ fn oneharness_history_can_be_disabled_via_config() {
     );
 }
 
-// llmlint: ignore-block[e2e_not_mocked] A wire-format stub of `oneharness`, a separately published CLI, not a reproduction of it: it tests skilltest's own handling of its output (the argv sent and the NDJSON stream read back). The real binary is proven by crates/skilltest-cli/tests/oneharness_integration.rs (`just test-oneharness`, e2e-claude.yml) and ci.yml's `live-*` jobs.
+// llmlint: ignore-block[e2e_not_mocked] A wire-format stub of `oneharness`, a separately published CLI, not a reproduction of it: it tests skilltest's own handling of its output (the argv sent and the NDJSON stream read back). The real binary is proven by crates/skilltest-oneharness-e2e/tests/oneharness_integration.rs (`just test-oneharness`, e2e-claude.yml) and ci.yml's `live-*` jobs.
 /// A fake `oneharness` that appends each invocation's argv (one arg per line,
 /// then a `--` separator) to `<dir>/argv` and answers in the shape that argv
 /// asks for: the `run --stream` NDJSON protocol when streaming, the buffered

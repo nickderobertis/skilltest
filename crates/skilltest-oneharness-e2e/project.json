@@ -1,0 +1,37 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "skilltest-oneharness-e2e",
+  "projectType": "application",
+  "tags": ["type:e2e", "lang:rust"],
+  "implicitDependencies": ["skilltest-cli", "skilltest-core"],
+  "targets": {
+    "test": {
+      "command": "cargo nextest run -p skilltest-oneharness-e2e --no-tests=pass",
+      "dependsOn": [
+        {
+          "projects": ["skilltest-cli"],
+          "target": "build"
+        }
+      ]
+    },
+    "oneharness": {
+      "command": "cargo test -p skilltest-oneharness-e2e --test oneharness_integration -- --ignored",
+      "cache": false,
+      "dependsOn": [
+        {
+          "projects": ["skilltest-cli"],
+          "target": "build"
+        }
+      ]
+    },
+    "lint": {
+      "command": "cargo clippy -p skilltest-oneharness-e2e --all-targets -- -D warnings"
+    },
+    "format-check": {
+      "command": "cargo fmt -p skilltest-oneharness-e2e --check"
+    },
+    "format": {
+      "command": "cargo fmt -p skilltest-oneharness-e2e"
+    }
+  }
+}

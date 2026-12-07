@@ -27,9 +27,11 @@ Three layers, all driving the real binary as a subprocess:
   matching and verdict rendering, the spy JSONL, `mock_calls`, the
   deterministic `called`/`not_called` evals, streaming, and the loud
   unsupported-verb refusal — is proven with no credentials and no model. It is
-  deterministic; it is opt-in only because it needs `oneharness` on PATH. CI's
-  e2e-claude workflow runs it before the live phase, as the cheap fail-fast
-  drift alarm.
+  deterministic; it is opt-in only because it needs `oneharness` on PATH. The
+  suite is its own `type:e2e` project, `skilltest-oneharness-e2e`
+  (`crates/skilltest-oneharness-e2e/tests/oneharness_integration.rs`), so no
+  gate project carries it; `just check` only compiles it. CI's e2e-claude
+  workflow runs it before the live phase, as the cheap fail-fast drift alarm.
   <!-- llmlint: ignore-block[e2e_not_mocked] This is the hermetic tier, not the e2e tier: it doubles only the paid model boundaries (the codex CLI and the judge) so the real skilltest, oneharness and mock-phase assertions run without a model call, and the live codex suite runs the same phase against real codex. -->
   It also runs the per-harness **mock phase** itself
   (`e2e_mock_phase codex`) over `tests/fixtures/oneharness/fake-codex.sh`, a
