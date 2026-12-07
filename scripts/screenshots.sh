@@ -180,7 +180,8 @@ render_scene "init" "{}" "init.svg" "$out"
 # ASCII (names, toggle values, hex digests, file names), so plain printf is sound.
 {
   printf '{\n  "schema": 1,\n  "shots": [\n'
-  mapfile -t sorted < <(printf '%s\n' "${entries[@]}" | sort)
+  sorted=()
+  while IFS= read -r entry; do sorted+=("$entry"); done < <(printf '%s\n' "${entries[@]}" | sort)
   last=$((${#sorted[@]} - 1))
   for i in "${!sorted[@]}"; do
     IFS='|' read -r name toggles hash image <<<"${sorted[$i]}"

@@ -3,7 +3,7 @@
   "name": "skilltest-scripts",
   "tags": ["type:lib", "lang:bash"],
   "metadata": {
-    "description": "The repository's bash glue (release, install, gate and harness scripts, and the shared live-harness library e2e-lib.sh), linted, formatted and tested here. Its `test` runs each script's offline test with network and host tools doubled; most copy the whole tracked tree, so it is uncached. The release journey that drives real builders is release-packaging (scripts/release-packaging)."
+    "description": "The repository's bash glue (release, install, gate and harness scripts, and the shared live-harness library e2e-lib.sh), linted, formatted and tested here. Its `test` runs each script's offline test with network and host tools doubled; most copy the whole tracked tree, so it is uncached. The tests that drive real Git are skilltest-scripts-git (scripts/git-journeys). The release journey that drives real builders is release-packaging (scripts/release-packaging)."
   },
   "targets": {
     "format-check": {
@@ -41,12 +41,10 @@
           "bash scripts/verify-release-archive-test.sh >/dev/null",
           "bash scripts/install-test.sh >/dev/null",
           "bash scripts/install-oneharness-test.sh >/dev/null",
-          "bash scripts/ensure-github-release-test.sh >/dev/null",
           "bash scripts/await-registry-install-test.sh >/dev/null",
-          "bash scripts/nx-base-test.sh >/dev/null",
           "bash scripts/setup-llmlint-test.sh >/dev/null",
           "bash scripts/screenshots-test.sh >/dev/null",
-          "bash scripts/check-script-tests-test.sh >/dev/null",
+          "bash scripts/e2e-harness-test.sh >/dev/null",
           "bash scripts/check-script-tests.sh >/dev/null"
         ],
         "parallel": false

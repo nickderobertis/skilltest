@@ -1,0 +1,31 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "skilltest-scripts-git",
+  "implicitDependencies": ["skilltest-scripts"],
+  "tags": ["type:e2e", "lang:bash"],
+  "metadata": {
+    "description": "The host-tool tier of the skilltest-scripts tests: each drives real Git over throwaway repositories, so it stays out of the offline script project's test. Its scripts live in scripts/, which lints and formats them."
+  },
+  "namedInputs": {
+    "default": [
+      "{workspaceRoot}/scripts/nx-base*",
+      "{workspaceRoot}/scripts/ensure-github-release*",
+      "{workspaceRoot}/scripts/check-script-tests*",
+      "{projectRoot}/project.json"
+    ]
+  },
+  "targets": {
+    "test": {
+      "executor": "nx:run-commands",
+      "inputs": ["default"],
+      "options": {
+        "commands": [
+          "bash scripts/nx-base-test.sh >/dev/null",
+          "bash scripts/ensure-github-release-test.sh >/dev/null",
+          "bash scripts/check-script-tests-test.sh >/dev/null"
+        ],
+        "parallel": false
+      }
+    }
+  }
+}

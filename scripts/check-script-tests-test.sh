@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Test of scripts/check-script-tests.sh against throwaway git repositories: green
-# when every script is named by a test or a project target, red naming the one
-# script nothing tests, and a usage error outside a checkout.
+# when every script is named by a test, red naming each script only a comment or
+# a production target names, and a usage error outside a checkout.
 #
 # Quiet on success, one line. On failure it names the case and what the gate did.
 set -euo pipefail
@@ -21,27 +21,36 @@ fail() {
   exit 1
 }
 
+setup_failed() {
+  echo "check-script-tests-test: could not build the fixture repository ($1) under $work; check that it is writable and that git is installed" >&2
+  exit 1
+}
+
 repo="$work/repo"
-mkdir -p "$repo/scripts" "$repo/tool/tests"
-git -C "$repo" init -q
-echo 'echo build' >"$repo/scripts/build.sh"
-echo 'echo gate' >"$repo/scripts/gate.sh"
-echo 'echo hook' >"$repo/scripts/hook.sh"
-echo 'bash scripts/build.sh' >"$repo/scripts/build-test.sh"
-echo '{"targets":{"check":{"command":"bash scripts/gate.sh"}}}' >"$repo/tool/project.json"
-echo 'run("scripts/hook.sh")' >"$repo/tool/tests/hook.test.mjs"
-git -C "$repo" add -A
+mkdir -p "$repo/scripts" "$repo/tool/tests" || setup_failed "its directories"
+git -C "$repo" init -q || setup_failed "git init"
+echo 'echo build' >"$repo/scripts/build.sh" || setup_failed "scripts/build.sh"
+echo 'echo hook' >"$repo/scripts/hook.sh" || setup_failed "scripts/hook.sh"
+echo 'bash scripts/build.sh' >"$repo/scripts/build-test.sh" || setup_failed "scripts/build-test.sh"
+echo 'run("scripts/hook.sh")' >"$repo/tool/tests/hook.test.mjs" || setup_failed "tool/tests/hook.test.mjs"
+git -C "$repo" add -A || setup_failed "git add"
 
 out="$(bash "$gate" "$repo" 2>&1)" || fail "a fully tested tree was refused: $out"
-case "$out" in *"all 3 scripts"*) ;; *) fail "the green line does not count 3 scripts: $out" ;; esac
+case "$out" in *"all 2 scripts"*) ;; *) fail "the green line does not count 2 scripts: $out" ;; esac
 
-echo 'echo orphan' >"$repo/scripts/orphan.sh"
-git -C "$repo" add -A
+# gate.sh is only called by a production target, and commented on in a test.
+echo 'echo gate' >"$repo/scripts/gate.sh" || setup_failed "scripts/gate.sh"
+echo '{"targets":{"check":{"command":"bash scripts/gate.sh"}}}' >"$repo/tool/project.json" || setup_failed "tool/project.json"
+echo '  # scripts/gate.sh is tested elsewhere' >>"$repo/scripts/build-test.sh" || setup_failed "scripts/build-test.sh"
+echo 'echo orphan' >"$repo/scripts/orphan.sh" || setup_failed "scripts/orphan.sh"
+git -C "$repo" add -A || setup_failed "git add"
 status=0
 out="$(bash "$gate" "$repo" 2>&1)" || status=$?
 [ "$status" -eq 1 ] || fail "an untested script exited $status, not 1: $out"
-case "$out" in *"scripts/orphan.sh is run by no committed test"*) ;; *) fail "the untested script is not named: $out" ;; esac
-case "$out" in *build.sh* | *gate.sh* | *hook.sh*) fail "a tested script was named: $out" ;; esac
+for script in orphan gate; do
+  case "$out" in *"scripts/$script.sh is named by no committed test"*) ;; *) fail "the untested scripts/$script.sh is not named: $out" ;; esac
+done
+case "$out" in *build.sh* | *hook.sh*) fail "a tested script was named: $out" ;; esac
 
 status=0
 out="$(bash "$gate" "$work" 2>&1)" || status=$?

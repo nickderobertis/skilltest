@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# llmlint: ignore-file[new_code_lands_in_a_project] tests scripts/nx-base.sh, repo-level gate glue that belongs to no Nx project; run workspace-wide from `just check` (AGENTS.md: scripts/* are orchestrator-independent glue).
 # Test of scripts/nx-base.sh, the affected tier's base derivation, driven as a
 # subprocess against throwaway git repositories: every way NX_BASE can resolve,
 # and every way it must fail closed, since a base that silently resolves wrong

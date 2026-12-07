@@ -23,14 +23,19 @@ fail() {
   exit 1
 }
 
+setup_failed() {
+  echo "screenshots-test: could not build the test fixture ($1) under $work; check that it is writable and has free space" >&2
+  exit 1
+}
+
 # A PATH holding only the coreutils the script reaches before its check, and a
 # `cargo` double that records being called: the refusal must come first.
-mkdir -p "$work/bin"
+mkdir -p "$work/bin" || setup_failed "the PATH directory"
 for tool in dirname uname; do
-  ln -s "$(command -v "$tool")" "$work/bin/$tool"
+  ln -s "$(command -v "$tool")" "$work/bin/$tool" || setup_failed "the coreutils links"
 done
-printf '#!/bin/sh\ntouch "%s/cargo-ran"\n' "$work" >"$work/bin/cargo"
-chmod +x "$work/bin/cargo"
+printf '#!/bin/sh\ntouch "%s/cargo-ran"\n' "$work" >"$work/bin/cargo" || setup_failed "the cargo double"
+chmod +x "$work/bin/cargo" || setup_failed "the cargo double"
 
 status=0
 out="$(SHOTS_OUT="$work/out" PATH="$work/bin" "$(command -v bash)" "$script" 2>&1)" || status=$?

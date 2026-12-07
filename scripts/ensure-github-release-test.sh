@@ -5,7 +5,7 @@
 # tree's), leaves an existing one untouched, accepts a create a concurrent one
 # won, names its notes file under $TMPDIR (/tmp when unset), and refuses a
 # missing tag, a gh refusal, a missing section and an unwritable TMPDIR by name.
-# `just release-targets-check` (every `just check` tier) runs it.
+# `skilltest-scripts-git`'s `test` (every `just check` tier) runs it.
 #
 # Quiet on success, one line. On failure it prints what the script said.
 set -euo pipefail

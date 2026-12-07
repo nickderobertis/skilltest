@@ -22,13 +22,18 @@ fail() {
   exit 1
 }
 
+setup_failed() {
+  echo "install-oneharness-test: could not build the test fixture ($1) under $work; check that it is writable and has free space" >&2
+  exit 1
+}
+
 # The release asset gh "downloads": a tarball holding a stand-in binary, and
 # its checksum file (corrupted on request).
-mkdir -p "$work/asset" "$work/bin"
-printf '#!/bin/sh\necho stand-in oneharness\n' >"$work/asset/oneharness"
-chmod +x "$work/asset/oneharness"
-tar -czf "$work/asset.tar.gz" -C "$work/asset" oneharness
-cat >"$work/bin/gh" <<DOUBLE
+mkdir -p "$work/asset" "$work/bin" || setup_failed "the asset and doubles directories"
+printf '#!/bin/sh\necho stand-in oneharness\n' >"$work/asset/oneharness" || setup_failed "the stand-in binary"
+chmod +x "$work/asset/oneharness" || setup_failed "the stand-in binary"
+tar -czf "$work/asset.tar.gz" -C "$work/asset" oneharness || setup_failed "the release tarball"
+cat >"$work/bin/gh" <<DOUBLE || setup_failed "the gh double"
 #!/usr/bin/env bash
 dir=""; patterns=()
 while [ \$# -gt 0 ]; do
@@ -48,11 +53,11 @@ for pattern in "\${patterns[@]}"; do
   esac
 done
 DOUBLE
-cat >"$work/bin/uname" <<'DOUBLE'
+cat >"$work/bin/uname" <<'DOUBLE' || setup_failed "the uname double"
 #!/bin/sh
 case "$1" in -s) echo "${HOST_OS:-Linux}" ;; -m) echo "${HOST_ARCH:-x86_64}" ;; esac
 DOUBLE
-chmod +x "$work/bin/gh" "$work/bin/uname"
+chmod +x "$work/bin/gh" "$work/bin/uname" || setup_failed "the doubles"
 
 run() { # run <dest> [args…] — the installer with the doubles first on PATH
   local dest="$1"
@@ -75,8 +80,8 @@ case "$out" in *"oneharness v1.2.3 installed to $work/ok/oneharness"*) ;; *) fai
 CORRUPT=1 refused "a checksum mismatch" "checksum mismatch" "$work/bad-sum" v1.2.3
 HOST_OS=Darwin HOST_ARCH=x86_64 refused "Intel macOS" "unsupported host Darwin/x86_64" "$work/intel" v1.2.3
 refused "a non-tag version" "must be tag-shaped" "$work/bad-version" 1.2.3
-nogh="$(mktemp -d "$work/nogh.XXXX")"
-for tool in bash awk; do ln -s "$(command -v "$tool")" "$nogh/$tool"; done
+nogh="$(mktemp -d "$work/nogh.XXXX")" || setup_failed "the PATH without gh"
+for tool in bash awk; do ln -s "$(command -v "$tool")" "$nogh/$tool" || setup_failed "the PATH without gh"; done
 status=0
 out="$(PATH="$nogh" ONEHARNESS_INSTALL_DIR="$work/no-gh" "$nogh/bash" "$script" v1.2.3 2>&1)" || status=$?
 [ "$status" -eq 1 ] || fail "a host without gh exited $status, not 1: $out"

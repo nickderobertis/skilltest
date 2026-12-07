@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Every shell script under scripts/ is run by a committed test — the bar shell
+# Every shell script under scripts/ is named by a committed test — the bar shell
 # carries in place of a line-coverage number (AGENTS.md, "Coverage"). A script
-# counts as tested when a committed test file, or a project target's command,
-# names it by file name; a test is a `*-test.sh`/`test-*.sh` script, a
+# counts as tested when a committed test file names it by file name on a line
+# that is not a comment; a test is a `*-test.sh`/`test-*.sh` script, a
 # `*-test.py`/`test_*.py`/`*.test.{ts,mjs}` file, or any file under a `tests/`
-# directory. The scripts that are tests themselves need no test of their own.
+# directory. A production target that merely calls a script is no evidence. The
+# scripts that are tests themselves need no test of their own.
 #
 #   scripts/check-script-tests.sh [repo]   # default: the repository holding it
 #
@@ -25,18 +26,19 @@ is_test() {
   return 1
 }
 
+tracked="$(git -C "$repo" ls-files)" || {
+  echo "check-script-tests: git could not list the files tracked in $repo; repair the checkout (git status) and re-run" >&2
+  exit 2
+}
 evidence=()
 scripts=()
-while IFS= read -r -d '' path; do
+while IFS= read -r path; do
   if is_test "$path"; then
     evidence+=("$path")
   else
-    case "$path" in
-      */project.json) evidence+=("$path") ;;
-      scripts/*.sh) scripts+=("$path") ;;
-    esac
+    case "$path" in scripts/*.sh) scripts+=("$path") ;; esac
   fi
-done < <(git -C "$repo" ls-files -z)
+done <<<"$tracked"
 [ "${#scripts[@]}" -gt 0 ] || {
   echo "check-script-tests: no scripts under $repo/scripts; run it from a complete checkout" >&2
   exit 2
@@ -47,7 +49,13 @@ for script in "${scripts[@]}"; do
   name="${script##*/}"
   found=""
   for file in "${evidence[@]}"; do
-    if grep -qF -- "$name" "$repo/$file"; then
+    status=0
+    lines="$(grep -F -- "$name" "$repo/$file")" || status=$?
+    [ "$status" -le 1 ] || {
+      echo "check-script-tests: could not read $file; check its permissions and re-run" >&2
+      exit 2
+    }
+    if [ "$status" -eq 0 ] && grep -qvE '^[[:space:]]*(#|//)' <<<"$lines"; then
       found=1
       break
     fi
@@ -57,8 +65,8 @@ done
 
 if [ "${#untested[@]}" -gt 0 ]; then
   for script in "${untested[@]}"; do
-    echo "check-script-tests: $script is run by no committed test; add a \`${script%.sh}-test.sh\` that runs it (doubling any network or host tool) and call it from the project's \`test\` target" >&2
+    echo "check-script-tests: $script is named by no committed test outside a comment; add a \`${script%.sh}-test.sh\` that runs it (doubling any network or host tool) and call it from the project's \`test\` target" >&2
   done
   exit 1
 fi
-echo "check-script-tests: all ${#scripts[@]} scripts under scripts/ are run by a committed test"
+echo "check-script-tests: all ${#scripts[@]} scripts under scripts/ are named by a committed test"

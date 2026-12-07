@@ -141,12 +141,12 @@ contract-check:
 # publish.yml publishes, and the docs that state the release checksum names
 # against scripts/release-checksums.txt — then `skilltest-scripts`' `test`, every
 # script's offline test (drift-gate mutations, the release probe with curl
-# doubled, the archive verifier, install.sh's journeys, release.yml's
-# release-ensuring script against real Git, publish.yml's registry-install
-# retries, the affected tier's base derivation, …) and the gate that every
-# script under scripts/ has one.
+# doubled, the archive verifier, install.sh's journeys, publish.yml's
+# registry-install retries, …) and the gate that every script under scripts/ has
+# one, and `skilltest-scripts-git`'s, the tests that drive real Git (release.yml's
+# release-ensuring script, the affected tier's base derivation, that gate).
 release-targets-check:
-    @{{nx}} run-many -t check test -p release-contract skilltest-scripts --output-style=static
+    @{{nx}} run-many -t check test -p release-contract skilltest-scripts skilltest-scripts-git --output-style=static
 
 # Workflow lint (part of `just check`; workspace-level, since no nx project owns
 # .github/workflows/): actionlint over every workflow, handing each `run:` script
@@ -179,7 +179,7 @@ workflows-check:
     @uv run --quiet --script scripts/check-workflow-routing-test.py >/dev/null
 
 # The affected tier's base derivation on its own (also part of
-# `skilltest-scripts`' `test`, which every `just check` tier runs):
+# `skilltest-scripts-git`'s `test`, which every `just check` tier runs):
 # scripts/nx-base.sh against throwaway git repositories, every way NX_BASE
 # resolves and every way it must fail closed.
 base-check:
