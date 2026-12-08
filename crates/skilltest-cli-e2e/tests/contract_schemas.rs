@@ -50,7 +50,6 @@ fn temp_dir(tag: &str) -> PathBuf {
     dir
 }
 
-/// Write an executable shell script into `dir` and return its path.
 fn script(dir: &Path, name: &str, body: &str) -> PathBuf {
     let path = dir.join(name);
     let mut f = std::fs::File::create(&path).unwrap();
@@ -62,7 +61,6 @@ fn script(dir: &Path, name: &str, body: &str) -> PathBuf {
     path
 }
 
-/// A checked-in golden from `schemas/`.
 fn golden(file: &str) -> Value {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../schemas")
@@ -102,7 +100,6 @@ fn assert_valid(validator: &jsonschema::Validator, instance: &Value, what: &str)
     );
 }
 
-/// `skilltest schema <target>` must equal the checked-in golden.
 fn assert_schema_matches_golden(target: &str, file: &str) {
     let out = Command::new(skilltest())
         .args(["schema", target])
@@ -125,8 +122,6 @@ fn stream_and_provider_schemas_match_checked_in_goldens() {
     assert_schema_matches_golden("provider-response", "provider_response.schema.json");
 }
 
-/// Run `case` on `--format json-stream` against `provider`; return the exit
-/// code and the parsed lines.
 fn stream(case: &Path, provider: &Path) -> (Option<i32>, Vec<Value>) {
     let out = Command::new(skilltest())
         .arg("run")
