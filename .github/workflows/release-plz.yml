@@ -117,6 +117,7 @@ jobs:
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.guard.outputs.enabled == 'true'
         env:
           GITHUB_TOKEN: ${{ secrets.RELEASE_PLZ_TOKEN }}
+        # llmlint: ignore[changed_behavior_has_e2e] release-plz tags and publishes the Release through GitHub's API, so running it needs the same forge double as the pull request step below, costlier to keep than this line. What it cuts is held downstream instead: release.yml starts only from that Release, and each of its jobs refuses a tag that does not name the version of the tree it checked out (scripts/check-release-identity.sh, run by github-workflows:test). The first merged release pull request is its first run against GitHub.
         run: release-plz release --git-token "$GITHUB_TOKEN"
       - name: Install the workspace Nx reads its project graph from
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.guard.outputs.enabled == 'true'
