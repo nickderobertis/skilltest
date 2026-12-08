@@ -2,7 +2,7 @@
   "$schema": "../../node_modules/nx/schemas/project-schema.json",
   "name": "@skill-test/vitest-e2e",
   "projectType": "application",
-  "tags": ["type:e2e", "lang:typescript"],
+  "tags": ["type:e2e", "lang:typescript", "host:posix"],
   "implicitDependencies": ["@skill-test/vitest", "skilltest-cli"],
   "targets": {
     "test": {

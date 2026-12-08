@@ -113,7 +113,7 @@ fi
 # llmlint: ignore-block[boundary_inputs_validated] This reads release-targets.toml only for the fields the drift comparison needs and refuses those when malformed; validating the whole document is the authoritative reader's job — `onevcs release declaration`, which reads it on every consumption — and onevcs is this repository's consumer rather than a dependency, so the gate does not take on a consumer's tool to re-check what that consumer validates whenever it reads the file.
 # One record per field this gate reads: <entry>\t<key>\t<value>, entry 0 the
 # top level, a list one record per element, and `!` a refusal.
-fields="$(awk '
+fields=$(awk '
   function refuse(m) { printf "!\t%d\t%s\n", NR, m }
   function emit(k, v) {
     if (seen[entry, k]++) { refuse("writes " k " twice in one entry; keep the one that is right"); return }
@@ -158,7 +158,7 @@ fields="$(awk '
     if (in_list) refuse("leaves covers open; close its list with ]")
     printf "#\ttargets\t%d\n", targets + 0
   }
-' "$declarations")" || {
+' "$declarations") || {
   echo "check-release-targets: could not read $declarations; check its permissions" >&2
   exit 1
 }

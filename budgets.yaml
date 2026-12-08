@@ -1,16 +1,13 @@
 # The budgets this repository holds itself to, checked by `onebudgetspec check budgets.yaml`.
 #
-# Nine are its CI and CD figures, labelled `release-tail`: measured after a release has
-# published, by scripts/actions-budget-figures.sh (a verbatim copy of the create-repo skill's)
-# from read-only GitHub evidence (onevcs for the existing figures, the cache script for
-# replay telemetry), as the last step of release.yml's `publish` job, whose result nothing
-# reads. The tenth, `host-variable`, is the local gate's wall clock, which
+# Four are its CI figures, labelled `release-tail`: measured by
+# scripts/actions-budget-figures.sh (a verbatim copy of the create-repo skill's) from
+# read-only GitHub evidence (onevcs for the job figures, the cache script for replay
+# telemetry). The fifth, `host-variable`, is the local gate's wall clock, which
 # `just gate` checks as a warning. The strict check `just check` runs excludes both labels, and
 # ci.yml's `budgets` job does not enforce them. It reports the two CI-time figures from its own
 # run and the cache headroom, and omits the rest, labelled `not-measured-on-pr`: a pull request
-# cannot measure those or move their figures, and their check elsewhere is unchanged. Its push
-# run at the release commit delivers nothing, so the CD figures leave out the `ci`
-# workflow and the `rust cache warm` workflow, which publishes nothing.
+# cannot measure those or move their figures, and their check elsewhere is unchanged.
 # references/ci.md ("CI and CD time budgets") states why each line is where it is.
 schema_version: 1
 budgets:

@@ -2,7 +2,7 @@
   "$schema": "../../node_modules/nx/schemas/project-schema.json",
   "name": "skilltest-sdk",
   "projectType": "library",
-  "tags": ["type:sdk", "lang:python"],
+  "tags": ["type:sdk", "lang:python", "host:posix"],
   "implicitDependencies": ["skilltest-cli", "skilltest-contract"],
   "namedInputs": {
     "default": [

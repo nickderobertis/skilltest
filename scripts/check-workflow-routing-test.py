@@ -159,6 +159,29 @@ CASES = (
         ("--governance", "{tmp}/governance.json"),
     ),
     Case(
+        "a package manager that left the CI pin behind",
+        lambda _wf, tc: (tc.parent / "package.json").write_text(
+            '{"packageManager": "bun@0.0.1"}'
+        ),
+        1,
+        "package.json declares bun@0.0.1",
+        ("--manifest", "{tmp}/package.json"),
+    ),
+    Case(
+        "a manifest that declares no package manager",
+        lambda _wf, tc: (tc.parent / "package.json").write_text("{}"),
+        2,
+        "package.json: needs a `packageManager` of the form bun@VERSION",
+        ("--manifest", "{tmp}/package.json"),
+    ),
+    Case(
+        "a pin file that pins no bun",
+        lambda _wf, tc: (tc.parent / "pins").write_text("just=1.0.0\n"),
+        2,
+        "pins: needs exactly one `bun=VERSION` line",
+        ("--pins", "{tmp}/pins"),
+    ),
+    Case(
         "the toolchain missing a release target",
         lambda _wf, tc: _replace(tc, '  "aarch64-apple-darwin",\n', ""),
         1,

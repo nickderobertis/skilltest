@@ -47,7 +47,10 @@ coverage-targets := if os() == "linux" { "coverage coverage-python coverage-type
 
 # What a Windows run leaves out: every project tagged `host:posix`. The shell-script
 # projects and the workflow tests drive POSIX tools (real Git fixtures,
-# shellcheck/shfmt), so they are proven on Linux and macOS.
+# shellcheck/shfmt), and the CLI's, SDKs' and pytest plugin's suites assume POSIX
+# paths and an extensionless binary, so those are proven on Linux and macOS. Windows
+# runs what is left: the core's tests, the vitest plugin's, the CLI's build and the
+# install-path smoke.
 windows-skip := if os_family() == "windows" { ",tag:host:posix" } else { "" }
 
 # List available recipes.

@@ -12,4 +12,4 @@ budgets:
     unit: seconds
     direction: max
     threshold: 20
-    labels: [host]
+    labels: [host, not-measured-on-pr]

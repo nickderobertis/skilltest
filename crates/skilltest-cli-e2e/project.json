@@ -2,7 +2,7 @@
   "$schema": "../../node_modules/nx/schemas/project-schema.json",
   "name": "skilltest-cli-e2e",
   "projectType": "application",
-  "tags": ["type:e2e", "lang:rust"],
+  "tags": ["type:e2e", "lang:rust", "host:posix"],
   "implicitDependencies": ["skilltest-cli", "skilltest-contract", "skilltest-core"],
   "targets": {
     "test": {

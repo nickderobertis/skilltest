@@ -62,6 +62,10 @@ HARNESS_PROJECTS = (
 HARNESS_RUN = re.compile(r"\bjust test-harness ([A-Za-z0-9_-]+)")
 REPO = "nickderobertis/skilltest"
 GOVERNANCE = ROOT / ".github" / "governance.json"
+# Bun has two readers: the composed workflows install the pin, the live and
+# release workflows the workspace manifest's `packageManager`.
+PINS = ROOT / ".github" / "ci-tool-versions"
+MANIFEST = ROOT / "package.json"
 # Every live suite is an `e2e-*.yml` workflow; the set is derived from the files,
 # so a new one is held to the same routing without an edit here.
 LIVE_GLOB = "e2e-*.yml"
@@ -517,6 +521,20 @@ def required_checks(path: Path) -> tuple[str, ...]:
         case _:
             raise WorkflowError(
                 f"{path.name}: needs a non-empty `required_checks` list of check names"
+            )
+
+
+def bun_versions(pins: Path, manifest: Path) -> tuple[str, str]:
+    """Bun as `.github/ci-tool-versions` pins it and as `package.json` declares it."""
+    pinned = re.findall(r"^bun=(\S+)$", pins.read_text(), re.MULTILINE)
+    if len(pinned) != 1:
+        raise WorkflowError(f"{pins.name}: needs exactly one `bun=VERSION` line")
+    match json.loads(manifest.read_text()):
+        case {"packageManager": str(manager)} if re.fullmatch(r"bun@\S+", manager):
+            return pinned[0], manager.removeprefix("bun@")
+        case _:
+            raise WorkflowError(
+                f"{manifest.name}: needs a `packageManager` of the form bun@VERSION"
             )
 
 
@@ -1397,6 +1415,18 @@ def main(argv: list[str]) -> int:
         default=GOVERNANCE,
         help="governance.json naming the required checks (default: the repo's)",
     )
+    parser.add_argument(
+        "--pins",
+        type=Path,
+        default=PINS,
+        help="ci-tool-versions pinning the CI tools (default: the repo's)",
+    )
+    parser.add_argument(
+        "--manifest",
+        type=Path,
+        default=MANIFEST,
+        help="package.json declaring the package manager (default: the repo's)",
+    )
     args = parser.parse_args(argv)
     try:
         raw = load_raw(args.workflows)
@@ -1407,6 +1437,13 @@ def main(argv: list[str]) -> int:
         recipes = nx_recipes(args.justfile)
         required = required_checks(args.governance)
         problems = violations(wfs, provisioned, recipes, required)
+        pinned, declared = bun_versions(args.pins, args.manifest)
+        if pinned != declared:
+            problems.append(
+                f"{args.pins.name} pins bun {pinned} but {args.manifest.name} declares bun@{declared}; "
+                "the composed workflows install the first and the live and release workflows the second, "
+                "so set `packageManager` to the pinned version"
+            )
         blind = [] if problems else blind_spots(raw, provisioned, recipes, required)
     except (
         OSError,

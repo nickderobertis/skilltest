@@ -2,7 +2,7 @@
   "$schema": "../../node_modules/nx/schemas/project-schema.json",
   "name": "@skill-test/sdk",
   "projectType": "library",
-  "tags": ["type:sdk", "lang:typescript"],
+  "tags": ["type:sdk", "lang:typescript", "host:posix"],
   "implicitDependencies": ["skilltest-cli", "skilltest-contract"],
   "targets": {
     "build": {

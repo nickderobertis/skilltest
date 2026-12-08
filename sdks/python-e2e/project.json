@@ -2,7 +2,7 @@
   "$schema": "../../node_modules/nx/schemas/project-schema.json",
   "name": "skilltest-sdk-e2e",
   "projectType": "application",
-  "tags": ["type:e2e", "lang:python"],
+  "tags": ["type:e2e", "lang:python", "host:posix"],
   "implicitDependencies": ["skilltest-sdk"],
   "namedInputs": {
     "default": [

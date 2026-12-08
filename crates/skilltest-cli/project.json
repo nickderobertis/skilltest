@@ -2,7 +2,7 @@
   "$schema": "../../node_modules/nx/schemas/project-schema.json",
   "name": "skilltest-cli",
   "projectType": "application",
-  "tags": ["type:app", "lang:rust"],
+  "tags": ["type:app", "lang:rust", "host:posix"],
   "implicitDependencies": ["skilltest-core"],
   "targets": {
     "build": {

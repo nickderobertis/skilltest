@@ -44,7 +44,10 @@ just upgrade     # bump deps across all stacks, then re-run `just check all`
 runs the same work as separate jobs of `ci.yml`: `just lint` and `just
 supply-chain` once in `lint`, and `just ci-test` (the tests, builds, per-project
 budgets and, on Linux, the coverage floors) in each of `test-linux`,
-`test-windows` and `test-macos`.
+`test-windows` and `test-macos`. The Windows job leaves out every project tagged
+`host:posix`: the shell-script projects, and the CLI's, SDKs' and pytest plugin's
+suites, which assume POSIX paths and an extensionless binary. It runs the core's
+tests, the vitest plugin's, the CLI's build and the install-path smoke.
 
 **The affected tier's base.** `scripts/nx-base.sh` derives it: `NX_BASE` when it
 is a plain ref name or SHA that resolves (`ci.yml` sets it to the pull request's base SHA),
