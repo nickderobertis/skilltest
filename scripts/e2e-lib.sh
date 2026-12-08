@@ -318,6 +318,7 @@ e2e_mock_phase() {
 # (docs/e2e.md).
 # Args: <report-json-path> <expected-action> <harness-id>
 e2e_assert_mock() {
+  [ "$#" -eq 3 ] || fail "e2e_assert_mock takes <report-json-path> <expected-action> <harness-id>, got $# argument(s); fix the caller"
   local report="$1" action="$2" id="$3"
   jq -e --arg a "$action" '[.runs[0].mock_calls[]?|select(.action==$a)]|length >= 1' "$report" >/dev/null 2>&1 ||
     {

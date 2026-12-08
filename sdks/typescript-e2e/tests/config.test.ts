@@ -8,6 +8,39 @@ import { type ConfigOverrides, runSkill, SkilltestUsageError, streamSkill } from
 import { expect, it } from "vitest";
 import { caseFile, FAKE_PROVIDER, FIXTURES, REPO_ROOT, SKILLTEST_BIN } from "./helpers.js";
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** One schema leaf: its dotted path, a specimen value, and the context each prefix needs. */
+type SurfaceRow = [string, unknown, Record<string, Record<string, unknown>>];
+
+function surfaceRows(json: string): SurfaceRow[] {
+  const rows: unknown = JSON.parse(json);
+  if (!Array.isArray(rows)) throw new Error("config_surfaces.py did not print a JSON array");
+  return rows.map((row: unknown): SurfaceRow => {
+    if (!Array.isArray(row) || typeof row[0] !== "string" || !isRecord(row[2])) {
+      throw new Error(`config_surfaces.py printed a malformed row: ${JSON.stringify(row)}`);
+    }
+    const contexts: Record<string, Record<string, unknown>> = {};
+    for (const [prefix, context] of Object.entries(row[2])) {
+      if (!isRecord(context)) {
+        throw new Error(`config_surfaces.py printed a non-object context for ${row[0]}`);
+      }
+      contexts[prefix] = context;
+    }
+    return [row[0], row[1], contexts];
+  });
+}
+
+function stringArray(json: string, what: string): string[] {
+  const value: unknown = JSON.parse(json);
+  if (!Array.isArray(value) || !value.every((item) => typeof item === "string")) {
+    throw new Error(`${what} is not a JSON array of strings: ${json}`);
+  }
+  return value;
+}
+
 it("reaches every schema leaf through generated partial types and the public SDK", async () => {
   const scratch = mkdtempSync(join(tmpdir(), "skilltest-config-ts-"));
   const oldProvider = process.env.SKILLTEST_PROVIDER;
@@ -49,7 +82,7 @@ process.exit(result.status ?? 3);
         evals: [{ type: "not_called", mock: "probe" }],
       }),
     );
-    const rows: [string, unknown, Record<string, Record<string, unknown>>][] = JSON.parse(
+    const rows = surfaceRows(
       execFileSync(
         "python3",
         [
@@ -100,7 +133,7 @@ process.exit(result.status ?? 3);
           .passed,
         path,
       ).toBe(true);
-      const captured: string[] = JSON.parse(readFileSync(capture, "utf8"));
+      const captured = stringArray(readFileSync(capture, "utf8"), "the captured CLI argv");
       const delivered: Record<string, unknown> = {};
       for (let index = 0; index < captured.length; index++) {
         if (captured[index] !== "--set") continue;
@@ -191,7 +224,7 @@ it("shares overrides across buffered and streaming calls and retains zero", asyn
   ).rejects.toBeInstanceOf(SkilltestUsageError);
 });
 
-// llmlint: ignore-block[shell_test_tiers_stay_split] Task-required API-judge boundary proof runs in this e2e project's test target alongside its real-oneharness journeys.
+// llmlint: ignore-block[shell_test_tiers_stay_split] Hermetic, so it stays in this project's tier: the judge endpoint is a loopback HTTP server the test starts, and the CLI's own curl call to it is the boundary under test.
 it("routes API judge overrides through HTTP in both run modes", async () => {
   const requests: { model: string; response_format?: unknown }[] = [];
   const server = createServer((request, response) => {
@@ -202,7 +235,14 @@ it("routes API judge overrides through HTTP in both run modes", async () => {
     request.on("end", () => {
       expect(request.url).toBe("/judge");
       expect(request.headers.authorization).toBe("Bearer fixture-key");
-      requests.push(JSON.parse(body));
+      const judgeRequest: unknown = JSON.parse(body);
+      if (!isRecord(judgeRequest) || typeof judgeRequest.model !== "string") {
+        throw new Error(`the judge request carries no string model: ${body}`);
+      }
+      requests.push({
+        model: judgeRequest.model,
+        response_format: judgeRequest.response_format,
+      });
       response.setHeader("Content-Type", "application/json");
       response.end(
         JSON.stringify({

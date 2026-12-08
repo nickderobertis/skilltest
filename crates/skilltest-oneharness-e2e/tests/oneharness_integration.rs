@@ -1227,7 +1227,7 @@ fn mock_assertions_refuse_malformed_reports_with_a_next_action() {
         std::fs::write(&path, report).unwrap();
         let out = Command::new("bash")
             .arg("-c")
-            .arg(r#"source "$1" && e2e_assert_mock "$2" "$3""#)
+            .arg(r#"source "$1" && e2e_assert_mock "$2" "$3" claude-code"#)
             .arg("mock-assertions")
             .arg(&lib)
             .arg(&path)
