@@ -20,8 +20,7 @@ cli_arg="${2:-}"
 provider_arg="${3:-}"
 if [ -z "$target" ] || [ -z "$cli_arg" ] || [ -z "$provider_arg" ]; then
   echo "error: usage: smoke-python-bundle.sh <rust-target> <cli-binary> <fake-provider>" >&2
-  echo "hint: against a local debug build, run: scripts/smoke-python-bundle.sh \\" >&2
-  echo "      x86_64-unknown-linux-gnu target/debug/skilltest target/debug/skilltest-fake-provider" >&2
+  echo "hint: against a local debug build, pass this host's target (one release-platforms.toml declares), target/debug/skilltest and target/debug/skilltest-fake-provider" >&2
   exit 2
 fi
 cli="$(abspath "$cli_arg")"
