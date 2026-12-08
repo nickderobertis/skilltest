@@ -117,6 +117,13 @@ fn judge_boolean_requires_all_backtick_substrings() {
         "messages": messages,
     });
     assert_eq!(response(&missing.to_string())["value"], Value::Bool(false));
+    // An empty pair and a trailing backtick with no partner require nothing.
+    let unpaired = json!({
+        "op": "judge", "kind": "boolean",
+        "criterion": "says `Hello`, `` and `appointment",
+        "messages": messages,
+    });
+    assert_eq!(response(&unpaired.to_string())["value"], Value::Bool(true));
 }
 
 #[test]

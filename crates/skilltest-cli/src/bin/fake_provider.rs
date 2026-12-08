@@ -352,26 +352,17 @@ fn marker(text: &str, marker: &str) -> Option<String> {
     })
 }
 
-/// All substrings wrapped in backticks within `text`.
+/// All substrings wrapped in backticks within `text`; a trailing backtick
+/// with no partner opens nothing.
 fn backtick_substrings(text: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut chars = text.char_indices();
-    while let Some((start, ch)) = chars.next() {
-        if ch == '`' {
-            let rest = &text[start + 1..];
-            if let Some(end) = rest.find('`') {
-                let needle = &rest[..end];
-                if !needle.is_empty() {
-                    out.push(needle.to_string());
-                }
-                // Advance the iterator past the closing backtick.
-                for _ in 0..=end {
-                    chars.next();
-                }
-            }
-        }
-    }
-    out
+    let pairs = text.matches('`').count() / 2;
+    text.split('`')
+        .skip(1)
+        .step_by(2)
+        .take(pairs)
+        .filter(|quoted| !quoted.is_empty())
+        .map(str::to_string)
+        .collect()
 }
 
 /// Parse a `turns>=N` token from the criterion, if present.
