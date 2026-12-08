@@ -34,7 +34,7 @@ just gate        # `just check` plus the supply chain (`cargo deny`, the MSRV), 
 just format      # auto-format all three stacks
 just test        # fast Rust unit tests only
 just test-e2e    # only the type:e2e projects (nx builds prerequisites first)
-just release-targets-check # release-targets.toml vs publish.yml + the release probe's offline tests
+just release-targets-check # release-targets.toml vs scripts/release.sh + the release scripts' offline tests
 just gen-contract # regenerate schemas/ + the generated SDK models from the Rust types
 just graph       # open the interactive nx project graph
 just upgrade     # bump deps across all stacks, then re-run `just check all`
@@ -107,25 +107,23 @@ verdict. It covers `respond` (via oneharness's `--system` for the skill and
 
 ## Releasing
 
-Releases are **lockstep** — you do not bump versions or push tags by hand. Merge
-Conventional-Commits PRs to `main`, then start
-[`semantic-release.yml`](../.github/workflows/semantic-release.yml) on `main`
-(`docs/releasing.md`): it computes the next
-0.x version from the commit history, writes it into every manifest + lockfile +
-`CHANGELOG.md` via [`scripts/set-version.sh`](../scripts/set-version.sh), commits
-`chore(release): X.Y.Z`, and pushes tag `vX.Y.Z`. That tag fires
-[`publish.yml`](../.github/workflows/publish.yml) (binaries → registries), whose
-completion triggers [`release.yml`](../.github/workflows/release.yml) (archives).
+Releases are **lockstep** — you do not bump versions, push tags or start a
+workflow by hand. Merge Conventional-Commits PRs to `main`:
+[`release-plz.yml`](../.github/workflows/release-plz.yml) computes the next 0.x
+version from the commit history, writes it into every manifest + lockfile +
+`CHANGELOG.md` (`just release-version`, through
+[`scripts/set-version.sh`](../scripts/set-version.sh)) and opens the pull request
+`chore(release): X.Y.Z`, which merges itself once its checks pass. That merge is
+tagged `vX.Y.Z` and published as a GitHub Release, which starts
+[`release.yml`](../.github/workflows/release.yml) (binaries → registries →
+archives). `docs/releasing.md` has the mechanics.
 
-- Since PRs are squash-merged, the **PR title** is the commit subject semantic-release
+- Since PRs are squash-merged, the **PR title** is the commit subject release-plz
   parses; `ci.yml`'s `lint` job enforces a conventional title.
 - `just audit` (`cargo deny`, advisories + licenses) and the live suite above are
   worth running on a release-bearing PR before merge.
-- A manual `vX.Y.Z` tag remains a re-publish escape hatch (fires `publish.yml` and
-  its downstream `release.yml`; `publish.yml` skips anything already live).
-- One-time rollout: sync `RELEASE_PAT`, push a `v0.0.0` seed tag (guarded so it never
-  publishes) to anchor the first release at `0.1.0`, and add `pr-title` to the branch's
-  required checks.
+- Publishing the GitHub Release of an existing tag by hand re-runs `release.yml`,
+  which skips anything already live.
 
 ### Bundled binaries (the SDKs ship the CLI)
 
@@ -149,11 +147,11 @@ the host automatically.
   `PATH`. A source checkout bundles nothing, so it falls through to `$SKILLTEST_BIN`
   (how the e2e suites reach `target/debug/skilltest`).
 
-`publish.yml` drives this: a `binaries` matrix builds the CLI per target, then the npm
-job stages each into its platform package (`scripts/stage-npm-binary.sh`) and the PyPI
-job assembles the wheels (`scripts/build-python-dist.sh`). The platform packages
-publish **before** the SDK, because its `optionalDependencies` pin their exact
-versions; `set-version.sh` keeps every version in lockstep. The platform packages
+`release.yml` drives this: each build job builds the CLI for its targets and stages
+each one's archive, platform package (`scripts/stage-npm-binary.sh`) and wheel
+(`scripts/build-python-wheel.sh`) through `scripts/stage-release-product.sh`. The
+platform packages publish **before** the SDK, because its `optionalDependencies` pin
+their exact versions; `set-version.sh` keeps every version in lockstep. The platform packages
 publish via `npm` (which preserves the binary's executable bit) while the SDK + vitest
 pack with `bun pm pack` (which rewrites their `workspace:*` deps) and publish that
 tarball with `npm`.

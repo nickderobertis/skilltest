@@ -1,5 +1,5 @@
 /**
- * `scripts/verify-bundled.mjs` — publish.yml's release-time npm install proof —
+ * `scripts/verify-bundled.mjs` — the release's npm install proof —
  * passes only on an install whose bundled CLI really answers.
  *
  * A consumer project is laid out the way `npm install @skill-test/sdk` leaves it

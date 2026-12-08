@@ -9,8 +9,8 @@ the SDK's own resolution must land on `skilltest_sdk/_bin/skilltest` —
 report `skilltest <expected-version>`, and `validate_skill` must run through it
 and find <skill-dir> valid. A pass can only come from the bundled binary.
 
-Used by windows-build.yml (the PR lane, a locally built wheel) and publish.yml's
-release-time install proof (the published wheel). Not shipped: the wheel packs
+Used by the install-path smoke (a locally built wheel) and the release's
+`verify` phases (the published wheel). Not shipped: the wheel packs
 only `skilltest_sdk/`. Quiet on success: one line.
 """
 

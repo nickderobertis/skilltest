@@ -1,8 +1,8 @@
 """The published wheel is a typed package (PEP 561).
 
 Consumers type-check against the *wheel*, not this tree, so this test builds it
-the way the release does (``uv build --wheel``, as ``scripts/build-python-
-dist.sh`` does for ``publish.yml``) and reads the zip: ``skilltest_pytest/
+the way the release does (``uv build``, as ``scripts/release.sh`` runs it for
+``release.yml``) and reads the zip: ``skilltest_pytest/
 py.typed`` must be a member and ``METADATA`` must carry the ``Typing :: Typed``
 classifier. Without the marker a consumer's mypy reports ``import-untyped`` and
 every name re-exported from the SDK degrades to ``Any``.

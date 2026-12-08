@@ -282,7 +282,7 @@ pack x86_64-unknown-linux-gnu skilltest 1.2.3
 expect_red "it was called without a version" "usage: verify-release-archive.sh" \
   "$work/x86_64-unknown-linux-gnu" x86_64-unknown-linux-gnu skilltest
 
-# The products aggregation publish.yml and release.yml run: a staged
+# The products aggregation each release job's publish phase runs: a staged
 # release-products directory, one archive per declared platform.
 declared="$(python3 -c '
 import tomllib

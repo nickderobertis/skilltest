@@ -44,9 +44,7 @@ its checksum under two names holding the same line:
 `skilltest-<target>.tar.gz.sha256` (`.zip.sha256`) and `skilltest-<target>.sha256`,
 the only one releases up to v0.13.0 carry, which the script falls back to. On
 Windows, download `skilltest-<target>.zip` (`x86_64-pc-windows-msvc` or
-`aarch64-pc-windows-msvc`) and either checksum from the release. The archives are
-uploaded once the tag's registry publish completes, creating the GitHub Release if
-semantic-release has not, so they never depend on its GitHub step.
+`aarch64-pc-windows-msvc`) and either checksum from the release.
 
 The SDKs bundle the CLI, so `pip install skilltest-sdk` or
 `npm install @skill-test/sdk` needs no separate binary on any of those platforms:

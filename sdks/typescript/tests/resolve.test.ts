@@ -109,7 +109,7 @@ describe("oneharness resolution", () => {
   });
 
   // Resolving and running another host's native oneharness needs that host, which
-  // the release's verify-windows job is; what a missing map entry breaks — and what
+  // the release's Windows `verify` phase is; what a missing map entry breaks — and what
   // this holds on every host — is the name lookup the resolution above starts from.
   it("maps every platform the SDK ships to a package oneharness-cli publishes", () => {
     const optionalDependencies = (path: string): string[] => {

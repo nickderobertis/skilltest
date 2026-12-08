@@ -1,7 +1,7 @@
 /**
  * The Windows platform packages pack with the CLI where the SDK resolves it.
  *
- * publish.yml's npm job stages each target's binary into its
+ * Each release job stages its targets' binaries into their
  * `@skill-test/cli-<os>-<arch>` package with `scripts/stage-npm-binary.sh`, then
  * publishes it with `npm`. This drives that same staging and an `npm pack` of
  * the two Windows packages from stand-in binaries and reads the tarballs: each

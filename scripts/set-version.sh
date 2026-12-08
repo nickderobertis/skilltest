@@ -2,8 +2,8 @@
 # Pin every package in the workspace to a single lockstep version and refresh all
 # lockfiles. This is the one place the repo's version is written.
 #
-# Invoked by semantic-release on each release (.releaserc.json -> exec.prepareCmd)
-# and runnable by hand to set/realign the baseline. Idempotent: every edit *sets*
+# Invoked on each release by `just release-version`, with the version release-plz
+# proposes, and runnable by hand to set/realign the baseline. Idempotent: every edit *sets*
 # the value (never increments), so re-running with the same version changes nothing
 # and the lock refreshes no-op. Quiet on success; on failure prints the exact error
 # and a suggested next action (repo convention; see AGENTS.md "Scripts and output").
@@ -24,8 +24,7 @@ if [ -z "$VERSION" ]; then
   echo "error: set-version.sh requires a semver version, e.g. set-version.sh 0.4.1" >&2
   exit 2
 fi
-# Accept X.Y.Z plus one optional prerelease/build suffix (semantic-release may
-# pass one): the release grammar github-workflows:test holds every release script to.
+# Accept X.Y.Z plus one optional prerelease/build suffix: the release grammar github-workflows:test holds every release script to.
 if ! printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$'; then
   echo "error: '$VERSION' is not a semver version (expected like 0.4.1)" >&2
   exit 2
