@@ -3,9 +3,9 @@
 Nx project `skilltest-scripts` (`type:lib`, `lang:bash`): the repository's bash
 glue — release, install, gate and contract-generation scripts, and
 `e2e-lib.sh`, the library the live harness projects and
-`skilltest-oneharness-e2e` source (the latter names this project in
-`implicitDependencies`; the live projects are linted by an explicit
-`run-many`, never selected as affected). Bash, tested on Linux and macOS; each script
+`skilltest-oneharness-e2e` source (each names this project in
+`implicitDependencies`; the edge cannot start a live suite, which the
+`type:live` tag keeps out of both gate tiers). Bash, tested on Linux and macOS; each script
 sets `set -euo pipefail` and names its fix on failure.
 
 - `test` is uncached because most tests copy the whole tracked tree. A test

@@ -3,7 +3,10 @@
   "name": "skilltest-live-harness-copilot",
   "projectType": "application",
   "tags": ["type:live", "lang:bash"],
-  "implicitDependencies": ["skilltest-cli"],
+  "implicitDependencies": ["skilltest-cli", "skilltest-scripts"],
+  "metadata": {
+    "description": "llmlint: ignore-file[expensive_tests_stay_behind_their_own_edge] The edge to skilltest-scripts names the owner of the scripts/e2e-harness.sh and scripts/e2e-lib.sh this suite runs. It cannot select a paid run: every type:live project is excluded from both tiers of `just check` by tag, and its workflow runs it on each push to main whatever changed, so an unrelated script edit only re-runs this project's shellcheck."
+  },
   "namedInputs": {
     "default": [
       "{projectRoot}/**/*",
