@@ -2,9 +2,7 @@
 
 ## Routing
 
-`just workflows-check` (`scripts/check-workflow-routing.py`) simulates each
-event over the committed workflows and fails on drift; `--report` prints what
-runs. What it holds, and why:
+What `just workflows-check` holds, and why:
 
 - **A pull request starts `ci.yml` alone.** Its five jobs are the required
   checks `governance.json` states, which a person applies to branch
