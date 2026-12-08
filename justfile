@@ -332,14 +332,17 @@ msrv:
     @v="$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)" && [ -n "$v" ] || { echo "msrv: no rust-version in Cargo.toml's [workspace.package]; declare the minimum there" >&2; exit 1; }; out="$(rustup toolchain install "$v" --profile minimal --no-self-update 2>&1)" || { printf '%s\n' "$out" >&2; echo "msrv: cannot install Rust $v (rustup's error is above); fix it and run \`just msrv\` again" >&2; exit 1; }; RUSTFLAGS="-D warnings" cargo +"$v" check --locked --workspace --all-targets --all-features --quiet
 
 # Upgrade dependencies across all stacks (nx + the three toolchains), then re-run
-# the full gate as the broader tier: an upgrade can reach every project. Each
-# package manager walks its own workspace (`bun update --recursive` covers the
-# root and every bun workspace). The bun step also moves two pins that are set
-# back by hand before committing: `@types/node` stays on the Node major CI runs,
-# and `oneharness-cli` on the oneharness the provider targets
-# (crates/skilltest-cli-e2e/tests/pins.rs fails while its copies disagree).
+# the full gate as the broader tier: an upgrade can reach every project. `bun
+# update` reaches only the package.json it runs beside (`--recursive` leaves a
+# workspace's own ranges where they were), so it runs in the root and then as
+# each bun project's `upgrade` target, one at a time because they share bun.lock.
+# It also moves two pins that are set back by hand before committing:
+# `@types/node` stays on the Node major CI runs, and `oneharness-cli` on the
+# oneharness the provider targets (crates/skilltest-cli-e2e/tests/pins.rs fails
+# while its copies disagree).
 upgrade:
-    bun update --latest --recursive
+    bun update --latest
+    @{{nx}} run-many -t upgrade --parallel=1
     cargo update
     uv lock --upgrade && uv sync
     @just check all

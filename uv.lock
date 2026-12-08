@@ -218,7 +218,7 @@ wheels = [
 
 [[package]]
 name = "datamodel-code-generator"
-version = "0.109.0"
+version = "0.110.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "argcomplete" },
@@ -231,9 +231,9 @@ dependencies = [
     { name = "pyyaml" },
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/d7/96/4b1e020bc41b921b99e6095dadc6f56b0c6bf7b3c98fa0874f1f265273d9/datamodel_code_generator-0.109.0.tar.gz", hash = "sha256:240a3528c3c948937a5e09048b4d8035d66705af30d660bf16380a3e0910a71f", size = 14796750, upload-time = "2026-12-07T18:04:12.222Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/cb/43/23efbc72adf82c2a3f6e78fd088c2123d6a9a018bce2defdfc53a366f356/datamodel_code_generator-0.110.0.tar.gz", hash = "sha256:06c9ee97fae828f42171f42833a1d7ff3af6456fc8a0e8cc6bbd18fc63943a96", size = 15197413, upload-time = "2026-12-08T17:33:13.539Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/a0/08/08cfc8380022b657b17fb0bdbd7e3e05117f322fa725df06222034d1d1c6/datamodel_code_generator-0.109.0-py3-none-any.whl", hash = "sha256:02a2ab7eda1ce45575cb3fd480ce3aa065c1087995b7a5a7a2b306b914b6f3ec", size = 2742296, upload-time = "2026-12-07T18:04:10.04Z" },
+    { url = "https://files.pythonhosted.org/packages/da/c8/29d7c0f40e4c6a290f781cdb1be1fb778859a5f3dce547f485ad06953065/datamodel_code_generator-0.110.0-py3-none-any.whl", hash = "sha256:3cb2dba4d57bebfd718b71e6bcc82ad55ba6c9a9bdbe89a7a8bf1bfe9b380095", size = 2767757, upload-time = "2026-12-08T17:33:10.802Z" },
 ]
 
 [[package]]
