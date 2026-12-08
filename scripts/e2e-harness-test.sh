@@ -3,8 +3,8 @@
 # scrubbed environment with `oneharness`, `jq` and `claude` doubled on PATH: a
 # usage error without a harness id, a failure naming the known ids for an
 # unknown one, and a skip (exit 0, never a pass) naming what is missing when
-# oneharness, the harness CLI or its credential is absent; and e2e-lib.sh's own strict mode in a
-# shell that set none. The live run itself is the live/harness/<id> projects' job.
+# oneharness, the harness CLI or its credential is absent; a failure naming the library when it is missing; and e2e-lib.sh's own
+# strict mode in a shell that set none. The live run itself is the live/harness/<id> projects' job.
 #
 # Quiet on success, one line. On failure it names the case and what it did.
 set -euo pipefail
@@ -73,6 +73,16 @@ run 0 "$work/base:$work/tools:$work/claude" -- claude-code
 says "no credential" "SKIP: \$CLAUDE_CODE_OAUTH_TOKEN is not set"
 case "$out" in *"✓"* | *passed*) fail "a skipped run reported a pass: $out" ;; esac
 
+# A copy of the script with no library beside it names the library and the remedy.
+mkdir -p "$work/alone" || setup_failed "the directory for the script copy"
+cp "$script" "$work/alone/e2e-harness.sh" || setup_failed "the script copy"
+complete="$script"
+script="$work/alone/e2e-harness.sh"
+run 1 "$work/base" -- claude-code
+says "a missing library" "e2e-harness: could not load $work/alone/e2e-lib.sh"
+says "a missing library" "git checkout -- scripts/e2e-lib.sh"
+script="$complete"
+
 # The library sets strict mode itself: a shell that sources it without having
 # set any option stops at the first unset variable or failed pipeline stage.
 lib="${script%/*}/e2e-lib.sh"
@@ -89,4 +99,4 @@ for broken in "echo \"\$never_set\"" 'false' 'false | true'; do
   case "$out" in *survived*) fail "'$broken' did not stop a shell that sourced the library: $out" ;; esac
 done
 
-echo "e2e-harness-test: usage error, unknown harness, a skip naming each missing tool or credential, and the library's own strict mode"
+echo "e2e-harness-test: usage error, unknown harness, a skip naming each missing tool or credential, a missing library, and the library's own strict mode"
