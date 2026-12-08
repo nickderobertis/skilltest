@@ -324,7 +324,7 @@ e2e_assert_mock() {
     {
       note "  records:"
       jq '.runs[0].mock_calls' "$report" 2>/dev/null | sed 's/^/    /'
-      fail "no \"$action\" record — the hook never intercepted the marked call; check that oneharness installed its mock hook for $id and that $H_BIN honours hooks"
+      fail "no \"$action\" record — the hook never intercepted the marked call; check that oneharness installed its mock hook for $id and that the $id CLI honours hooks"
     }
   jq -e --arg a "$action" '[.runs[0].mock_calls[]?|select(.action==$a)][0].input|tostring|contains("MARKER")' "$report" >/dev/null 2>&1 ||
     fail "the intercepted record lost the original input; inspect .runs[0].mock_calls in $report and the oneharness mock spy log"
