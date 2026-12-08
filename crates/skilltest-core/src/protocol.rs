@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use crate::conversation::{Message, ToolEvent};
 use crate::eval::JudgeValue;
 use crate::mock::MockCall;
-use crate::provider::Usage;
+use crate::provider::{JudgeKind, Usage};
 
 /// The skill under test, as sent on a `respond` request.
 #[derive(Debug, Serialize, JsonSchema)]
@@ -37,23 +37,6 @@ pub struct MocksPayload<'a> {
     /// The compiled oneharness mock ruleset (`{"rules": [{"match": …,
     /// "action": …}]}`, first match wins), or `null` for a spy-only run.
     pub rules: Option<&'a serde_json::Value>,
-}
-
-/// What a `judge` request asks for, tagged by `kind`: a boolean verdict, or a
-/// number on the inclusive `[min, max]` scale — the bounds come with, and only
-/// with, a numeric judgement.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, JsonSchema)]
-#[serde(tag = "kind", rename_all = "lowercase")]
-pub enum JudgeScale {
-    /// A pass/fail verdict.
-    Boolean,
-    /// A number on the scale.
-    Numeric {
-        /// The scale's lower bound.
-        min: f64,
-        /// The scale's upper bound.
-        max: f64,
-    },
 }
 
 /// One request object, written as a single line to the provider's stdin.
@@ -93,11 +76,16 @@ pub enum ProviderRequest<'a> {
     Judge {
         /// The judge's model.
         model: &'a str,
-        /// Whether the verdict is a boolean or a number, and the number's scale.
-        #[serde(flatten)]
-        scale: JudgeScale,
+        /// Whether the verdict is a boolean or a number.
+        kind: JudgeKind,
         /// The natural-language criterion to judge.
         criterion: &'a str,
+        /// The numeric scale's lower bound (numeric judgements only).
+        #[serde(skip_serializing_if = "Option::is_none")]
+        min: Option<f64>,
+        /// The numeric scale's upper bound (numeric judgements only).
+        #[serde(skip_serializing_if = "Option::is_none")]
+        max: Option<f64>,
         /// The transcript to judge.
         messages: &'a [Message],
     },
