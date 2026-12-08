@@ -151,12 +151,26 @@ publish_crate() {
   run "publish $1@$version to crates.io" cargo publish --locked -p "$1"
   until_served "$1@$version on crates.io" on_crates_io "$1"
 }
-publish_python() { publish_dists "$1" "$packages/python/$(basename "$1")"/*; }
+publish_python() { # <package dir>: exactly this release's wheel and sdist of the project it declares
+  local out staged expected dist
+  dist="$(python3 -c 'import re, sys, tomllib; print(re.sub(r"[-_.]+", "_", tomllib.load(open(sys.argv[1], "rb"))["project"]["name"]))' "$1/pyproject.toml")" ||
+    fail "$1/pyproject.toml declares no [project] name" "restore it from git"
+  out="$packages/python/$(basename "$1")"
+  expected=("$out/$dist-$version-py3-none-any.whl" "$out/$dist-$version.tar.gz")
+  staged=("$out"/*)
+  [ "${staged[*]}" = "${expected[*]}" ] ||
+    fail "$out holds ${staged[*]##*/}, not exactly $dist's $version wheel and sdist" "run this job's build phase first"
+  publish_dists "$1" "${expected[@]}"
+}
 publish_npm() { # <package dir>
-  local name packed
+  local name packed manifest identity
   name="$(jq -er '.name | strings' "$1/package.json")" || fail "$1/package.json has no string name" "restore it from git"
   packed=("$packages/npm/$(basename "$1")"/*.tgz)
   [ "${#packed[@]}" -eq 1 ] && [ -f "${packed[0]}" ] || fail "$packages/npm/$(basename "$1") holds no single packed tarball" "run this job's build phase first"
+  # The tarball is what npm publishes, so its own manifest is what must name this release.
+  manifest="$(tar -xzOf "${packed[0]}" package/package.json)" || fail "${packed[0]} holds no package/package.json" "run this job's build phase again"
+  identity="$(jq -er '"\(.name | strings)@\(.version | strings)"' <<<"$manifest")" || fail "${packed[0]}'s manifest has no string name and version" "run this job's build phase again"
+  [ "$identity" = "$name@$version" ] || fail "${packed[0]} packs $identity, not $name@$version" "run this job's build phase again from the $tag checkout"
   publish_tarball "$name" "${packed[0]}"
 }
 

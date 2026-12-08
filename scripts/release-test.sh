@@ -136,7 +136,12 @@ case "$name ${1:-}" in
     ;;
   "bun pm")
     record "$@"
-    : >"${*: -1}/packed-0.0.0.tgz" || exit 70
+    # What `bun pm pack` leaves: a tarball carrying the package's own manifest.
+    staging="$(mktemp -d)" || exit 70
+    mkdir "$staging/package" && cp package.json "$staging/package/" || exit 70
+    [ -z "${PACKS_VERSION:-}" ] || sed -i.bak "s/\"version\": *\"[^\"]*\"/\"version\": \"$PACKS_VERSION\"/" "$staging/package/package.json" || exit 70
+    tar -czf "${*: -1}/packed-0.0.0.tgz" -C "$staging" package/package.json || exit 70
+    rm -rf "$staging" || exit 70
     ;;
   *)
     record "$@"
@@ -351,6 +356,18 @@ npm publish target/release-packages/npm/vitest/packed-0.0.0.tgz --access public 
 release "$linux" crates npm -- publish publish --tag "$tag" || fail "publish publish failed when the registries already served this version"
 never_ran "cargo publish" "a publish over crates crates.io already serves"
 never_ran "npm publish" "a publish over packages npm already serves"
+# What it publishes is exactly what the build phase staged for this release.
+stale="$packages/python/python/skilltest_sdk-0.0.1-py3-none-any.whl"
+: >"$stale" || fail "could not stage a stale wheel; check that $packages is writable"
+refuses "a staging directory holding another version's wheel" 1 "not exactly skilltest_sdk's $version wheel and sdist" "$linux" crates -- publish publish --tag "$tag"
+never_ran "uv publish" "a publish over a stale wheel"
+rm -f "$stale" || fail "could not remove $stale"
+extra_env=(PACKS_VERSION=0.0.1)
+release "$linux" -- publish build --tag "$tag" || fail "publish build failed with a pack of another version"
+extra_env=()
+refuses "a tarball packing another version" 1 "packs @skill-test/sdk@0.0.1, not @skill-test/sdk@$version" "$linux" crates -- publish publish --tag "$tag"
+never_ran "npm publish" "a publish of a tarball packing another version"
+release "$linux" -- publish build --tag "$tag" || fail "publish build failed"
 extra_env=(NEVER_INDEXED=1)
 refuses "a crate the index never serves" 1 "skilltest-core@$version on crates.io is not served after 2 attempts" "$linux" -- publish publish --tag "$tag"
 never_ran "-p skilltest-cli" "a publish whose first crate never reached the index"
