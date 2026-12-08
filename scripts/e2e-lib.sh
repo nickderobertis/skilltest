@@ -22,6 +22,10 @@
 # Sourced AFTER the calling script defines nothing — `note`/`fail`/`skip` live
 # here so every harness check stays consistent.
 
+# Strict mode is the library's own, not only its caller's: a test or a one-off
+# `bash -c` that sources this runs under the options e2e-harness.sh sets.
+set -euo pipefail
+
 note() { printf '%s\n' "$*"; }
 fail() {
   printf 'FAIL: %s\n' "$*" >&2
