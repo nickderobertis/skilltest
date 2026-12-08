@@ -6,7 +6,9 @@ from __future__ import annotations
 import pytest
 
 from skilltest_sdk import (
+    Matcher,
     SkilltestUsageError,
+    ToolMock,
     anything,
     contains,
     deny,
@@ -59,3 +61,37 @@ def test_mock_criteria_must_compile_to_the_hook_side() -> None:
         "mode": "fast",
     }
     assert decl["stub"] == {"output": "y", "exit_code": 0}
+
+
+def test_a_mock_built_from_an_unrecognised_action_is_refused_at_construction() -> None:
+    # The mapping form is a declaration's single action key; anything else
+    # would otherwise reach the CLI as a declaration it refuses mid-run.
+    with pytest.raises(SkilltestUsageError, match="exactly one of `stub`, `deny` or `rewrite`"):
+        ToolMock({"block": "no"}, tool="bash")
+    with pytest.raises(SkilltestUsageError, match="exactly one of"):
+        ToolMock({"deny": "no", "stub": "also"}, tool="bash")
+    with pytest.raises(SkilltestUsageError, match="action is not valid"):
+        ToolMock({"stub": {"output": "ok", "exit_code": "2"}}, tool="bash")
+
+
+def test_a_mock_built_from_an_action_mapping_compiles_as_the_builders_do() -> None:
+    by_mapping = ToolMock({"deny": "not allowed"}, contains="git push")
+    assert compile_decls([by_mapping]) == compile_decls([deny("git push", message="not allowed")])
+    stubbed = ToolMock({"stub": {"output": "ok", "exit_code": 2}}, contains="git push")
+    assert compile_decls([stubbed]) == compile_decls([stub("git push", output="ok", exit_code=2)])
+    rewritten = ToolMock({"rewrite": {"file_path": None}}, tool="read")
+    assert compile_decls([rewritten]) == [
+        {"name": "__mock_0", "match": {"tool": "read"}, "rewrite": {"file_path": None}}
+    ]
+
+
+def test_a_matcher_keeps_its_compiled_mapping_and_refuses_an_unknown_predicate() -> None:
+    assert contains("git").compiled == {"contains": "git"}
+    assert anything().compiled is None
+    custom = Matcher(lambda value: value == "fast", "exactly fast", {"equals": "fast"})
+    (decl,) = compile_decls([stub(tool="bash", where={"mode": custom}, output="y")])
+    assert decl["match"]["input"] == {"mode": {"equals": "fast"}}
+    custom.compiled = {"contains": "fa"}
+    assert custom.compiled == {"contains": "fa"}
+    with pytest.raises(SkilltestUsageError, match="compiled predicate must set only"):
+        Matcher(lambda _value: True, "typo", {"contain": "git"})
