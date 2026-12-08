@@ -30,10 +30,15 @@ branch=release-plz-lockstep
 
 open="$(gh pr list --state open --head "$branch" --json number --jq '.[0].number // empty')" ||
   fail "gh could not list the open pull requests of $branch (reason above)" "check GH_TOKEN and rerun"
+[ -z "$open" ] || grep -Eq '^[1-9][0-9]*$' <<<"$open" ||
+  fail "gh named '$open' as $branch's open pull request, not a number" "run \`gh pr list --head $branch\` and rerun once it answers"
+is_version() { grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' <<<"$1"; }
 
 case "$proposal" in
   "nx "*) version="${proposal#nx }" ;;
   none | "release-plz "*)
+    [ "$proposal" = none ] || is_version "${proposal#release-plz }" ||
+      fail "target/release-proposal proposes '${proposal#release-plz }', not X.Y.Z" "run just release-version again" 2
     if [ -n "$open" ]; then
       gh pr close "$open" --delete-branch --comment "Superseded: the release is no longer one only the SDKs or plugins start." >/dev/null ||
         fail "gh could not close the stale release pull request #$open (reason above)" "close it by hand"
@@ -45,9 +50,15 @@ case "$proposal" in
     ;;
   *) fail "target/release-proposal holds '$proposal', not a proposal" "run just release-version again" 2 ;;
 esac
-printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' ||
+is_version "$version" ||
   fail "target/release-proposal proposes '$version', not X.Y.Z" "run just release-version again" 2
 
+notes="$(awk -v version="$version" '
+  /^## \[/ { inside = index($0, "## [" version "]") == 1; next }
+  inside { print }
+' CHANGELOG.md)" || fail "could not read $version's section of CHANGELOG.md" "restore it from git"
+[ -n "${notes//[[:space:]]/}" ] ||
+  fail "CHANGELOG.md has no section for $version to describe the pull request with" "run just release-version again, which writes it"
 title="chore(release): $version"
 git_as_bot() { git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" "$@"; }
 output="$({ git checkout --quiet -B "$branch" && git_as_bot commit --quiet --all -m "$title" &&
@@ -62,10 +73,6 @@ if [ -n "$open" ]; then
   echo "open-release-pr: updated the release pull request #$open to $version"
   exit 0
 fi
-notes="$(awk -v version="$version" '
-  /^## \[/ { inside = index($0, "## [" version "]") == 1; next }
-  inside { print }
-' CHANGELOG.md)" || fail "could not read $version's section of CHANGELOG.md" "restore it from git"
 gh pr create --head "$branch" --title "$title" --body "$notes" >/dev/null ||
   fail "gh could not open the release pull request (reason above)" "open it from $branch by hand, titled '$title'"
 echo "open-release-pr: opened the release pull request for $version"

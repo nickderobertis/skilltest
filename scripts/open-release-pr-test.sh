@@ -122,6 +122,18 @@ clone "nx latest"
 refuses "a proposal that is not a version" 2 "proposes 'latest', not X.Y.Z"
 clone "something else"
 refuses "a proposal it does not know" 2 "holds 'something else', not a proposal"
+# What it acts on is held to its shape first: release-plz's version, the pull
+# request gh names, and the changelog section the new pull request is described by.
+clone "release-plz latest"
+refuses "a release-plz proposal that is not a version" 2 "proposes 'latest', not X.Y.Z" OPEN_PR=12
+[ ! -s "$calls" ] || fail "it closed a pull request for a proposal it refused"
+clone "nx 0.1.1"
+refuses "a pull request gh does not number" 1 "gh named 'twelve' as release-plz-lockstep's open pull request, not a number" OPEN_PR=twelve
+[ -z "$(tip refs/heads/release-plz-lockstep)" ] || fail "it pushed a branch after gh named no pull-request number"
+clone "nx 0.1.2"
+refuses "a version CHANGELOG.md has no section for" 1 "CHANGELOG.md has no section for 0.1.2"
+[ ! -s "$calls" ] || fail "it opened a pull request with nothing to describe it"
+[ -z "$(tip refs/heads/release-plz-lockstep)" ] || fail "it pushed a branch for a release CHANGELOG.md does not describe"
 rm "$repo/target/release-proposal" || fail "could not remove the scratch proposal"
 refuses "no proposal" 2 "target/release-proposal is missing; run just release-version first"
 env PATH="$work/bin:$PATH" CALLS="$calls" bash "$repo/scripts/open-release-pr.sh" extra >"$work/out" 2>&1 && fail "it accepted an argument"
