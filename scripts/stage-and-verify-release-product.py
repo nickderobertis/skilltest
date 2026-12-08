@@ -22,8 +22,10 @@ from typing import NamedTuple, NewType
 
 VERSION = re.compile(r"^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$")
 
-# A declared Rust target triple, a lockstep release version and a hex SHA-256.
+# A declared Rust target triple, the release.yml job that builds it, a lockstep
+# release version and a hex SHA-256.
 Target = NewType("Target", str)
+JobId = NewType("JobId", str)
 Version = NewType("Version", str)
 Sha256 = NewType("Sha256", str)
 
@@ -60,7 +62,7 @@ PLATFORM_GRAMMAR = {
 class Platform:
     target: Target
     runner: str
-    job: str
+    job: JobId
     bin: str
     wheel_tag: str
     npm_package: str
@@ -94,7 +96,9 @@ class Platform:
             )
         return cls(
             Target(text(raw.get("target"), "target")),
-            *(text(raw.get(key), key) for key in names[1:]),
+            text(raw.get("runner"), "runner"),
+            JobId(text(raw.get("job"), "job")),
+            *(text(raw.get(key), key) for key in names[3:]),
         )
 
 
