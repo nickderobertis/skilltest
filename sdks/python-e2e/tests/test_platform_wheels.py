@@ -278,8 +278,13 @@ def test_verify_refuses_a_bundled_binary_that_does_not_run(
     """A bundle that cannot run on the host — the wrong target, or a damaged
     file — is refused with the exit it gave, not reported as a pass."""
     python = fresh_install(tmp_path, consumer.wheel)
+    # llmlint: ignore-block[e2e_not_mocked] Fault injection, not a double of the subject: the
+    # release verifier under test runs for real against a real installed wheel, and the script is
+    # the broken bundle it must refuse — a state the real CLI cannot be asked to produce. The
+    # passing journey above runs the real bundled CLI.
     bundled = installed_package(python) / "_bin" / "skilltest"
     bundled.write_text("#!/bin/sh\necho 'cannot execute binary file' >&2\nexit 126\n")
+    # llmlint: ignore-end[e2e_not_mocked]
 
     verified = verify(python, consumer.version, str(SKILLS / "greeter"))
 
@@ -328,10 +333,15 @@ def test_verify_refuses_when_validation_through_the_bundle_raises(
     """A bundle that answers `--version` but crashes on real work is refused
     with what the SDK raised, not a traceback."""
     python = fresh_install(tmp_path, consumer.wheel)
+    # llmlint: ignore-block[e2e_not_mocked] Fault injection, not a double of the subject: the
+    # release verifier under test runs for real against a real installed wheel, and the script is
+    # the bundle that answers --version and then crashes — a state the real CLI cannot be asked to
+    # produce. The passing journey above runs the real bundled CLI.
     (installed_package(python) / "_bin" / "skilltest").write_text(
         f'#!/bin/sh\n[ "$1" = --version ] && {{ echo "skilltest {consumer.version}"; exit 0; }}\n'
         "echo 'internal error' >&2\nexit 7\n"
     )
+    # llmlint: ignore-end[e2e_not_mocked]
 
     verified = verify(python, consumer.version, str(SKILLS / "greeter"))
 

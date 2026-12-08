@@ -38,7 +38,11 @@ def oneharness_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     default (so the config's oneharness provider applies) and route the
     claude-code harness to the scripted shim. Returns a config file path."""
     monkeypatch.delenv("SKILLTEST_PROVIDER", raising=False)
+    # llmlint: ignore-block[e2e_not_mocked] The shim doubles only the paid claude-code CLI and the
+    # model behind it; the SDK, the built skilltest and the real oneharness (its mock responder and
+    # spy file, the seam under test) run as real subprocesses. live/ runs the real harness.
     monkeypatch.setenv("ONEHARNESS_BIN_CLAUDE_CODE", str(OH_FIXTURES / "fake-claude.sh"))
+    # llmlint: ignore-end[e2e_not_mocked]
     config = tmp_path / "skilltest.yaml"
     config.write_text(
         "provider:\n"

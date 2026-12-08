@@ -148,7 +148,9 @@ describe("verify-bundled.mjs", () => {
 
   it("refuses a bundled binary that does not run", () => {
     const { dir, hostBin } = copyOfConsumer("broken");
+    // llmlint: ignore-block[e2e_not_mocked] Fault injection, not a double of the subject: the install proof under test runs for real against a real packed consumer, and the script is the broken bundle it must refuse — a state the real CLI cannot be asked to produce. The passing journey above runs the real bundled CLI.
     writeFileSync(hostBin, "#!/bin/sh\necho 'cannot execute binary file' >&2\nexit 126\n");
+    // llmlint: ignore-end[e2e_not_mocked]
 
     const ran = verify([version, GREETER], { cwd: dir });
 
@@ -169,10 +171,12 @@ describe("verify-bundled.mjs", () => {
 
   it("refuses when validation through the bundle throws", () => {
     const { dir, hostBin } = copyOfConsumer("crash");
+    // llmlint: ignore-block[e2e_not_mocked] Fault injection, not a double of the subject: the install proof under test runs for real against a real packed consumer, and the script is the bundle that answers --version and then crashes — a state the real CLI cannot be asked to produce. The passing journey above runs the real bundled CLI.
     writeFileSync(
       hostBin,
       `#!/bin/sh\n[ "$1" = --version ] && { echo "skilltest ${version}"; exit 0; }\necho 'internal error' >&2\nexit 7\n`,
     );
+    // llmlint: ignore-end[e2e_not_mocked]
 
     const ran = verify([version, GREETER], { cwd: dir });
 

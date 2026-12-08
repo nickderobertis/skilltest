@@ -103,9 +103,11 @@ fn run_platform_with_history_dir(
         .args(["--judge-model", "fake-model"])
         .args(["--timeout", "60"])
         .args(extra)
+        // llmlint: ignore-block[e2e_not_mocked] The shim doubles only the paid harness CLI (and the model behind it), which no deterministic suite can call; skilltest and the installed oneharness — its ephemeral hook delivery, mock responder and spy file, the subject here — run as the real subprocesses. The same journeys meet the real harness in live/ (`just test-live`, `just test-harness <id>`).
         // The shim stands in for the claude CLI; oneharness resolves the
         // harness binary from this env override exactly like a user's.
         .env("ONEHARNESS_BIN_CLAUDE_CODE", shim());
+    // llmlint: ignore-end[e2e_not_mocked]
     if let Some(dir) = history_dir {
         cmd.env("SKILLTEST_HISTORY_DIR", dir);
     }
@@ -878,12 +880,14 @@ fn role_configs_deliver_native_and_prompt_schemas_and_retry_settings() {
             .arg(&case)
             .args(["--format", "json"])
             .args(extra)
+            // llmlint: ignore-block[e2e_not_mocked] Scripted claude-code and goose CLIs and an absent copilot stand in for three paid harnesses, so the role routing, schema delivery and retry settings under test reach the real oneharness subprocess and are read back from what it passed on; nothing above the harness CLI is doubled.
             .env("ONEHARNESS_BIN_CLAUDE_CODE", shim())
             .env("ONEHARNESS_BIN_GOOSE", fixtures().join("fake-goose.sh"))
             .env(
                 "ONEHARNESS_BIN_COPILOT",
                 scratch.0.join("unavailable-copilot"),
             )
+            // llmlint: ignore-end[e2e_not_mocked]
             .env("SKILLTEST_BOUNDARY_LOG", &log)
             .env("ONEHARNESS_STREAM", "true")
             .output()
@@ -992,9 +996,11 @@ fn role_inheritance_empty_defaults_named_overrides_and_deadlines() {
             .arg(&case)
             .args(["--format", "json"])
             .args(flags)
+            // llmlint: ignore-block[e2e_not_mocked] The shim doubles only the paid claude-code CLI and logs the argv the real oneharness subprocess handed it, which is how role inheritance and deadlines are observed; skilltest and oneharness are the real binaries.
             .env("ONEHARNESS_BIN_CLAUDE_CODE", shim())
             .env("SKILLTEST_BOUNDARY_LOG", &log)
             .output()
+            // llmlint: ignore-end[e2e_not_mocked]
             .unwrap()
     };
     let calls = || {
@@ -1139,8 +1145,10 @@ fn codex_mock_phase(scenario: &str, judge_verdict: &str) -> (Option<i32>, String
         .env("PATH", path)
         .env("SKILLTEST_BIN", skilltest())
         .env("SKILLTEST_HISTORY_DIR", scratch.0.join("history"))
+        // llmlint: ignore-block[e2e_not_mocked] Scripted codex and claude-code CLIs double the paid responder and judge models only; the mock phase's own code path — e2e-lib.sh, the built skilltest and the installed oneharness with its codex hook — runs for real, and the live codex lane (`just test-harness codex`) runs it against the real models.
         .env("ONEHARNESS_BIN_CODEX", fixtures().join("fake-codex.sh"))
         .env("ONEHARNESS_BIN_CLAUDE_CODE", shim())
+        // llmlint: ignore-end[e2e_not_mocked]
         .env("FAKE_CODEX_SCENARIO", scenario)
         .env("FAKE_CLAUDE_VERDICT", judge_verdict)
         .output()

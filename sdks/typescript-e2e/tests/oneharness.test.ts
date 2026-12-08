@@ -32,7 +32,9 @@ describe.skipIf(!ONEHARNESS_BIN)("mocks through real oneharness", () => {
     // applies) and route the claude-code harness to the scripted shim.
     savedProvider = process.env.SKILLTEST_PROVIDER;
     delete process.env.SKILLTEST_PROVIDER;
+    // llmlint: ignore-block[e2e_not_mocked] The shim doubles only the paid claude-code CLI and the model behind it; the SDK, the built skilltest and the real oneharness (its mock responder and spy file, the seam under test) run as real subprocesses. live/ runs the real harness.
     process.env.ONEHARNESS_BIN_CLAUDE_CODE = join(OH_FIXTURES, "fake-claude.sh");
+    // llmlint: ignore-end[e2e_not_mocked]
     const dir = mkdtempSync(join(tmpdir(), "skilltest-oh-ts-"));
     config = join(dir, "skilltest.yaml");
     writeFileSync(
