@@ -1,4 +1,5 @@
 # Files the published artifacts are built from; git pathspecs.
+# llmlint: ignore-file[contracts_have_one_source_or_a_drift_gate] Rendered by create-repo's composer from the manifests present at composition and kept as composed, apart from the two flat-layout Python package lines; recomposing is what refreshes it, and it feeds only the release-cycle-time budget's choice of pull requests.
 Cargo.lock
 Cargo.toml
 bun.lock

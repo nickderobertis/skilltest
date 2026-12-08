@@ -35,7 +35,6 @@ usage="usage: release.sh <job> <build|publish|verify|available> --tag vX.Y.Z"
 job="$1" phase="$2" tag="$4"
 cd "$(dirname "$0")/.." || fail "cannot enter the repository root from $0" "run it from a complete checkout"
 
-# Run a step quietly; on failure print what it said, then why it matters.
 run() { # <what> <command...>
   local what="$1" out
   shift
@@ -64,9 +63,9 @@ attempts="${SKILLTEST_REGISTRY_ATTEMPTS:-10}" interval="${SKILLTEST_REGISTRY_INT
 platforms="$(python3 -c '
 import re, sys, tomllib
 grammar = {
-    "job": r"build-[a-z0-9]+(-[a-z0-9]+)*",
-    "target": r"[A-Za-z0-9_]+(-[A-Za-z0-9_]+)+",
-    "bin": r"skilltest(\.exe)?",
+    "job": r"build-[a-z0-9]+(?:-[a-z0-9]+)*",
+    "target": r"[A-Za-z0-9_]+(?:-[A-Za-z0-9_]+)+",
+    "bin": r"skilltest(?:\.exe)?",
     "wheel_tag": r"[a-z0-9_]+",
     "npm_package": r"@skill-test/cli-[a-z0-9]+-[a-z0-9]+",
 }
@@ -74,11 +73,15 @@ with open("release-platforms.toml", "rb") as f:
     rows = tomllib.load(f).get("platform")
 if not isinstance(rows, list) or not rows:
     sys.exit("it declares no [[platform]]")
+targets = set()
 for row in rows:
     values = [row.get(key) if isinstance(row, dict) else None for key in grammar]
     for key, value in zip(grammar, values):
         if not isinstance(value, str) or not re.fullmatch(grammar[key], value):
             sys.exit(f"a [[platform]] has {key} = {value!r}")
+    if row["target"] in targets:
+        sys.exit("it declares the target " + row["target"] + " twice")
+    targets.add(row["target"])
     print("\t".join(values))
 ')" || fail "release-platforms.toml is not a valid platform declaration (reason above)" "restore its [[platform]] entries"
 
@@ -116,9 +119,18 @@ until_served() { # <what> <command...>
   done
 }
 
-published_npm() { [ "$(npm view "$1@$version" version 2>/dev/null)" = "$version" ]; }
+# Both registry reads keep what the tool said: until_served prints it once the attempts run out.
+published_npm() {
+  local served
+  served="$(npm view "$1@$version" version)" || return 1
+  [ "$served" = "$version" ] || {
+    echo "npm serves $1 at '${served}', not $version" >&2
+    return 1
+  }
+}
 publish_tarball() { # <package name> <tarball>
-  if published_npm "$1"; then return 0; fi
+  # Not served yet is the ordinary case here, so the registry's refusal is not shown.
+  if published_npm "$1" 2>/dev/null; then return 0; fi
   # npm reads the token from the environment through this file, never from an argument.
   # shellcheck disable=SC2016 # npm expands ${NODE_AUTH_TOKEN} itself
   printf '%s\n' '//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}' >"$scratch/npmrc" ||
@@ -127,7 +139,7 @@ publish_tarball() { # <package name> <tarball>
 }
 # `--check-url` makes uv skip a file PyPI already serves, so a rerun is safe.
 publish_dists() { run "publish $1 to PyPI" uv publish --check-url https://pypi.org/simple/ "${@:2}"; }
-on_crates_io() { curl -fsS -A "skilltest-release (https://github.com/$repository)" "https://crates.io/api/v1/crates/$1/$version" >/dev/null 2>&1; }
+on_crates_io() { curl -fsS -A "skilltest-release (https://github.com/$repository)" "https://crates.io/api/v1/crates/$1/$version" >/dev/null; }
 wheel_on_pypi() { # <file name>
   local files
   files="$(curl -fsS "https://pypi.org/pypi/skilltest-sdk/$version/json")" || return 1
@@ -135,7 +147,7 @@ wheel_on_pypi() { # <file name>
 }
 # In dependency order: skilltest-cli resolves skilltest-core from the index.
 publish_crate() {
-  if on_crates_io "$1"; then return 0; fi
+  if on_crates_io "$1" 2>/dev/null; then return 0; fi
   run "publish $1@$version to crates.io" cargo publish --locked -p "$1"
   until_served "$1@$version on crates.io" on_crates_io "$1"
 }

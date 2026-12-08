@@ -197,11 +197,37 @@ refuses() {
   grep -Fq -- "$needle" "$work/out" || fail "$what: it did not say '$needle'"
 }
 
+# release.sh reads release-platforms.toml under the stager's own field grammars,
+# so the two readers of one declaration accept the same values.
+stager_grammar="$(python3 -I -c '
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("stager", sys.argv[1])
+stager = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(stager)
+for key in ("job", "target", "bin", "wheel_tag", "npm_package"):
+    print(key, stager.PLATFORM_GRAMMAR[key].pattern)
+' scripts/stage-and-verify-release-product.py)" || fail "could not read PLATFORM_GRAMMAR from scripts/stage-and-verify-release-product.py; check that python3 (3.11+) is on PATH"
+while read -r key pattern; do
+  grep -Fq "\"$key\": r\"$pattern\"," scripts/release.sh ||
+    fail "scripts/release.sh does not hold $key to the stager's grammar $pattern; make the two agree"
+done <<<"$stager_grammar"
+
 refuses "no arguments" 2 "usage: release.sh <job>" "$linux" --
 [ ! -s "$calls" ] || fail "an invalid invocation still ran a command"
 refuses "a phase without its tag" 2 "usage: release.sh <job>" "$linux" -- build-linux build
 refuses "a tag this checkout lacks" 2 "this checkout has no tag 'v999.0.0'" "$linux" -- build-linux build --tag v999.0.0
 refuses "a job no platform names" 2 "gives no platform the job 'build-plan9'" "$linux" -- build-plan9 build --tag "$tag"
+# A target declared twice would have two jobs write one output path.
+{ cp "$repo/release-platforms.toml" "$work/platforms.keep" && python3 -I - "$repo/release-platforms.toml" <<'PY'; } || fail "could not declare a platform twice in the scratch checkout; check that $work is writable"
+import sys
+text = open(sys.argv[1]).read()
+block = text[text.index("[[platform]]"):]
+block = block[: block.index("[[platform]]", 1)] if "[[platform]]" in block[1:] else block
+open(sys.argv[1], "a").write("\n" + block)
+PY
+refuses "a target declared twice" 1 "it declares the target" "$linux" -- build-linux build --tag "$tag"
+[ ! -s "$calls" ] || fail "a declaration naming one target twice still ran a command"
+cp "$work/platforms.keep" "$repo/release-platforms.toml" || fail "could not restore the scratch platform declaration"
 refuses "a phase a build job lacks" 2 "'build-linux available' is no phase of a release job" "$linux" -- build-linux available --tag "$tag"
 refuses "a phase nothing has" 2 "'publish deploy' is no phase of a release job" "$linux" -- publish deploy --tag "$tag"
 extra_env=(SKILLTEST_REGISTRY_ATTEMPTS=0)

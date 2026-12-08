@@ -192,8 +192,8 @@ jobs:
       - name: Install and run the macOS artifacts from the registries
         run: just release build-macos verify --tag "$TAG"
 
+  # llmlint: ignore[comments_earn_their_place] Composer-rendered banner, kept as composed; this job also cross-compiles Windows arm64 (release-platforms.toml).
   # Windows x86_64.
-  # Local to this repository: and Windows arm64, cross-compiled here (release-platforms.toml).
   build-windows:
     runs-on: windows-latest
     timeout-minutes: 30

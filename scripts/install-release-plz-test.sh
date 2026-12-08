@@ -112,5 +112,7 @@ clone "release-plz=latest"
 refuses "a pin that is not one version" 1 "pins release-plz as 'latest', not one X.Y.Z"
 clone "bun=1.0.0"
 refuses "a pin file with no release-plz line" 1 "pins release-plz as '', not one X.Y.Z"
+clone "release-plz=$pin"$'\n'"release-plz=$pin"
+refuses "a pin written twice" 1 "not one X.Y.Z"
 
 echo "install-release-plz-test: installs the pinned release once, reuses one on PATH, and names each failed download, wrong binary, bad pin, unsupported host and invalid invocation"

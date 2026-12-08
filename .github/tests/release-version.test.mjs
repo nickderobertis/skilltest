@@ -265,6 +265,25 @@ test("a release-worthy change to a published SDK or plugin alone starts the same
   assert.match(result.stderr, /bunx nx show projects --affected/);
   rmSync(bin, { recursive: true });
   assert.equal(copy.git("status", "--porcelain", "--untracked-files=no"), "");
+  // A declared manifest outside the repository is refused before its path is opened.
+  const targets = join(copy.dir, "release-targets.toml");
+  const declared = readFileSync(targets, "utf8");
+  assert.ok(declared.includes('manifest = "sdks/python/pyproject.toml"'));
+  writeFileSync(
+    targets,
+    declared.replace(
+      'manifest = "sdks/python/pyproject.toml"',
+      'manifest = "../outside/pyproject.toml"',
+    ),
+  );
+  copy.git("commit", "--quiet", "--all", "-m", "chore: a manifest outside the repository");
+  result = copy.prepare();
+  assert.equal(result.status, 1, result.stdout);
+  assert.match(
+    result.stderr,
+    /the manifest '\.\.\/outside\/pyproject\.toml' is outside this repository/,
+  );
+  copy.git("reset", "--quiet", "--hard", "HEAD~1");
   const next = bumped(copy.version, "patch");
   result = copy.prepare();
   assert.equal(result.status, 0, result.stderr);

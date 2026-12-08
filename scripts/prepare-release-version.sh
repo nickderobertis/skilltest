@@ -81,12 +81,24 @@ fi
 
 # The Nx projects release-targets.toml publishes: the project beside each manifest.
 published="$(python3 -c '
-import json, pathlib, tomllib
+import json, pathlib, sys, tomllib
 with open("release-targets.toml", "rb") as f:
-    targets = tomllib.load(f)["target"]
+    targets = tomllib.load(f).get("target")
+if not isinstance(targets, list) or not targets:
+    sys.exit("release-targets.toml declares no [[target]]")
+root = pathlib.Path.cwd()
 for target in targets:
-    with open(pathlib.Path(target["manifest"]).parent / "project.json") as f:
-        print(json.load(f)["name"])
+    manifest = target.get("manifest") if isinstance(target, dict) else None
+    if not isinstance(manifest, str) or not manifest:
+        sys.exit(f"a [[target]] has manifest = {manifest!r}")
+    project = (root / manifest).resolve().parent / "project.json"
+    if root not in project.parents:
+        sys.exit(f"the manifest {manifest!r} is outside this repository")
+    with open(project) as f:
+        name = json.load(f).get("name")
+    if not isinstance(name, str) or not name or "\n" in name:
+        sys.exit(f"{project.relative_to(root)} has name = {name!r}")
+    print(name)
 ')" || fail "could not name the Nx project of each release-targets.toml target (reason above)" "give each target's manifest directory a project.json with a name"
 releasing="$(python3 -c '
 import tomllib
@@ -94,7 +106,6 @@ with open("release-plz.toml", "rb") as f:
     print(tomllib.load(f)["workspace"]["release_commits"])
 ')" || fail "could not read release_commits from release-plz.toml (reason above)" "restore its [workspace] release_commits"
 
-# Whether Nx calls a published project affected between two commits.
 affects_published() { # <base> <head>
   local affected
   affected="$(NX_DAEMON=false bunx nx show projects --affected --base="$1" --head="$2" --json 2>&1)" || {

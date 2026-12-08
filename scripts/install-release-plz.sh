@@ -25,7 +25,7 @@ root="$(cd "$(dirname "$0")/.." && pwd)" || fail "cannot resolve the repository 
 pins="$root/.github/ci-tool-versions"
 
 version="$(sed -n 's/^release-plz=\(.*\)$/\1/p' "$pins")" || fail "could not read $pins" "restore it from git"
-printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' ||
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
   fail "$pins pins release-plz as '$version', not one X.Y.Z" "restore its release-plz=X.Y.Z line"
 
 base="${RELEASE_PLZ_DOWNLOAD_BASE:-https://github.com/release-plz/release-plz/releases/download}"
