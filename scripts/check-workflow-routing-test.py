@@ -88,6 +88,14 @@ CASES = (
         "notignored.yml: jobs must be a mapping",
     ),
     Case(
+        "the title check on the trigger GitHub refuses",
+        lambda wf, _tc: _replace(
+            wf / "pr-title.yml", "  pull_request:\n", "  pull_request_target:\n"
+        ),
+        2,
+        "pr-title.yml: on.pull_request_target never starts on this public repository",
+    ),
+    Case(
         "an if: with an unclosed parenthesis",
         lambda wf, _tc: _replace(
             wf / "pr-title.yml", "if: github.repository ==", "if: (github.repository =="

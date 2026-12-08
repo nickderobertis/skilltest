@@ -348,7 +348,6 @@ def _condition(value: object, where: str) -> object:
 LIST_FILTERS: dict[str, frozenset[str]] = {
     "push": frozenset({"branches", "tags"}),
     "pull_request": frozenset({"types", "paths"}),
-    "pull_request_target": frozenset({"types"}),
     "workflow_run": frozenset({"types", "workflows"}),
 }
 MAP_FILTERS = frozenset({"inputs", "secrets", "outputs"})
@@ -377,6 +376,18 @@ def _filters(trigger: str, spec: dict, where: str) -> dict[str, object]:
 
 
 def _triggers(filename: str, on: object) -> dict[str, dict[str, object]]:
+    # GitHub refuses this trigger on a public repository by default: the run ends
+    # `startup_failure` with no job, so a required context on it never reports.
+    if on == "pull_request_target" or (
+        isinstance(on, list | dict) and "pull_request_target" in on
+    ):
+        raise WorkflowError(
+            f"{filename}: on.pull_request_target never starts on this public repository, so its jobs report nothing; trigger on pull_request instead"
+        )
+    return _declared_triggers(filename, on)
+
+
+def _declared_triggers(filename: str, on: object) -> dict[str, dict[str, object]]:
     match on:
         case str():
             return {on: {}}
@@ -725,10 +736,8 @@ def triggered(wf: Workflow, event: Event) -> bool:
         case "workflow_dispatch":
             return "workflow_dispatch" in on and event.dispatch == wf.filename
         case "pull_request":
-            kind = next(
-                (k for k in ("pull_request", "pull_request_target") if k in on), None
-            )
-            if kind is None:
+            kind = "pull_request"
+            if kind not in on:
                 return False
             declared = on[kind].get("types")
             types = (

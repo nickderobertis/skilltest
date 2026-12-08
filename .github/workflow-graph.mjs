@@ -156,10 +156,9 @@ function glob(pattern, text) {
 /** @param {import('./models.js').Workflow} workflow @param {import('./models.js').Scenario} scenario */
 export function triggered(workflow, scenario) {
   const on = workflow.on;
-  const names =
-    scenario.event_name === "pull_request"
-      ? ["pull_request", "pull_request_target"]
-      : [scenario.event_name];
+  // `pull_request_target` is deliberately not a pull-request trigger here: GitHub
+  // refuses it on a public repository, so a workflow declaring it runs no job.
+  const names = [scenario.event_name];
   return names.some((name) => {
     if (!(name in on)) return false;
     const filter = on[name] ?? {};
