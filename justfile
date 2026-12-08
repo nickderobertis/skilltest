@@ -214,10 +214,11 @@ contract-check:
 # script's offline test (drift-gate mutations, the release probe with curl
 # doubled, the archive verifier, install.sh's journeys, every phase of
 # `just release`, the registry-install retries, …) and the gate that every script under scripts/ has
-# one, and `skilltest-scripts-git`'s, the tests that drive real Git (the
-# affected tier's base derivation, that gate).
+# one, `skilltest-scripts-git`'s, the tests that drive real Git (the
+# affected tier's base derivation, that gate), and `skilltest-scripts-release`'s,
+# the release scripts' journeys.
 release-targets-check:
-    @{{nx}} run-many -t lint test -p release-contract skilltest-scripts skilltest-scripts-git --output-style=static
+    @{{nx}} run-many -t lint test -p release-contract skilltest-scripts skilltest-scripts-git skilltest-scripts-release --output-style=static
 
 # Workflow lint (part of `just check`; workspace-level, since no nx project owns
 # .github/workflows/): actionlint over every workflow, handing each `run:` script

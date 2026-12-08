@@ -1,0 +1,62 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "skilltest-scripts-release",
+  "tags": ["type:e2e", "lang:bash", "host:posix"],
+  "metadata": {
+    "description": "The release scripts' journeys through real Git and uv's build backend: every phase of scripts/release.sh from a tagged scratch checkout, and scripts/open-release-pr.sh against a scratch remote. Their scripts and tests live in scripts/, which lints and formats them. It has no project edge: `just release-targets-check` runs it explicitly on every `just check` tier, and `test`'s cache key is only what the two journeys read (namedInputs), so it re-runs exactly when the release path changes."
+  },
+  "namedInputs": {
+    "default": [
+      "{workspaceRoot}/scripts/release.sh",
+      "{workspaceRoot}/scripts/release-test.sh",
+      "{workspaceRoot}/scripts/open-release-pr*",
+      "{workspaceRoot}/scripts/check-release-identity.sh",
+      "{workspaceRoot}/scripts/stage-and-verify-release-product.py",
+      "{workspaceRoot}/release-platforms.toml",
+      "{workspaceRoot}/Cargo.toml",
+      "{workspaceRoot}/pyproject.toml",
+      "{workspaceRoot}/uv.lock",
+      "{workspaceRoot}/sdks/python/**/*",
+      "{workspaceRoot}/plugins/pytest/**/*",
+      "{workspaceRoot}/sdks/typescript/package.json",
+      "{workspaceRoot}/plugins/vitest/package.json",
+      "{projectRoot}/project.json"
+    ],
+    "testInputs": [
+      "{workspaceRoot}/scripts/release.sh",
+      "{workspaceRoot}/scripts/release-test.sh",
+      "{workspaceRoot}/scripts/open-release-pr*",
+      "{workspaceRoot}/scripts/check-release-identity.sh",
+      "{workspaceRoot}/scripts/stage-and-verify-release-product.py",
+      "{workspaceRoot}/release-platforms.toml",
+      "{workspaceRoot}/Cargo.toml",
+      "{workspaceRoot}/pyproject.toml",
+      "{workspaceRoot}/uv.lock",
+      "{workspaceRoot}/sdks/python/**/*",
+      "{workspaceRoot}/plugins/pytest/**/*",
+      "{workspaceRoot}/sdks/typescript/package.json",
+      "{workspaceRoot}/plugins/vitest/package.json",
+      "{projectRoot}/project.json"
+    ]
+  },
+  "targets": {
+    "test": {
+      "executor": "nx:run-commands",
+      "inputs": [
+        "testInputs",
+        "^testInputs",
+        {
+          "runtime": "node -p process.platform"
+        }
+      ],
+      "options": {
+        "commands": [
+          "bash scripts/release-test.sh >/dev/null",
+          "bash scripts/open-release-pr-test.sh >/dev/null"
+        ],
+        "parallel": false
+      },
+      "outputs": []
+    }
+  }
+}
