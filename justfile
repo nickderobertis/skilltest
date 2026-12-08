@@ -350,7 +350,7 @@ screenshots-gif:
 # output change). Commit shots/baseline/*.json + docs/screenshots/ alongside.
 screenshots-bless: screenshots
     @command -v screencomp >/dev/null || { echo "screencomp not installed: https://github.com/nickderobertis/screencomp#install" >&2; exit 1; }
-    screencomp manifest --input shots/current --output shots/baseline/$(uname -m | sed 's/amd64/x86_64/;s/aarch64/arm64/').json
+    screencomp manifest --input shots/current --output shots/baseline/$(uname -m | sed 's/x86_64/x64/;s/amd64/x64/;s/aarch64/arm64/').json
     @echo "baseline refreshed; commit shots/baseline/ + docs/screenshots/"
 
 # --- Live e2e against real harnesses (opt-in; never part of `just check`) ------

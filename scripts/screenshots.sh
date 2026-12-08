@@ -43,7 +43,7 @@ cd "$repo_root"
 
 arch="$(uname -m)"
 case "$arch" in
-  x86_64 | amd64) arch="x86_64" ;;
+  x86_64 | amd64) arch="x64" ;;
   arm64 | aarch64) arch="arm64" ;;
 esac
 SHOTS_OUT="${SHOTS_OUT:-shots/current/$arch}"

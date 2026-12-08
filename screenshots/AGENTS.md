@@ -70,7 +70,7 @@ layout math. We pin both inputs:
   font is embedded into each SVG as base64, so the file renders the same on
   GitHub and crates.io with nothing external to load.
 
-The result: identical bytes on every machine and runner, so a single `x86_64`
+The result: identical bytes on every machine and runner, so a single `x64`
 lane and baseline cover everyone — the SVG only changes when the output's
 **content or formatting** changes, which is exactly what the gate should catch.
 
