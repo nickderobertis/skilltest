@@ -963,6 +963,7 @@ struct SpyLine {
     rule: Option<usize>,
 }
 
+// llmlint: ignore-block[contracts_have_one_source_or_a_drift_gate] oneharness publishes no machine-readable form of its spy log (the verdicts are an enum in its own repository), so there is nothing to generate from or diff against. The copy fails closed instead: a verdict outside it is refused as a provider error rather than counted as an interception, and `just test-oneharness` reads the log the real `oneharness mock` writes (crates/skilltest-oneharness-e2e).
 /// The verdict `oneharness mock` logs for a call. Closed here so a log line
 /// with any other verdict is refused instead of being counted as an
 /// interception; [`MockCall::action`] carries its wire string.
@@ -974,6 +975,7 @@ enum SpyAction {
     Rewrite,
     Stub,
 }
+// llmlint: ignore-end[contracts_have_one_source_or_a_drift_gate]
 
 impl SpyAction {
     fn as_str(self) -> &'static str {

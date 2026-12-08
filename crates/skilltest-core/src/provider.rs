@@ -606,6 +606,7 @@ struct OhResult {
     failure_kind: Option<ProviderErrorKind>,
 }
 
+// llmlint: ignore-block[contracts_have_one_source_or_a_drift_gate] oneharness publishes no machine-readable form of its result contract (its `Status` enum lives in its own repository and no `schema` command or file ships with the binary), so there is nothing to generate from or diff against. The copy fails closed instead: a status outside it is refused with an error naming the field and the release to install, the pin gate (crates/skilltest-cli-e2e/tests/pins.rs) fixes which oneharness release the set describes, and tests/fixtures/oneharness/results holds what that release wrote for each value.
 /// The terminal `status` of one oneharness result: every value oneharness
 /// reports today (its kebab-case `Status`). Anything else is refused at
 /// deserialization, so a result skilltest cannot interpret is never read as
@@ -644,6 +645,7 @@ impl OhStatus {
         }
     }
 }
+// llmlint: ignore-end[contracts_have_one_source_or_a_drift_gate]
 
 impl std::fmt::Display for OhStatus {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
