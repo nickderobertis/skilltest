@@ -75,7 +75,7 @@ esac
 [ -n "$declared" ] || unanswered "$declarations declares no release targets; restore its [[target]] entries"
 # llmlint: ignore-end[boundary_inputs_validated]
 
-if ! printf '%s\n' "$declared" | grep -Fxq -- "$identifier"; then
+if ! grep -Fxq -- "$identifier" <<<"$declared"; then
   usage_error "'$identifier' is not a release target of this repository, so nothing can be said about it — this is not an answer of 'no release yet'. Declared: $(printf '%s' "$declared" | tr '\n' ' ')"
 fi
 
