@@ -12,7 +12,8 @@
 # Adding a language: generate its models from "$stage/schemas" into the staged
 # mirror of its SDK directory here, and append the outputs to `artifacts`.
 #
-# Usage: scripts/gen-contract.sh [--check]
+# Usage: scripts/gen-contract.sh [--check], through `just gen-contract` /
+# `just contract-check`, whose targets build the CLI it reads the schemas from.
 set -euo pipefail
 
 # Refused before anything is built or written: a misspelled --check must not
@@ -74,11 +75,18 @@ printf 'line-length = 100\ntarget-version = "py312"\n' >"$stage/ruff.toml" || {
   exit 1
 }
 
-cargo build -p skilltest-cli --quiet
+# The CLI is built by `skilltest-cli:build`, which the `gen-contract` and
+# `contract-check` targets depend on, so the schemas come from the same build
+# every other target uses.
+cli="./target/debug/skilltest"
+[ -x "$cli" ] || {
+  echo "gen-contract: $cli is missing; run \`just gen-contract\` or \`just contract-check\`, which build it first (\`bunx nx run skilltest-cli:build\`)" >&2
+  exit 1
+}
 
 # schema <kind> <file>: one golden schema from the built CLI, into the stage.
 schema() {
-  ./target/debug/skilltest schema "$1" >"$stage/schemas/$2" || {
+  "$cli" schema "$1" >"$stage/schemas/$2" || {
     echo "gen-contract: could not write the $1 schema to $stage/schemas/$2; check the staging directory's permissions and run just gen-contract again" >&2
     exit 1
   }

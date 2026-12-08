@@ -39,10 +39,12 @@
     },
     "contract-check": {
       "command": "bash scripts/gen-contract.sh --check",
+      "dependsOn": [{ "projects": ["skilltest-cli"], "target": "build" }],
       "cache": false
     },
     "gen-contract": {
       "command": "bash scripts/gen-contract.sh",
+      "dependsOn": [{ "projects": ["skilltest-cli"], "target": "build" }],
       "cache": false
     }
   }

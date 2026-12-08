@@ -23,8 +23,9 @@ fail() {
   exit 1
 }
 
-# The first thing a run that got past the argument check does is build the CLI,
-# so a cargo that records its call (and fails) shows whether it got that far.
+# The script must never build: its targets' `skilltest-cli:build` dependency
+# does. A cargo that records its call (and fails) shows a refusal stayed clear
+# of one too.
 { mkdir "$work/bin" && printf '#!/bin/sh\n: >"%s/built"\nexit 1\n' "$work" >"$work/bin/cargo" && chmod +x "$work/bin/cargo"; } || {
   echo "gen-contract-test: could not write the cargo double under $work; check that it is writable" >&2
   exit 1
