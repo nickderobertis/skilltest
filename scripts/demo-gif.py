@@ -62,12 +62,8 @@ FRAME_MS = 130  # per animation frame
 HOLD_MS = 2800  # hold on the final report
 
 
-# The CLI exits 1 when an eval fails, which the demo cases do on purpose; any
-# other non-zero exit means the run itself broke.
-REPORTING_EXITS = (0, 1)
 BUILD_HINT = (
-    "build both with `cargo build --release --locked --features fake-provider "
-    "-p skilltest-cli --bin skilltest --bin skilltest-fake-provider`, or point "
+    "run `just screenshots-gif`, which builds both, or point "
     "SKILLTEST_BIN / SKILLTEST_FAKE_BIN at existing binaries"
 )
 
@@ -136,9 +132,11 @@ class Demo:
             raise DemoGifError(
                 f"could not start {self.skilltest}: {err}; {BUILD_HINT}"
             ) from err
-        if result.returncode not in REPORTING_EXITS:
+        # A run that reports prints its report whatever it exits with (the demo
+        # cases fail an eval on purpose); one that broke prints only its error.
+        if not result.stdout.strip():
             raise DemoGifError(
-                f"`skilltest run` exited {result.returncode}: "
+                f"`skilltest run` printed no report (exit {result.returncode}): "
                 f"{result.stderr.strip() or '(no stderr)'}; reproduce it with "
                 f"`cd {shlex.quote(self.fixture)} && {shlex.join(command)}`, fix what "
                 "it names, then run `just screenshots-gif` again"
@@ -158,7 +156,8 @@ def parse_case_results(stdout: str) -> list[CaseResult]:
     """Validate the `--format json` report down to the two fields the animation
     reads. The generated `skilltest_sdk` Report model is not used: this script
     runs under the host `python3` with only Pillow, outside the workspace venv
-    that installs the SDK."""
+    that installs the SDK. `demo-gif-test.sh` holds those two fields to
+    `schemas/report.schema.json` instead."""
     malformed = (
         "rebuild the binaries so they match this checkout "
         "(`just screenshots-gif` does), then run it again"
