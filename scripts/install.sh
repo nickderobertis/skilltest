@@ -86,14 +86,33 @@ sha256_of() {
   printf '%s' "${digest%% *}"
 }
 
+# True when $1 is one or more digits.
+is_number() {
+  case "$1" in
+    '' | *[!0-9]*) return 1 ;;
+  esac
+}
+
 # The version becomes a path component of every download URL, so only the tag
-# shape releases carry (vMAJOR.MINOR.PATCH, optionally -pre or +build) passes.
+# grammar releases carry passes: `v`, three dot-separated numbers, then an
+# optional `-pre` or `+build` suffix of letters, digits, dots and hyphens.
 # $1 = the value, $2 = where it came from.
 require_release_tag() {
-  case "$1" in
-    *[!0-9A-Za-z.+-]*) ;;
-    v[0-9]*.[0-9]*.[0-9]*) return 0 ;;
-  esac
+  tag_version="${1#v}"
+  tag_core="${tag_version%%[-+]*}"
+  tag_suffix="${tag_version#"$tag_core"}"
+  tag_major="${tag_core%%.*}"
+  tag_after_major="${tag_core#*.}"
+  tag_minor="${tag_after_major%%.*}"
+  tag_patch="${tag_after_major#*.}"
+  if [ "$1" != "$tag_version" ] && [ "$tag_core" = "$tag_major.$tag_minor.$tag_patch" ] &&
+    is_number "$tag_major" && is_number "$tag_minor" && is_number "$tag_patch"; then
+    case "$tag_suffix" in
+      '') return 0 ;;
+      [-+] | *[!0-9A-Za-z.+-]*) ;;
+      *) return 0 ;;
+    esac
+  fi
   err "$2 is \`$1\`, which is not a release tag (vMAJOR.MINOR.PATCH, e.g. v1.2.3); set SKILLTEST_VERSION to a tag listed at https://github.com/$REPO/releases"
 }
 
