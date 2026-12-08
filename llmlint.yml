@@ -11,8 +11,16 @@ files:
   exclude:
     - "**/.git/**"
     # Upstream-owned verbatim copies of create-repo assets: dero-skills lints the
-    # source, and create-repo's baseline checker holds each copy byte-identical to it.
+    # source (under its own rule set, whose ignore markers these files carry), and
+    # each copy is held byte-identical to what the composer writes.
     - "scripts/coverage-merge.mjs"
+    - "scripts/coverage-unit.sh"
+    - "scripts/actions-budget-figures.sh"
+    - "scripts/actions-cache-prune.mjs"
+    - "scripts/gate-time.sh"
+    - "scripts/gate-time-budget.mjs"
+    - "scripts/nx-remote-cache.mjs"
+    - "scripts/nx-version-free-inputs.mjs"
 rationales: true
 # No `agents` block: the harness/model are NOT pinned here. `oneharness.toml`
 # (composed alongside this file) selects them in fallback mode — codex + gpt-6.1-sol
