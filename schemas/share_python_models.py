@@ -20,7 +20,16 @@ from __future__ import annotations
 
 import ast
 import sys
+from dataclasses import dataclass
 from pathlib import Path
+
+
+@dataclass(frozen=True)
+class Owner:
+    """A generated module and the top-level definitions it already owns."""
+
+    module: str
+    defined: dict[str, ast.stmt]
 
 
 def top_level_names(tree: ast.Module) -> dict[str, ast.stmt]:
@@ -47,12 +56,10 @@ def main(argv: list[str]) -> int:
     target_path = Path(argv[1])
     source = target_path.read_text()
     tree = ast.parse(source)
-    owners: list[tuple[str, dict[str, ast.stmt]]] = []
-    for owner in argv[2:]:
-        owner_path = Path(owner)
-        owners.append(
-            (owner_path.stem, top_level_names(ast.parse(owner_path.read_text())))
-        )
+    owners = [
+        Owner(path.stem, top_level_names(ast.parse(path.read_text())))
+        for path in map(Path, argv[2:])
+    ]
 
     shared: dict[str, list[str]] = {}
     kept: list[str] = []
@@ -64,17 +71,17 @@ def main(argv: list[str]) -> int:
             iter(top_level_names(ast.Module(body=[node], type_ignores=[]))), None
         )
         owner_module = None
-        for module, defined in owners:
-            if name is not None and name in defined:
-                if ast.dump(defined[name]) != ast.dump(node):
+        for owner in owners:
+            if name is not None and name in owner.defined:
+                if ast.dump(owner.defined[name]) != ast.dump(node):
                     print(
-                        f"{target_path.name}: generated `{name}` differs from {module}.py's; "
+                        f"{target_path.name}: generated `{name}` differs from {owner.module}.py's; "
                         "the schemas restate one Rust type differently — check the schemars "
                         "settings each `skilltest schema` target uses, then run just gen-contract",
                         file=sys.stderr,
                     )
                     return 1
-                owner_module = module
+                owner_module = owner.module
                 break
         if owner_module is not None and name is not None:
             shared.setdefault(owner_module, []).append(name)
