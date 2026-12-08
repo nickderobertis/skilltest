@@ -9,25 +9,25 @@
     "format-check": {
       "executor": "nx:run-commands",
       "options": {
-        "command": "uv run --no-sync shfmt -d scripts/*.sh && uv run --no-sync ruff format --check scripts/stage-and-verify-release-product.py && bunx biome format scripts/project.json"
+        "command": "uv run --no-sync shfmt -d scripts/*.sh && uv run --no-sync ruff format --check scripts/*.py && bunx biome format scripts/project.json"
       }
     },
     "format": {
       "executor": "nx:run-commands",
       "options": {
-        "command": "uv run --no-sync shfmt -w scripts/*.sh && uv run --no-sync ruff format scripts/stage-and-verify-release-product.py"
+        "command": "uv run --no-sync shfmt -w scripts/*.sh && uv run --no-sync ruff format scripts/*.py"
       }
     },
     "lint": {
       "executor": "nx:run-commands",
       "options": {
-        "command": "uv run --no-sync shellcheck -x scripts/*.sh && uv run --no-sync ruff check scripts/stage-and-verify-release-product.py"
+        "command": "uv run --no-sync shellcheck -x scripts/*.sh && uv run --no-sync ruff check scripts/*.py"
       }
     },
     "typecheck": {
       "executor": "nx:run-commands",
       "options": {
-        "command": "uv run --no-sync ty check scripts/stage-and-verify-release-product.py"
+        "command": "uv run --no-sync ty check scripts/*.py"
       }
     },
     "test": {

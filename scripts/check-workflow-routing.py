@@ -54,10 +54,17 @@ ROOT = Path(__file__).resolve().parent.parent
 WORKFLOWS = ROOT / ".github" / "workflows"
 TOOLCHAIN = ROOT / "rust-toolchain.toml"
 JUSTFILE = ROOT / "justfile"
-HARNESS_PROJECTS = ROOT / "live" / "harness"  # one Nx project per harness lane: <id>/project.json
+HARNESS_PROJECTS = (
+    ROOT / "live" / "harness"
+)  # one Nx project per harness lane: <id>/project.json
 HARNESS_RUN = re.compile(r"\bjust test-harness ([A-Za-z0-9_-]+)")
 REPO = "nickderobertis/skilltest"
-REQUIRED_CONTEXTS = ("check (ubuntu-latest)", "check (macos-latest)", "pr-title", "llmlint")
+REQUIRED_CONTEXTS = (
+    "check (ubuntu-latest)",
+    "check (macos-latest)",
+    "pr-title",
+    "llmlint",
+)
 # Every live suite is an `e2e-*.yml` workflow; the set is derived from the files,
 # so a new one is held to the same routing without an edit here.
 LIVE_GLOB = "e2e-*.yml"
@@ -88,7 +95,9 @@ class Token:
     text: str
 
 
-_TOKEN = re.compile(r"\s*(?:(?P<str>'(?:[^']|'')*')|(?P<op>==|!=|&&|\|\||!|\(|\)|,)|(?P<ident>[A-Za-z_][\w.\-]*))")
+_TOKEN = re.compile(
+    r"\s*(?:(?P<str>'(?:[^']|'')*')|(?P<op>==|!=|&&|\|\||!|\(|\)|,)|(?P<ident>[A-Za-z_][\w.\-]*))"
+)
 
 
 def _tokens(src: str) -> list[Token]:
@@ -149,7 +158,9 @@ class _Parser:
 
     def take(self, expect: str | None = None) -> Token:
         if self.i >= len(self.toks):
-            raise WorkflowError(f"expression ends early{f', expected {expect!r}' if expect else ''}")
+            raise WorkflowError(
+                f"expression ends early{f', expected {expect!r}' if expect else ''}"
+            )
         tok = self.toks[self.i]
         if expect is not None and tok.text != expect:
             raise WorkflowError(f"expected {expect!r}, found {tok.text!r}")
@@ -159,7 +170,9 @@ class _Parser:
     def parse(self) -> object:
         v = self.or_()
         if self.i != len(self.toks):
-            raise WorkflowError(f"trailing tokens: {[t.text for t in self.toks[self.i :]]}")
+            raise WorkflowError(
+                f"trailing tokens: {[t.text for t in self.toks[self.i :]]}"
+            )
         return v
 
     def or_(self) -> object:
@@ -223,11 +236,17 @@ class _Parser:
             case "toJSON", [a]:
                 return json.dumps(a)
             case "startsWith", [a, b]:
-                return ("" if a is None else str(a)).lower().startswith(("" if b is None else str(b)).lower())
+                return (
+                    ("" if a is None else str(a))
+                    .lower()
+                    .startswith(("" if b is None else str(b)).lower())
+                )
             case (("success" | "failure" | "always" | "cancelled"), []):
                 return self.status.call(name)
             case _:
-                raise WorkflowError(f"unsupported function {name}() with {len(args)} argument(s)")
+                raise WorkflowError(
+                    f"unsupported function {name}() with {len(args)} argument(s)"
+                )
 
     def lookup(self, path: str) -> object:
         cur: object = self.ctx
@@ -238,11 +257,13 @@ class _Parser:
         return cur
 
 
-def evaluate(expr: object, ctx: dict[str, object], status: Status | None = None) -> object:
+def evaluate(
+    expr: object, ctx: dict[str, object], status: Status | None = None
+) -> object:
     """An `if:` value: a bare expression or one `${{ }}`, else the literal itself."""
     if not isinstance(expr, str):
         return expr
-    m = re.fullmatch(r"\s*\$\{\{(.*)\}\}\s*", expr, re.S)
+    m = re.fullmatch(r"\s*\$\{\{(.*)\}\}\s*", expr, re.DOTALL)
     return _Parser(m.group(1) if m else expr, ctx, status or Status()).parse()
 
 
@@ -298,7 +319,9 @@ def _no_continue_on_error(spec: dict, where: str) -> None:
     """`continue-on-error` changes how a failure propagates to `needs`; the model
     does not simulate it, so it is refused rather than silently ignored."""
     if "continue-on-error" in spec:
-        raise WorkflowError(f"{where}.continue-on-error is not simulated by this model; remove it or model it here")
+        raise WorkflowError(
+            f"{where}.continue-on-error is not simulated by this model; remove it or model it here"
+        )
 
 
 def _optional_str(value: object, where: str) -> str | None:
@@ -336,14 +359,20 @@ def _filters(trigger: str, spec: dict, where: str) -> dict[str, object]:
     for key, value in spec.items():
         match key, value:
             case "paths", list(items) if any(str(i).startswith("!") for i in items):
-                raise WorkflowError(f"{where}.paths: a negated (`!`) pattern is not simulated by this model")
-            case str(k), list(items) if k in lists and all(isinstance(i, str) for i in items):
+                raise WorkflowError(
+                    f"{where}.paths: a negated (`!`) pattern is not simulated by this model"
+                )
+            case str(k), list(items) if k in lists and all(
+                isinstance(i, str) for i in items
+            ):
                 pass
             case str(k), (None | dict()) if k in MAP_FILTERS:
                 pass
             case _:
                 allowed = ", ".join(sorted(lists | MAP_FILTERS))
-                raise WorkflowError(f"{where}.{key} is not a filter this model simulates for `{trigger}` ({allowed})")
+                raise WorkflowError(
+                    f"{where}.{key} is not a filter this model simulates for `{trigger}` ({allowed})"
+                )
     return spec
 
 
@@ -360,12 +389,20 @@ def _triggers(filename: str, on: object) -> dict[str, dict[str, object]]:
                     case "schedule", list():
                         out[name] = {}  # crons: no event modelled here reads them
                     case _, (None | dict()):
-                        out[name] = _filters(name, _mapping(spec, f"{filename}: on.{name}"), f"{filename}: on.{name}")
+                        out[name] = _filters(
+                            name,
+                            _mapping(spec, f"{filename}: on.{name}"),
+                            f"{filename}: on.{name}",
+                        )
                     case _:
-                        raise WorkflowError(f"{filename}: on.{name} must be a mapping of filters")
+                        raise WorkflowError(
+                            f"{filename}: on.{name} must be a mapping of filters"
+                        )
             return out
         case _:
-            raise WorkflowError(f"{filename}: `on` must be an event name, a list of them, or a mapping")
+            raise WorkflowError(
+                f"{filename}: `on` must be an event name, a list of them, or a mapping"
+            )
 
 
 def _matrix(value: object, where: str) -> dict[str, object]:
@@ -377,7 +414,9 @@ def _matrix(value: object, where: str) -> dict[str, object]:
     match matrix:
         case _ if not matrix:
             pass
-        case {"include": list(rows)} if len(matrix) == 1 and all(isinstance(r, dict) for r in rows):
+        case {"include": list(rows)} if len(matrix) == 1 and all(
+            isinstance(r, dict) for r in rows
+        ):
             pass
         case _ if len(matrix) == 1 and not {"include", "exclude"} & set(matrix):
             axis, values = next(iter(matrix.items()))
@@ -419,9 +458,13 @@ def _steps(value: object, where: str) -> tuple[Step, ...]:
 
 def parse_workflow(filename: str, raw: object) -> Workflow:
     doc = _mapping(raw, filename)
-    triggers = _triggers(filename, doc.get(True, doc.get("on")))  # YAML 1.1 reads a bare `on` as True
+    triggers = _triggers(
+        filename, doc.get(True, doc.get("on"))
+    )  # YAML 1.1 reads a bare `on` as True
     jobs: dict[JobId, Job] = {}
-    for job_id, raw_job in _required_mapping(doc.get("jobs"), f"{filename}: jobs").items():
+    for job_id, raw_job in _required_mapping(
+        doc.get("jobs"), f"{filename}: jobs"
+    ).items():
         if not isinstance(job_id, str):
             raise WorkflowError(f"{filename}: job id {job_id!r} must be a string")
         where = f"{filename}: jobs.{job_id}"
@@ -448,7 +491,10 @@ def parse_workflow(filename: str, raw: object) -> Workflow:
 
 
 def load_raw(directory: Path) -> dict[str, object]:
-    return {path.name: yaml.safe_load(path.read_text()) for path in sorted(directory.glob("*.yml"))}
+    return {
+        path.name: yaml.safe_load(path.read_text())
+        for path in sorted(directory.glob("*.yml"))
+    }
 
 
 def parse_all(raw: dict[str, object]) -> dict[WorkflowFile, Workflow]:
@@ -473,25 +519,39 @@ def nx_recipes(justfile: Path) -> frozenset[str]:
             bodies[current] = []
         elif line.strip() and not line.startswith("#"):
             current = None
-    found = {name for name, body in bodies.items() if any(n in ln for ln in body for n in _NX_CALL)}
+    found = {
+        name
+        for name, body in bodies.items()
+        if any(n in ln for ln in body for n in _NX_CALL)
+    }
     while True:
-        more = {name for name, body in bodies.items() if any(c in found for ln in body for c in _JUST_CALL.findall(ln))}
+        more = {
+            name
+            for name, body in bodies.items()
+            if any(c in found for ln in body for c in _JUST_CALL.findall(ln))
+        }
         if more <= found:
             break
         found |= more
     if not found:
-        raise WorkflowError(f"{justfile}: no recipe invokes nx; the justfile is not the one this model reads")
+        raise WorkflowError(
+            f"{justfile}: no recipe invokes nx; the justfile is not the one this model reads"
+        )
     return frozenset(found)
 
 
-WORKSPACE_INSTALLS = frozenset({"bootstrap", "bootstrap-node"})  # the recipes that install the locked workspace
+WORKSPACE_INSTALLS = frozenset(
+    {"bootstrap", "bootstrap-node"}
+)  # the recipes that install the locked workspace
 
 
 def _installs_workspace(step: Step) -> bool:
     return any(r in WORKSPACE_INSTALLS for r in _JUST_CALL.findall(step.run or ""))
 
 
-def nx_without_install(wfs: dict[WorkflowFile, Workflow], recipes: frozenset[str]) -> list[str]:
+def nx_without_install(
+    wfs: dict[WorkflowFile, Workflow], recipes: frozenset[str]
+) -> list[str]:
     """Steps that reach Nx before their job installs bun and the locked workspace."""
     bad = []
     for wf in wfs.values():
@@ -519,9 +579,13 @@ def toolchain_targets(path: Path) -> set[str]:
         case {"toolchain": {"targets": list(targets)}}:
             pass
         case _:
-            raise WorkflowError(f"{path.name}: needs a [toolchain] table with a `targets` list")
+            raise WorkflowError(
+                f"{path.name}: needs a [toolchain] table with a `targets` list"
+            )
     if not all(isinstance(t, str) for t in targets):
-        raise WorkflowError(f"{path.name}: [toolchain].targets must be a list of target triples")
+        raise WorkflowError(
+            f"{path.name}: [toolchain].targets must be a list of target triples"
+        )
     return set(targets)
 
 
@@ -533,10 +597,19 @@ def matrix_targets(wfs: dict[WorkflowFile, Workflow]) -> dict[str, set[str]]:
         for job in wf.jobs.values():
             axis = job.matrix.get("target")
             rows = job.matrix.get("include")
-            named = [*(axis if isinstance(axis, list) else []), *(r.get("target") for r in rows or [])]
+            named = [
+                *(axis if isinstance(axis, list) else []),
+                *(r.get("target") for r in (rows if isinstance(rows, list) else [])),
+            ]
             # Darwin builds in its own job, not a matrix instance; read its targets from the step.
             if wf.filename == "publish.yml" and job.id == "darwin":
-                named.extend(t for step in job.steps for t in re.findall(r"\b(?:x86_64|aarch64)-apple-darwin\b", step.run or ""))
+                named.extend(
+                    t
+                    for step in job.steps
+                    for t in re.findall(
+                        r"\b(?:x86_64|aarch64)-apple-darwin\b", step.run or ""
+                    )
+                )
             for target in named:
                 match target:
                     case None:
@@ -544,7 +617,9 @@ def matrix_targets(wfs: dict[WorkflowFile, Workflow]) -> dict[str, set[str]]:
                     case str():
                         out.setdefault(target, set()).add(wf.filename)
                     case _:
-                        raise WorkflowError(f"{wf.filename}: jobs.{job.id} names a non-string matrix target {target!r}")
+                        raise WorkflowError(
+                            f"{wf.filename}: jobs.{job.id} names a non-string matrix target {target!r}"
+                        )
     return out
 
 
@@ -554,12 +629,21 @@ class Event:
     name: EventName  # github.event_name
     ref: str
     payload: dict[str, object] = field(default_factory=dict)
-    dispatch: WorkflowFile | None = None  # the workflow file a workflow_dispatch targets
-    changed: tuple[str, ...] = ()  # the files a pull request changes, read by a `paths` filter
+    dispatch: WorkflowFile | None = (
+        None  # the workflow file a workflow_dispatch targets
+    )
+    changed: tuple[
+        str, ...
+    ] = ()  # the files a pull request changes, read by a `paths` filter
 
     def ctx(self, matrix: dict[str, object] | None = None) -> dict[str, object]:
         ref_name = self.ref.removeprefix("refs/heads/").removeprefix("refs/tags/")
-        github = {"event_name": self.name, "ref": self.ref, "ref_name": ref_name, "repository": REPO}
+        github = {
+            "event_name": self.name,
+            "ref": self.ref,
+            "ref_name": ref_name,
+            "repository": REPO,
+        }
         return {"github": {**github, "event": self.payload}, "matrix": matrix or {}}
 
 
@@ -569,7 +653,11 @@ CORE_CHANGE = ("crates/skilltest-core/src/lib.rs",)
 DOCS_CHANGE = ("docs/e2e.md",)
 
 
-def pull_request(action: str = "synchronize", fork: bool = False, changed: tuple[str, ...] = CORE_CHANGE) -> Event:
+def pull_request(
+    action: str = "synchronize",
+    fork: bool = False,
+    changed: tuple[str, ...] = CORE_CHANGE,
+) -> Event:
     head = "someone/skilltest" if fork else REPO
     what = "docs-only" if changed == DOCS_CHANGE else ", ".join(changed)
     return Event(
@@ -582,19 +670,36 @@ def pull_request(action: str = "synchronize", fork: bool = False, changed: tuple
 
 
 def push_main(message: str) -> Event:
-    return Event(f"push to main ({message})", "push", "refs/heads/main", {"head_commit": {"message": message}})
+    return Event(
+        f"push to main ({message})",
+        "push",
+        "refs/heads/main",
+        {"head_commit": {"message": message}},
+    )
 
 
 def push_tag(tag: str) -> Event:
-    return Event(f"push tag {tag}", "push", f"refs/tags/{tag}", {"head_commit": {"message": "chore(release): 0.13.0"}})
+    return Event(
+        f"push tag {tag}",
+        "push",
+        f"refs/tags/{tag}",
+        {"head_commit": {"message": "chore(release): 0.13.0"}},
+    )
 
 
 def dispatch(filename: WorkflowFile) -> Event:
-    return Event(f"workflow_dispatch {filename}", "workflow_dispatch", "refs/heads/main", dispatch=filename)
+    return Event(
+        f"workflow_dispatch {filename}",
+        "workflow_dispatch",
+        "refs/heads/main",
+        dispatch=filename,
+    )
 
 
 def _matches(patterns: object, name: str) -> bool:
-    return isinstance(patterns, list) and any(fnmatch.fnmatch(name, str(p)) for p in patterns)
+    return isinstance(patterns, list) and any(
+        fnmatch.fnmatch(name, str(p)) for p in patterns
+    )
 
 
 def _glob(pattern: str) -> re.Pattern[str]:
@@ -609,7 +714,9 @@ def _glob(pattern: str) -> re.Pattern[str]:
 
 
 def _touches(patterns: object, changed: tuple[str, ...]) -> bool:
-    return isinstance(patterns, list) and any(_glob(str(p)).fullmatch(f) for p in patterns for f in changed)
+    return isinstance(patterns, list) and any(
+        _glob(str(p)).fullmatch(f) for p in patterns for f in changed
+    )
 
 
 def triggered(wf: Workflow, event: Event) -> bool:
@@ -618,10 +725,17 @@ def triggered(wf: Workflow, event: Event) -> bool:
         case "workflow_dispatch":
             return "workflow_dispatch" in on and event.dispatch == wf.filename
         case "pull_request":
-            kind = next((k for k in ("pull_request", "pull_request_target") if k in on), None)
+            kind = next(
+                (k for k in ("pull_request", "pull_request_target") if k in on), None
+            )
             if kind is None:
                 return False
-            types = on[kind].get("types") or ["opened", "synchronize", "reopened"]
+            declared = on[kind].get("types")
+            types = (
+                declared
+                if isinstance(declared, list) and declared
+                else ["opened", "synchronize", "reopened"]
+            )
             if "paths" in on[kind] and not _touches(on[kind]["paths"], event.changed):
                 return False
             return event.payload["action"] in types
@@ -657,7 +771,10 @@ class JobRun:
 
 def _contexts(job: Job, event: Event) -> list[str]:
     rows: list[dict[str, object]] = [
-        {k: v} for k, vals in job.matrix.items() if k != "include" and isinstance(vals, list) for v in vals
+        {k: v}
+        for k, vals in job.matrix.items()
+        if k != "include" and isinstance(vals, list)
+        for v in vals
     ]
     include = job.matrix.get("include")
     rows = rows or (list(include) if isinstance(include, list) else []) or [{}]
@@ -671,22 +788,36 @@ def _contexts(job: Job, event: Event) -> list[str]:
 
 
 def run_workflow(
-    filename: WorkflowFile, wfs: dict[WorkflowFile, Workflow], event: Event, fail: frozenset[str]
+    filename: WorkflowFile,
+    wfs: dict[WorkflowFile, Workflow],
+    event: Event,
+    fail: frozenset[str],
 ) -> dict[JobId, JobRun]:
     """Every job's outcome for `event`, failing the `workflow:job` keys in `fail`."""
     jobs = wfs[filename].jobs
     results: dict[JobId, JobRun] = {}
     pending = list(jobs)
     while pending:
-        ready = next((j for j in pending if all(n in results for n in jobs[j].needs)), None)
+        ready = next(
+            (j for j in pending if all(n in results for n in jobs[j].needs)), None
+        )
         if ready is None:
-            raise WorkflowError(f"{filename}: needs cycle or unknown job among {pending}")
+            raise WorkflowError(
+                f"{filename}: needs cycle or unknown job among {pending}"
+            )
         pending.remove(ready)
         job = jobs[ready]
         ok = all(results[n].result == Result.SUCCESS for n in job.needs)
-        status = Status(success=ok, failure=any(results[n].result == Result.FAILURE for n in job.needs))
+        status = Status(
+            success=ok,
+            failure=any(results[n].result == Result.FAILURE for n in job.needs),
+        )
         uses_status = isinstance(job.cond, str) and STATUS_FUNCTIONS.search(job.cond)
-        runs = _truthy(evaluate(job.cond, event.ctx(), status)) if job.cond is not None else True
+        runs = (
+            _truthy(evaluate(job.cond, event.ctx(), status))
+            if job.cond is not None
+            else True
+        )
         if not uses_status:
             runs = runs and ok  # Actions' implicit `success() &&`
         run = JobRun(filename, ready, Result.SKIPPED, _contexts(job, event))
@@ -706,10 +837,16 @@ def run_workflow(
                     continue
                 match step:
                     case Step(run=str(command)):
-                        env = {k: interpolate(v, event.ctx()) for k, v in step.env.items()}
+                        env = {
+                            k: interpolate(v, event.ctx()) for k, v in step.env.items()
+                        }
                         # Substitute the step's own env into `"$VAR"`, as the shell would.
                         run.commands.append(
-                            re.sub(r'"\$(\w+)"', lambda m: env.get(m.group(1), m.group(0)), command).strip()
+                            re.sub(
+                                r'"\$(\w+)"',
+                                lambda m, env=env: env.get(m.group(1), m.group(0)),
+                                command,
+                            ).strip()
                         )
                     case Step(uses=str(action)):
                         run.commands.append(f"uses {action}")
@@ -722,8 +859,14 @@ def run_workflow(
 Runs = dict[WorkflowFile, dict[JobId, JobRun]]
 
 
-def simulate(wfs: dict[WorkflowFile, Workflow], event: Event, fail: frozenset[str] = frozenset()) -> Runs:
-    return {f: run_workflow(f, wfs, event, fail) for f, wf in wfs.items() if triggered(wf, event)}
+def simulate(
+    wfs: dict[WorkflowFile, Workflow], event: Event, fail: frozenset[str] = frozenset()
+) -> Runs:
+    return {
+        f: run_workflow(f, wfs, event, fail)
+        for f, wf in wfs.items()
+        if triggered(wf, event)
+    }
 
 
 def _ran(runs: Runs, filename: WorkflowFile) -> list[JobId]:
@@ -769,23 +912,39 @@ AWAIT_INSTALL = 'bash scripts/await-registry-install.sh {registry} "$TARGET"'
 def release_pipeline(wfs: dict[WorkflowFile, Workflow]) -> list[str]:
     """Where release.yml or publish.yml's verify-windows no longer converge on their own."""
     bad = []
-    upload = wfs.get(WorkflowFile("release.yml"), Workflow(WorkflowFile(""), {}, {})).jobs.get(JobId("upload"))
+    upload = wfs.get(
+        WorkflowFile("release.yml"), Workflow(WorkflowFile(""), {}, {})
+    ).jobs.get(JobId("upload"))
     if upload is None:
         return ["release.yml has no `upload` job to publish the archives"]
-    ensured, uploaded = _first_line(upload, ENSURE_RELEASE), _first_line(upload, "gh release upload")
+    ensured, uploaded = (
+        _first_line(upload, ENSURE_RELEASE),
+        _first_line(upload, "gh release upload"),
+    )
     if ensured is None or uploaded is None or ensured > uploaded:
-        bad.append(f"release.yml:upload does not run `{ENSURE_RELEASE}` before `gh release upload`")
-    verify = wfs.get(WorkflowFile("publish.yml"), Workflow(WorkflowFile(""), {}, {})).jobs.get(JobId("verify-windows"))
+        bad.append(
+            f"release.yml:upload does not run `{ENSURE_RELEASE}` before `gh release upload`"
+        )
+    verify = wfs.get(
+        WorkflowFile("publish.yml"), Workflow(WorkflowFile(""), {}, {})
+    ).jobs.get(JobId("verify-windows"))
     if verify is None:
         return [*bad, "publish.yml has no `verify-windows` job"]
-    for registry, runs in (("pypi", "verify_bundled.py"), ("npm", "verify-bundled.mjs")):
+    for registry, runs in (
+        ("pypi", "verify_bundled.py"),
+        ("npm", "verify-bundled.mjs"),
+    ):
         command = AWAIT_INSTALL.format(registry=registry)
         step = next((st for st in verify.steps if st.run and command in st.run), None)
         waited, ran = _first_line(verify, command), _first_line(verify, runs)
         if step is None or waited is None or ran is None or waited > ran:
-            bad.append(f"publish.yml:verify-windows does not run `{command}` before {runs}")
+            bad.append(
+                f"publish.yml:verify-windows does not run `{command}` before {runs}"
+            )
         elif step.env.get("TARGET", "").replace(" ", "") != "${{matrix.target}}":
-            bad.append(f"publish.yml:verify-windows runs `{command}` without TARGET set to the matrix target")
+            bad.append(
+                f"publish.yml:verify-windows runs `{command}` without TARGET set to the matrix target"
+            )
     bad += [
         f"publish.yml:verify-windows overrides {key}; the install bound is the script's own default"
         for st in verify.steps
@@ -795,7 +954,10 @@ def release_pipeline(wfs: dict[WorkflowFile, Workflow]) -> list[str]:
     helper = (ROOT / "scripts" / "await-registry-install.sh").read_text()
     bad += [
         f"scripts/await-registry-install.sh no longer defaults to `{default}`; verify-windows' bound is 10 attempts 30 s apart"
-        for default in ("${SKILLTEST_REGISTRY_ATTEMPTS:-10}", "${SKILLTEST_REGISTRY_INTERVAL:-30}")
+        for default in (
+            "${SKILLTEST_REGISTRY_ATTEMPTS:-10}",
+            "${SKILLTEST_REGISTRY_INTERVAL:-30}",
+        )
         if default not in helper
     ]
     return bad
@@ -820,7 +982,7 @@ def violations(
         return ["ci.yml is missing: the gate has no workflow"]
     ci = wfs[WorkflowFile("ci.yml")]
     lives = live_suites(wfs)
-    no_release_commit = (*GATED_PUSH_WORKFLOWS, *lives)
+    no_release_commit = (*map(WorkflowFile, GATED_PUSH_WORKFLOWS), *lives)
     if not lives:
         bad.append(f"no live suite ({LIVE_GLOB}) exists to route")
 
@@ -832,7 +994,8 @@ def violations(
         if target not in provisioned
     ]
     bad += [
-        f"rust-toolchain.toml provisions {t}, which no build matrix names" for t in sorted(provisioned - set(built))
+        f"rust-toolchain.toml provisions {t}, which no build matrix names"
+        for t in sorted(provisioned - set(built))
     ]
 
     # Pull requests: the affected tier against an explicit base, every required
@@ -845,11 +1008,23 @@ def violations(
         pull_request("synchronize", changed=DOCS_CHANGE),
     ):
         runs = simulate(wfs, event)
-        reported = {c for wf in runs.values() for r in wf.values() if r.result != Result.SKIPPED for c in r.contexts}
+        reported = {
+            c
+            for wf in runs.values()
+            for r in wf.values()
+            if r.result != Result.SKIPPED
+            for c in r.contexts
+        }
         bad += [
-            f"{event.label}: required context `{c}` is not reported" for c in REQUIRED_CONTEXTS if c not in reported
+            f"{event.label}: required context `{c}` is not reported"
+            for c in REQUIRED_CONTEXTS
+            if c not in reported
         ]
-        bad += [f"{event.label}: live suite {live} is triggered" for live in lives if live in runs]
+        bad += [
+            f"{event.label}: live suite {live} is triggered"
+            for live in lives
+            if live in runs
+        ]
         for job_id, r in runs.get("ci.yml", {}).items():
             bad += [
                 f"{event.label}: ci.yml:{job_id} runs live suite {sub.workflow}"
@@ -863,34 +1038,53 @@ def violations(
                 f"{event.label}: ci.yml `check` does not run the affected tier (`just check affected`); ran {cmds}"
             )
         if "uses nrwl/nx-set-shas@v4" not in cmds:
-            bad.append(f"{event.label}: ci.yml `check` derives no explicit NX_BASE (nx-set-shas) before `just check`")
+            bad.append(
+                f"{event.label}: ci.yml `check` derives no explicit NX_BASE (nx-set-shas) before `just check`"
+            )
     # No required-context job may wait on a live suite.
     for job_id in (JobId("check"), JobId("llmlint")):
         for n in _needs_closure(ci, job_id):
             if any((ci.jobs[n].uses or "").endswith(live) for live in lives):
-                bad.append(f"ci.yml:{job_id} (a required context) needs live suite job {n}")
+                bad.append(
+                    f"ci.yml:{job_id} (a required context) needs live suite job {n}"
+                )
 
     # An ordinary push to main: the sweep, every live suite, then the release.
     feat = push_main("feat: something (#99)")
     runs = simulate(wfs, feat)
     check = runs.get("ci.yml", {}).get("check")
-    if not check or check.result != Result.SUCCESS or "just check all" not in check.commands:
-        bad.append(f"{feat.label}: ci.yml `check` does not run the full sweep (`just check all`)")
+    if (
+        not check
+        or check.result != Result.SUCCESS
+        or "just check all" not in check.commands
+    ):
+        bad.append(
+            f"{feat.label}: ci.yml `check` does not run the full sweep (`just check all`)"
+        )
     live_jobs = {
         sub.workflow: f"{sub.workflow}:{sub.job}"
         for r in runs.get("ci.yml", {}).values()
         for sub in r.called.values()
         if sub.workflow in lives and sub.result == Result.SUCCESS
     }
-    bad += [f"{feat.label}: live suite {live} does not run" for live in lives if live not in live_jobs]
+    bad += [
+        f"{feat.label}: live suite {live} does not run"
+        for live in lives
+        if live not in live_jobs
+    ]
     release = runs.get("ci.yml", {}).get("release")
     released = release is not None and any(
-        s.workflow == "semantic-release.yml" and s.result == Result.SUCCESS for s in release.called.values()
+        s.workflow == "semantic-release.yml" and s.result == Result.SUCCESS
+        for s in release.called.values()
     )
     if not released:
-        bad.append(f"{feat.label}: the release (semantic-release.yml) does not run after a green sweep")
+        bad.append(
+            f"{feat.label}: the release (semantic-release.yml) does not run after a green sweep"
+        )
     if "semantic-release.yml" in runs:
-        bad.append(f"{feat.label}: semantic-release.yml is triggered directly, not after the sweep")
+        bad.append(
+            f"{feat.label}: semantic-release.yml is triggered directly, not after the sweep"
+        )
     # Which ci.yml job calls each live suite, so an advisory one is named by its job.
     caller = {
         sub.workflow: job_id
@@ -898,7 +1092,9 @@ def violations(
         for sub in r.called.values()
         if sub.workflow in lives
     }
-    gating = [job for wf, job in live_jobs.items() if caller.get(wf) not in ADVISORY_LIVE]
+    gating = [
+        job for wf, job in live_jobs.items() if caller.get(wf) not in ADVISORY_LIVE
+    ]
     for broken in ["ci.yml:check", *gating]:
         r = simulate(wfs, feat, frozenset({broken})).get("ci.yml", {}).get("release")
         if r is not None and r.result != Result.SKIPPED:
@@ -908,19 +1104,31 @@ def violations(
         if suite is None or suite not in live_jobs:
             bad.append(f"advisory ci.yml:{advisory} calls no live suite that runs")
             continue
-        r = simulate(wfs, feat, frozenset({live_jobs[suite]})).get("ci.yml", {}).get("release")
+        r = (
+            simulate(wfs, feat, frozenset({live_jobs[suite]}))
+            .get("ci.yml", {})
+            .get("release")
+        )
         ok = r is not None and any(
-            s.workflow == "semantic-release.yml" and s.result == Result.SUCCESS for s in r.called.values()
+            s.workflow == "semantic-release.yml" and s.result == Result.SUCCESS
+            for s in r.called.values()
         )
         if not ok:
-            bad.append(f"{feat.label}: with advisory ci.yml:{advisory} failing, the release does not run")
+            bad.append(
+                f"{feat.label}: with advisory ci.yml:{advisory} failing, the release does not run"
+            )
 
     # The one manual lever: a person may release main's head by hand.
     lever = WorkflowFile("semantic-release.yml")
     if not _ran(simulate(wfs, dispatch(lever)), lever):
-        bad.append("workflow_dispatch semantic-release.yml: the manual release lever does not run on main")
+        bad.append(
+            "workflow_dispatch semantic-release.yml: the manual release lever does not run on main"
+        )
     elsewhere = Event(
-        f"workflow_dispatch {lever} on a feature branch", "workflow_dispatch", "refs/heads/topic", dispatch=lever
+        f"workflow_dispatch {lever} on a feature branch",
+        "workflow_dispatch",
+        "refs/heads/topic",
+        dispatch=lever,
     )
     if _ran(simulate(wfs, elsewhere), lever):
         bad.append(f"{elsewhere.label}: the manual release lever runs off main")
@@ -928,7 +1136,11 @@ def violations(
     # The release commit: nothing gated again; the tag still fires the builds.
     rel = push_main("chore(release): 0.13.0 [bot]")
     runs = simulate(wfs, rel)
-    bad += [f"{rel.label}: {wf} runs {_ran(runs, wf)}" for wf in no_release_commit if _ran(runs, wf)]
+    bad += [
+        f"{rel.label}: {wf} runs {_ran(runs, wf)}"
+        for wf in no_release_commit
+        if _ran(runs, wf)
+    ]
     for wf, rs in runs.items():
         bad += [
             f"{rel.label}: {wf}:{r.job} calls a workflow"
@@ -937,11 +1149,23 @@ def violations(
         ]
     tag = push_tag("v0.13.0")
     runs = simulate(wfs, tag)
-    bad += [f"{tag.label}: {wf} does not run" for wf in ("publish.yml",) if not _ran(runs, wf)]
-    bad += [f"{tag.label}: {wf} runs on the tag" for wf in no_release_commit if _ran(runs, wf)]
+    bad += [
+        f"{tag.label}: {wf} does not run"
+        for wf in (WorkflowFile("publish.yml"),)
+        if not _ran(runs, wf)
+    ]
+    bad += [
+        f"{tag.label}: {wf} runs on the tag"
+        for wf in no_release_commit
+        if _ran(runs, wf)
+    ]
 
     # Each live suite is still runnable by hand.
-    bad += [f"{dispatch(live).label}: does not run" for live in lives if not _ran(simulate(wfs, dispatch(live)), live)]
+    bad += [
+        f"{dispatch(live).label}: does not run"
+        for live in lives
+        if not _ran(simulate(wfs, dispatch(live)), live)
+    ]
     return bad
 
 
@@ -949,7 +1173,7 @@ def violations(
 # bare `on` key as True), each of which the contract must reject.
 class Mutation(NamedTuple):
     label: str
-    apply: Callable[[dict], None]
+    apply: Callable[[dict], object]
 
 
 def _drop_step(job: dict, needle: str) -> None:
@@ -973,13 +1197,17 @@ def _retarget(job: dict, target: str) -> None:
 FORK_GUARD = "github.event.pull_request.head.repo.full_name == github.repository"
 MUTATIONS: tuple[Mutation, ...] = (
     Mutation(
-        "a live suite triggered on pull_request", lambda d: d["e2e-claude.yml"][True].update({"pull_request": None})
+        "a live suite triggered on pull_request",
+        lambda d: d["e2e-claude.yml"][True].update({"pull_request": None}),
     ),
     Mutation(
         "the release not waiting on one live suite",
         lambda d: _jobs(d, "ci.yml")["release"]["needs"].remove("live-qwen"),
     ),
-    Mutation("the release not waiting on the sweep", lambda d: _jobs(d, "ci.yml")["release"]["needs"].remove("check")),
+    Mutation(
+        "the release not waiting on the sweep",
+        lambda d: _jobs(d, "ci.yml")["release"]["needs"].remove("check"),
+    ),
     Mutation(
         "the release waiting on the advisory copilot suite",
         lambda d: _jobs(d, "ci.yml")["release"]["needs"].append("live-copilot"),
@@ -987,7 +1215,11 @@ MUTATIONS: tuple[Mutation, ...] = (
     Mutation(
         "the manual release lever without its main-branch guard",
         lambda d: _jobs(d, "semantic-release.yml")["release"].update(
-            {"if": _jobs(d, "semantic-release.yml")["release"]["if"].replace("github.ref == 'refs/heads/main' &&", "")}
+            {
+                "if": _jobs(d, "semantic-release.yml")["release"]["if"].replace(
+                    "github.ref == 'refs/heads/main' &&", ""
+                )
+            }
         ),
     ),
     Mutation(
@@ -995,13 +1227,24 @@ MUTATIONS: tuple[Mutation, ...] = (
         lambda d: d["semantic-release.yml"][True].pop("workflow_dispatch"),
     ),
     Mutation(
-        "bundle-smoke without the release-commit guard", lambda d: _jobs(d, "bundle-smoke.yml")["smoke"].pop("if")
+        "bundle-smoke without the release-commit guard",
+        lambda d: _jobs(d, "bundle-smoke.yml")["smoke"].pop("if"),
     ),
-    Mutation("ci's check running on the release commit", lambda d: _jobs(d, "ci.yml")["check"].update({"if": "true"})),
-    Mutation("no explicit NX_BASE on a pull request", lambda d: _drop_step(_jobs(d, "ci.yml")["check"], "nx-set-shas")),
-    Mutation("the sweep tier dropped at merge-to-main", lambda d: _set_tier(_jobs(d, "ci.yml")["check"], "affected")),
     Mutation(
-        "llmlint skipped on a fork pull request", lambda d: _jobs(d, "ci.yml")["llmlint"].update({"if": FORK_GUARD})
+        "ci's check running on the release commit",
+        lambda d: _jobs(d, "ci.yml")["check"].update({"if": "true"}),
+    ),
+    Mutation(
+        "no explicit NX_BASE on a pull request",
+        lambda d: _drop_step(_jobs(d, "ci.yml")["check"], "nx-set-shas"),
+    ),
+    Mutation(
+        "the sweep tier dropped at merge-to-main",
+        lambda d: _set_tier(_jobs(d, "ci.yml")["check"], "affected"),
+    ),
+    Mutation(
+        "llmlint skipped on a fork pull request",
+        lambda d: _jobs(d, "ci.yml")["llmlint"].update({"if": FORK_GUARD}),
     ),
     Mutation(
         "a required context needing a live suite",
@@ -1011,18 +1254,28 @@ MUTATIONS: tuple[Mutation, ...] = (
         "a required context behind a path filter",
         lambda d: d["ci.yml"][True].update({"pull_request": {"paths": ["crates/**"]}}),
     ),
-    Mutation("semantic-release triggered on push", lambda d: d["semantic-release.yml"].update({True: {"push": None}})),
     Mutation(
-        "a new live suite ci.yml never calls", lambda d: d.update({"e2e-new.yml": copy.deepcopy(d["e2e-codex.yml"])})
+        "semantic-release triggered on push",
+        lambda d: d["semantic-release.yml"].update({True: {"push": None}}),
+    ),
+    Mutation(
+        "a new live suite ci.yml never calls",
+        lambda d: d.update({"e2e-new.yml": copy.deepcopy(d["e2e-codex.yml"])}),
     ),
     Mutation(
         "a release target the toolchain lacks",
-        lambda d: _retarget(_jobs(d, "publish.yml")["binaries"], "riscv64gc-unknown-linux-gnu"),
+        lambda d: _retarget(
+            _jobs(d, "publish.yml")["binaries"], "riscv64gc-unknown-linux-gnu"
+        ),
     ),
     Mutation(
         "a live suite reaching nx before installing the workspace",
         lambda d: _jobs(d, "e2e-judge-api.yml")["live"].update(
-            steps=[s for s in _jobs(d, "e2e-judge-api.yml")["live"]["steps"] if "bootstrap" not in s.get("run", "")]
+            steps=[
+                s
+                for s in _jobs(d, "e2e-judge-api.yml")["live"]["steps"]
+                if "bootstrap" not in s.get("run", "")
+            ]
         ),
     ),
     Mutation(
@@ -1036,7 +1289,13 @@ MUTATIONS: tuple[Mutation, ...] = (
     Mutation(
         "verify-windows installing from npm without waiting on the platform package",
         lambda d: [
-            s.update({"run": s["run"].replace(AWAIT_INSTALL.format(registry="npm"), "npm install #")})
+            s.update(
+                {
+                    "run": s["run"].replace(
+                        AWAIT_INSTALL.format(registry="npm"), "npm install #"
+                    )
+                }
+            )
             for s in _jobs(d, "publish.yml")["verify-windows"]["steps"]
             if "run" in s
         ],
@@ -1060,7 +1319,9 @@ MUTATIONS: tuple[Mutation, ...] = (
 )
 
 
-def blind_spots(raw: dict[str, object], provisioned: set[str], recipes: frozenset[str]) -> list[str]:
+def blind_spots(
+    raw: dict[str, object], provisioned: set[str], recipes: frozenset[str]
+) -> list[str]:
     """The mutations the contract fails to reject."""
     blind = []
     for mutation in MUTATIONS:
@@ -1089,12 +1350,16 @@ def report(wfs: dict[WorkflowFile, Workflow]) -> None:
         print(f"== {event.label}")
         for wf, rs in simulate(wfs, event).items():
             for r in rs.values():
-                called = "".join(f" -> {s.workflow}:{s.job} {s.result}" for s in r.called.values())
+                called = "".join(
+                    f" -> {s.workflow}:{s.job} {s.result}" for s in r.called.values()
+                )
                 cmd = next((c for c in r.commands if c.startswith("just check")), "")
                 print(f"  {wf + ':' + r.job:<34} {r.result:<8} {cmd}{called}")
     feat = push_main("feat: something (#99)")
     for broken in ("ci.yml:check", "e2e-qwen.yml:live"):
-        r = simulate(wfs, feat, frozenset({broken}))[WorkflowFile("ci.yml")][JobId("release")]
+        r = simulate(wfs, feat, frozenset({broken}))[WorkflowFile("ci.yml")][
+            JobId("release")
+        ]
         print(f"== {feat.label}, {broken} induced to fail: ci.yml:release {r.result}")
 
 
@@ -1102,11 +1367,29 @@ def report(wfs: dict[WorkflowFile, Workflow]) -> None:
 
 
 def main(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(prog="check-workflow-routing", description=__doc__.splitlines()[0])
-    parser.add_argument("--report", action="store_true", help="also print the routing table for each event")
-    parser.add_argument("--workflows", type=Path, default=WORKFLOWS, help="workflow directory (default: the repo's)")
-    parser.add_argument("--toolchain", type=Path, default=TOOLCHAIN, help="rust-toolchain.toml (default: the repo's)")
-    parser.add_argument("--justfile", type=Path, default=JUSTFILE, help="justfile (default: the repo's)")
+    parser = argparse.ArgumentParser(
+        prog="check-workflow-routing", description=__doc__.splitlines()[0]
+    )
+    parser.add_argument(
+        "--report",
+        action="store_true",
+        help="also print the routing table for each event",
+    )
+    parser.add_argument(
+        "--workflows",
+        type=Path,
+        default=WORKFLOWS,
+        help="workflow directory (default: the repo's)",
+    )
+    parser.add_argument(
+        "--toolchain",
+        type=Path,
+        default=TOOLCHAIN,
+        help="rust-toolchain.toml (default: the repo's)",
+    )
+    parser.add_argument(
+        "--justfile", type=Path, default=JUSTFILE, help="justfile (default: the repo's)"
+    )
     args = parser.parse_args(argv)
     try:
         raw = load_raw(args.workflows)
@@ -1118,10 +1401,16 @@ def main(argv: list[str]) -> int:
         problems = violations(wfs, provisioned, recipes)
         blind = [] if problems else blind_spots(raw, provisioned, recipes)
     except (OSError, yaml.YAMLError, tomllib.TOMLDecodeError, WorkflowError) as exc:
-        print(f"check-workflow-routing: cannot model the workflows: {exc}; {FIX}", file=sys.stderr)
+        print(
+            f"check-workflow-routing: cannot model the workflows: {exc}; {FIX}",
+            file=sys.stderr,
+        )
         return 2
     if problems:
-        print(f"check-workflow-routing: {len(problems)} routing violation(s):", file=sys.stderr)
+        print(
+            f"check-workflow-routing: {len(problems)} routing violation(s):",
+            file=sys.stderr,
+        )
         for p in problems:
             print(f"  - {p}", file=sys.stderr)
         print(f"  {FIX}", file=sys.stderr)

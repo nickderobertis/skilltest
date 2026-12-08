@@ -37,19 +37,19 @@
     "lint": {
       "executor": "nx:run-commands",
       "options": {
-        "command": "uv run --no-sync shellcheck .github/setup-screencomp.sh"
+        "command": "uv run --no-sync shellcheck .github/setup-screencomp.sh && uv run --no-sync ruff check .github/*.py"
       }
     },
     "format-check": {
       "executor": "nx:run-commands",
       "options": {
-        "command": "uv run --no-sync shfmt -d .github/setup-screencomp.sh && bunx biome format .github/*.mjs .github/tests/*.mjs .github/package.json .github/reusable-workflows.json .github/project.json"
+        "command": "uv run --no-sync shfmt -d .github/setup-screencomp.sh && uv run --no-sync ruff format --check .github/*.py && bunx biome format .github/*.mjs .github/tests/*.mjs .github/package.json .github/reusable-workflows.json .github/project.json"
       }
     },
     "typecheck": {
       "executor": "nx:run-commands",
       "options": {
-        "command": "bunx tsc -p .github/tsconfig.json"
+        "command": "bunx tsc -p .github/tsconfig.json && uv run --no-sync ty check .github/*.py"
       }
     },
     "budgets": {
@@ -65,7 +65,7 @@
     "format": {
       "executor": "nx:run-commands",
       "options": {
-        "command": "uv run --no-sync shfmt -w .github/setup-screencomp.sh"
+        "command": "uv run --no-sync shfmt -w .github/setup-screencomp.sh && uv run --no-sync ruff format .github/*.py"
       }
     }
   }

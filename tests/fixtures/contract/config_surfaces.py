@@ -1,5 +1,6 @@
 # llmlint: ignore-file[new_code_lands_in_a_project] This shared fixture implementation belongs to skilltest-contract through its explicit tests/fixtures/contract named input; the dispatch requires shared config fixtures rather than a new unrelated project.
 """Schema-derived surface examples. Arrays are leaves; objects/variants recurse."""
+
 from __future__ import annotations
 
 from typing import Any, NamedTuple
@@ -24,8 +25,12 @@ def examples(schema: dict[str, Any]) -> list[SurfaceExample]:
         node = dereference(node)
         match node:
             case {"oneOf": branches} | {"anyOf": branches} | {"allOf": branches}:
-                return [part for child in branches for part in variants(child)
-                        if part.get("type") != "null"]
+                return [
+                    part
+                    for child in branches
+                    for part in variants(child)
+                    if part.get("type") != "null"
+                ]
             case _:
                 return [node]
 
@@ -43,7 +48,10 @@ def examples(schema: dict[str, Any]) -> list[SurfaceExample]:
             return node["default"]
         match kind:
             case "object":
-                return {key: sample(value) for key, value in node.get("properties", {}).items()}
+                return {
+                    key: sample(value)
+                    for key, value in node.get("properties", {}).items()
+                }
             case "array":
                 return []
             case "boolean":
@@ -61,12 +69,15 @@ def examples(schema: dict[str, Any]) -> list[SurfaceExample]:
                 parent = sample(variant)
                 for key, child in variant["properties"].items():
                     path = f"{prefix}.{key}" if prefix else key
-                    walk(child, path, {**context, prefix: parent} if prefix else context)
+                    walk(
+                        child, path, {**context, prefix: parent} if prefix else context
+                    )
             else:
                 output.append(SurfaceExample(prefix, sample(variant), context))
 
     walk(schema, "", {})
     return output
+
 
 if __name__ == "__main__":
     import json

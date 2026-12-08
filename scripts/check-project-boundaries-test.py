@@ -47,8 +47,13 @@ class Fixture:
         """The graph's `nodes` and `dependencies`, in the shape `nx graph --file` writes."""
         deps: Deps = {name: [] for name in self.tags}
         for edge in self.edges:
-            deps.setdefault(edge.source, []).append({"source": edge.source, "target": edge.target, "type": "implicit"})
-        nodes: Nodes = {name: {"type": "lib", "data": {"root": name, "tags": list(t)}} for name, t in self.tags.items()}
+            deps.setdefault(edge.source, []).append(
+                {"source": edge.source, "target": edge.target, "type": "implicit"}
+            )
+        nodes: Nodes = {
+            name: {"type": "lib", "data": {"root": name, "tags": list(t)}}
+            for name, t in self.tags.items()
+        }
         return nodes, deps
 
     def nx_json(self) -> dict[str, object]:
@@ -58,7 +63,9 @@ class Fixture:
         return replace(self, tags={**self.tags, ProjectId(name): tags})
 
     def with_edge(self, source: str, target: str) -> Fixture:
-        return replace(self, edges=(*self.edges, Edge(ProjectId(source), ProjectId(target))))
+        return replace(
+            self, edges=(*self.edges, Edge(ProjectId(source), ProjectId(target)))
+        )
 
 
 def _p(name: str) -> ProjectId:
@@ -79,7 +86,9 @@ CLEAN = Fixture(
         Edge(_p("cli"), _p("core")),
         Edge(_p("sdk"), _p("cli")),
         Edge(_p("sdk"), _p("contract")),
-        Edge(_p("sdk"), _p("npm:left-pad")),  # an external node, not a project here: skipped
+        Edge(
+            _p("sdk"), _p("npm:left-pad")
+        ),  # an external node, not a project here: skipped
         Edge(_p("plugin"), _p("sdk")),
         Edge(_p("cli-e2e"), _p("cli")),
         Edge(_p("live"), _p("cli")),
@@ -122,32 +131,97 @@ def cases() -> list[Case]:
     deps["cli"] = [{"source": "cli", "target": "ghost", "type": "implicit"}]
     unknown_target = nx_json(nodes, deps)
     return [
-        graph_case("a clean graph", CLEAN.nx_json(), 0, "7 projects within their boundaries"),
         graph_case(
-            "contract -> app", CLEAN.with_edge("contract", "cli").nx_json(), 1, "contract (type:contract) -> cli"
+            "a clean graph", CLEAN.nx_json(), 0, "7 projects within their boundaries"
         ),
-        graph_case("lib -> live", CLEAN.with_edge("core", "live").nx_json(), 1, "core (type:lib) -> live (type:live)"),
-        graph_case("app -> e2e", CLEAN.with_edge("cli", "cli-e2e").nx_json(), 1, "cli (type:app) -> cli-e2e"),
+        graph_case(
+            "contract -> app",
+            CLEAN.with_edge("contract", "cli").nx_json(),
+            1,
+            "contract (type:contract) -> cli",
+        ),
+        graph_case(
+            "lib -> live",
+            CLEAN.with_edge("core", "live").nx_json(),
+            1,
+            "core (type:lib) -> live (type:live)",
+        ),
+        graph_case(
+            "app -> e2e",
+            CLEAN.with_edge("cli", "cli-e2e").nx_json(),
+            1,
+            "cli (type:app) -> cli-e2e",
+        ),
         graph_case(
             "e2e -> the sdk and plugin it drives",
             CLEAN.with_edge("cli-e2e", "sdk").with_edge("cli-e2e", "plugin").nx_json(),
             0,
             "7 projects within their boundaries",
         ),
-        graph_case("e2e -> live", CLEAN.with_edge("cli-e2e", "live").nx_json(), 1, "cli-e2e (type:e2e) -> live"),
-        graph_case("missing lang tag", CLEAN.with_tags("core", "type:lib").nx_json(), 1, "exactly one `lang:*` tag"),
-        graph_case("two type tags", CLEAN.with_tags("core", "type:lib", "type:app", "lang:rust").nx_json(), 1, "has 2"),
-        graph_case("unknown type", CLEAN.with_tags("core", "type:utils", "lang:rust").nx_json(), 1, "`type:utils`"),
         graph_case(
-            "not a graph", {"nodes": {}}, 2, "top level must be an object with `graph.nodes` and `graph.dependencies`"
+            "e2e -> live",
+            CLEAN.with_edge("cli-e2e", "live").nx_json(),
+            1,
+            "cli-e2e (type:e2e) -> live",
         ),
-        graph_case("a node without data", broken_node, 2, "node `core` needs a `data` object"),
-        graph_case("a graph without dependencies", missing_deps, 2, "`graph.dependencies` objects"),
-        graph_case("edges from an unknown node", stray_source, 2, "`ghost`, which is not a node"),
-        graph_case("an edge without a target", no_target, 2, "an edge of `cli` has no string `target`"),
-        graph_case("an edge to an unknown node", unknown_target, 2, "targets `ghost`, which is neither a node"),
+        graph_case(
+            "missing lang tag",
+            CLEAN.with_tags("core", "type:lib").nx_json(),
+            1,
+            "exactly one `lang:*` tag",
+        ),
+        graph_case(
+            "two type tags",
+            CLEAN.with_tags("core", "type:lib", "type:app", "lang:rust").nx_json(),
+            1,
+            "has 2",
+        ),
+        graph_case(
+            "unknown type",
+            CLEAN.with_tags("core", "type:utils", "lang:rust").nx_json(),
+            1,
+            "`type:utils`",
+        ),
+        graph_case(
+            "not a graph",
+            {"nodes": {}},
+            2,
+            "top level must be an object with `graph.nodes` and `graph.dependencies`",
+        ),
+        graph_case(
+            "a node without data", broken_node, 2, "node `core` needs a `data` object"
+        ),
+        graph_case(
+            "a graph without dependencies",
+            missing_deps,
+            2,
+            "`graph.dependencies` objects",
+        ),
+        graph_case(
+            "edges from an unknown node",
+            stray_source,
+            2,
+            "`ghost`, which is not a node",
+        ),
+        graph_case(
+            "an edge without a target",
+            no_target,
+            2,
+            "an edge of `cli` has no string `target`",
+        ),
+        graph_case(
+            "an edge to an unknown node",
+            unknown_target,
+            2,
+            "targets `ghost`, which is neither a node",
+        ),
         Case("invalid JSON", "{not json", 2, "cannot read the nx graph"),
-        Case("no graph argument", None, 2, "usage: check-project-boundaries.py <nx-graph.json>"),
+        Case(
+            "no graph argument",
+            None,
+            2,
+            "usage: check-project-boundaries.py <nx-graph.json>",
+        ),
     ]
 
 
@@ -157,7 +231,10 @@ def main() -> None:
         with tempfile.TemporaryDirectory() as tmp:
             for case in all_cases:
                 out = run(case, Path(tmp))
-                if out.returncode != case.exit_code or case.needle not in out.stdout + out.stderr:
+                if (
+                    out.returncode != case.exit_code
+                    or case.needle not in out.stdout + out.stderr
+                ):
                     sys.exit(
                         f"check-project-boundaries-test: {case.label}: expected exit {case.exit_code} naming "
                         f"{case.needle!r}, got exit {out.returncode}:\n{out.stdout}{out.stderr}\n{FIX}"
@@ -167,7 +244,9 @@ def main() -> None:
             f"check-project-boundaries-test: cannot stage or run the checker: {exc}; "
             "check that $TMPDIR is writable and python3 can run scripts/check-project-boundaries.py"
         )
-    print(f"check-project-boundaries-test: {len(all_cases)} cases (clean, violations, malformed input) behave")
+    print(
+        f"check-project-boundaries-test: {len(all_cases)} cases (clean, violations, malformed input) behave"
+    )
 
 
 if __name__ == "__main__":

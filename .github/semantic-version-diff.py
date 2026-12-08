@@ -36,13 +36,13 @@ UV_MEMBERS = {
 
 def table(value: object, where: str) -> dict:
     if not isinstance(value, dict):
-        raise ValueError(f"{where} must be a table")
+        raise TypeError(f"{where} must be a table")
     return value
 
 
 def records(value: object, where: str) -> list[dict]:
     if not isinstance(value, list):
-        raise ValueError(f"{where} must be an array")
+        raise TypeError(f"{where} must be an array")
     return [table(item, where) for item in value]
 
 
@@ -77,7 +77,7 @@ def main() -> None:
             for package in records(doc.get("package"), "package"):
                 name = package.get("name")
                 if not isinstance(name, str):
-                    raise ValueError("package name must be a string")
+                    raise TypeError("package name must be a string")
                 if name in CARGO_MEMBERS and "source" not in package:
                     erase(package)
         case "sdks/python/pyproject.toml" | "plugins/pytest/pyproject.toml":
@@ -123,7 +123,7 @@ def main() -> None:
                 for dep in records(metadata.get("requires-dist", []), "requires-dist"):
                     specifier = dep.get("specifier", "")
                     if not isinstance(specifier, str):
-                        raise ValueError("dependency specifier must be a string")
+                        raise TypeError("dependency specifier must be a string")
                     if (
                         dep.get("name") == "skilltest-sdk"
                         and "skilltest-sdk" in local
