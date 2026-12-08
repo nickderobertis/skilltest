@@ -88,16 +88,16 @@ fn multi_turn_stops_at_done_condition() {
     assert_eq!(roles, ["user", "assistant", "user", "assistant"]);
 }
 
-/// A multi-turn case with no cap of its own (and no done condition), so the
-/// run's `max_turns` setting alone decides where the conversation stops.
-fn uncapped_multiturn_case(tag: &str, case_cap: Option<u32>) -> PathBuf {
+/// A multi-turn case with no done condition, so only a turn cap stops it: the
+/// case's own `max_turns` when `case_cap` supplies one, else the run's setting.
+fn multiturn_case(tag: &str, case_cap: Option<u32>) -> PathBuf {
     let dir = fresh_dir(tag);
     let cap = case_cap.map_or(String::new(), |n| format!("  max_turns: {n}\n"));
-    let path = dir.join("uncapped.yaml");
+    let path = dir.join("multiturn.yaml");
     std::fs::write(
         &path,
         format!(
-            "name: uncapped\nskill: {}\ninput: hello\nuser:\n  persona: \"say: go on\"\n{cap}\
+            "name: multiturn\nskill: {}\ninput: hello\nuser:\n  persona: \"say: go on\"\n{cap}\
              evals:\n  - type: boolean\n    name: confirms\n    \
              criterion: \"the reply states the appointment is `confirmed`\"\n",
             fixtures().join("skills/greeter").display()
@@ -112,7 +112,7 @@ fn max_turns_flag_caps_a_case_without_its_own_cap() {
     for n in [1, 3] {
         let n_arg = n.to_string();
         let out = run_case(
-            uncapped_multiturn_case(&format!("maxturns-{n}"), None),
+            multiturn_case(&format!("maxturns-{n}"), None),
             &["--format", "json", "--max-turns", &n_arg],
         );
         assert!(
@@ -127,7 +127,7 @@ fn max_turns_flag_caps_a_case_without_its_own_cap() {
 #[test]
 fn a_cases_own_max_turns_wins_over_the_flag() {
     let out = run_case(
-        uncapped_multiturn_case("maxturns-case", Some(2)),
+        multiturn_case("maxturns-case", Some(2)),
         &["--format", "json", "--max-turns", "4"],
     );
     assert!(out.status.success());
@@ -137,7 +137,7 @@ fn a_cases_own_max_turns_wins_over_the_flag() {
 #[test]
 fn a_non_numeric_max_turns_is_a_usage_error_before_any_run() {
     let out = run_case(
-        uncapped_multiturn_case("maxturns-bad", None),
+        multiturn_case("maxturns-bad", None),
         &["--format", "json", "--max-turns", "many"],
     );
     assert_eq!(out.status.code(), Some(2));
