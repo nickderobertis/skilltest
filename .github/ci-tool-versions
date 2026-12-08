@@ -1,0 +1,17 @@
+# Every tool a generated workflow installs, at its exact version. Each job reads this file
+# into its step outputs and installs from them, and it is an input of every cached target,
+# so a cached result names the tools that proved it: a bump re-runs what they ran.
+# Each version exists on every runner the workflows install it on; rust-toolchain.toml holds
+# the compiler. Comments start a line, and every other line is NAME=VERSION.
+just=1.59.0
+bun=1.4.4
+claude-code=2.1.319
+llmlint-cli=0.4.12
+onevcs-cli=0.57.6
+onebudgetspec-cli=0.2.0
+cargo-deny=0.20.2
+cargo-hack=0.6.46
+cargo-llvm-cov=0.9.1
+cargo-nextest=0.9.150
+release-plz=0.4.3
+screencomp=v0.4.8

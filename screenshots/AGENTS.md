@@ -2,8 +2,8 @@
 
 Deterministic SVG screenshots of skilltest's **real** CLI output, gated by
 [screencomp](https://github.com/nickderobertis/screencomp). Informational —
-**never part of `just check` or the CI gate**; the `Visual docs` workflow
-(`.github/workflows/visual-docs.yml`) owns the comparison on PRs.
+**never part of `just check`**; the visual-docs steps of `ci.yml`'s `lint` job
+own the comparison on PRs.
 
 ## What it is
 
@@ -77,8 +77,7 @@ lane and baseline cover everyone — the SVG only changes when the output's
 ## Outputs
 
 - `shots/current/<arch>/captures.json` + the SVGs — the capture screencomp reads
-  (gitignored; regenerated). `$SHOTS_OUT` overrides the directory; the reusable
-  workflow exports it per arch lane.
+  (gitignored; regenerated). `$SHOTS_OUT` overrides the directory.
 - `shots/baseline/<arch>.json` — the committed digest baseline (no images).
 - `docs/screenshots/*.svg` — the committed copies embedded in the README.
 

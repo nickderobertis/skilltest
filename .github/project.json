@@ -1,8 +1,28 @@
 {
   "name": "github-workflows",
-  "tags": ["type:contract", "lang:typescript"],
+  "tags": ["type:contract", "lang:typescript", "host:posix"],
   "namedInputs": {
     "default": [
+      "{projectRoot}/**/*",
+      "!{projectRoot}/telemetry/**/*",
+      "{workspaceRoot}/release-platforms.toml",
+      "{workspaceRoot}/release-targets.toml",
+      "{workspaceRoot}/screencomp.toml",
+      "{workspaceRoot}/scripts/check-workflow-routing*",
+      "{workspaceRoot}/scripts/check-release-targets*",
+      "{workspaceRoot}/scripts/stage-release-product.sh",
+      "{workspaceRoot}/scripts/check-release-identity.sh",
+      "{workspaceRoot}/scripts/stage-and-verify-release-product.py",
+      "{workspaceRoot}/scripts/verify-release-archive*",
+      "{workspaceRoot}/scripts/verify-staged-archives.sh",
+      "{workspaceRoot}/scripts/release-checksums.txt",
+      "{workspaceRoot}/scripts/await-registry-install.sh",
+      "{workspaceRoot}/scripts/ensure-github-release.sh",
+      "{workspaceRoot}/scripts/set-version.sh",
+      "{workspaceRoot}/scripts/smoke-*-bundle.sh"
+    ],
+    "testInputs": [
+      "npmTestInputs",
       "{projectRoot}/**/*",
       "!{projectRoot}/telemetry/**/*",
       "{workspaceRoot}/release-platforms.toml",
@@ -35,13 +55,26 @@
       },
       "metadata": {
         "description": "The journeys run real Git, classifier and carrier subprocesses. llmlint: ignore-end[shell_test_tiers_stay_split]"
-      }
+      },
+      "inputs": [
+        "default",
+        "^production",
+        {
+          "runtime": "node -p process.platform"
+        }
+      ]
     },
     "lint": {
       "executor": "nx:run-commands",
       "options": {
         "command": "uv run --no-sync shellcheck .github/setup-screencomp.sh && uv run --no-sync ruff check .github/*.py"
-      }
+      },
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/.github/ci-tool-versions",
+        "{workspaceRoot}/rust-toolchain.toml"
+      ]
     },
     "format-check": {
       "executor": "nx:run-commands",
@@ -53,7 +86,13 @@
       "executor": "nx:run-commands",
       "options": {
         "command": "bunx tsc -p .github/tsconfig.json && uv run --no-sync ty check .github/*.py"
-      }
+      },
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/.github/ci-tool-versions",
+        "{workspaceRoot}/rust-toolchain.toml"
+      ]
     },
     "budgets": {
       "metadata": {
@@ -63,7 +102,16 @@
       "dependsOn": ["test"],
       "options": {
         "command": "bunx onebudgetspec check .github/budgets.yaml"
-      }
+      },
+      "inputs": [
+        "default",
+        "^production",
+        {
+          "runtime": "node -p process.platform"
+        },
+        "{workspaceRoot}/.github/ci-tool-versions",
+        "{workspaceRoot}/rust-toolchain.toml"
+      ]
     },
     "format": {
       "executor": "nx:run-commands",

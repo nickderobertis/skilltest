@@ -46,8 +46,6 @@ staged=(
   sdks/typescript/platforms/cli-win32-arm64/package.json
   release-platforms.toml
   .github/workflows/release.yml
-  .github/workflows/windows-build.yml
-  .github/workflows/bundle-smoke.yml
   scripts/build-python-dist.sh
   scripts/build-python-wheel.sh
   scripts/stage-release-product.sh
@@ -226,11 +224,6 @@ expect_red "build-python-wheel.sh lost the win_arm64 tag" \
   "build-python-wheel.sh's tag map lacks 'aarch64-pc-windows-msvc	win_arm64'"
 
 stage
-edit .github/workflows/windows-build.yml '/^ *- { target: aarch64-pc-windows-msvc, /d'
-expect_red "the Windows PR lane stopped building a Windows target" \
-  "windows-build.yml's matrix lacks 'aarch64-pc-windows-msvc	windows-11-arm	skilltest.exe'"
-
-stage
 awk '/^  verify-windows:$/ { inside = 1 } !(inside && /- { target: x86_64-pc-windows-msvc, /)' \
   "$work/repo/.github/workflows/publish.yml" >"$work/next" || fail "could not drop the x64 row from the staged install proof; check that $work is writable and has space, then rerun"
 replace .github/workflows/publish.yml
@@ -238,28 +231,11 @@ expect_red "the release-time install proof stopped proving a Windows target" \
   "publish.yml's verify-windows matrix lacks 'x86_64-pc-windows-msvc	windows-latest	skilltest.exe'"
 
 stage
-edit .github/workflows/windows-build.yml 's/^\( *\)- { target: x86_64-pc-windows-msvc, .*$/&\
-\1- { target: x86_64-unknown-linux-gnu, os: ubuntu-latest, bin: skilltest }/'
-expect_red "the Windows PR lane built a non-Windows target" \
-  "windows-build.yml's matrix has 'x86_64-unknown-linux-gnu	ubuntu-latest	skilltest'"
-
-stage
 awk 'BEGIN { RS = ""; ORS = "\n\n" } !/target = "aarch64-pc-windows-msvc"/' \
   "$work/repo/release-platforms.toml" >"$work/next" || fail "could not drop the win_arm64 platform from the staged declaration; check that $work is writable and has space, then rerun"
 replace release-platforms.toml
 expect_red "a shipped Windows target was dropped from the platform declaration" \
   "publish.yml's binaries matrix has 'aarch64-pc-windows-msvc	windows-11-arm	skilltest.exe', which release-platforms.toml does not declare"
-
-stage
-edit .github/workflows/bundle-smoke.yml 's/^\( *\)- { target: aarch64-unknown-linux-gnu, os: ubuntu-24.04-arm }$/&\
-\1- { target: x86_64-unknown-freebsd, os: ubuntu-latest }/'
-expect_red "bundle-smoke smoked an undeclared platform" \
-  "bundle-smoke.yml smokes 'x86_64-unknown-freebsd', which release-platforms.toml does not declare"
-
-stage
-edit .github/workflows/bundle-smoke.yml 's/{ target: aarch64-unknown-linux-gnu, os: ubuntu-24.04-arm }/{ target: aarch64-unknown-linux-gnu, os: ubuntu-latest }/'
-expect_red "bundle-smoke smoked a declared platform on another runner" \
-  "smokes 'aarch64-unknown-linux-gnu' on 'ubuntu-latest' but release-platforms.toml builds it on 'ubuntu-24.04-arm'"
 
 stage
 edit .github/workflows/publish.yml 's/^\( *\)x86_64-pc-windows-msvc aarch64-pc-windows-msvc; do$/\1x86_64-pc-windows-msvc; do/'

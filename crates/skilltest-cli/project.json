@@ -6,10 +6,25 @@
   "implicitDependencies": ["skilltest-core"],
   "targets": {
     "build": {
-      "command": "cargo build -p skilltest-cli --features fake-provider"
+      "command": "cargo build -p skilltest-cli --features fake-provider",
+      "inputs": [
+        "default",
+        "^production",
+        {
+          "runtime": "node -p process.platform"
+        },
+        "{workspaceRoot}/.github/ci-tool-versions",
+        "{workspaceRoot}/rust-toolchain.toml"
+      ]
     },
     "lint": {
-      "command": "cargo clippy -p skilltest-cli --all-targets --features fake-provider -- -D warnings"
+      "command": "cargo clippy -p skilltest-cli --all-targets --features fake-provider -- -D warnings",
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/.github/ci-tool-versions",
+        "{workspaceRoot}/rust-toolchain.toml"
+      ]
     },
     "format-check": {
       "command": "cargo fmt -p skilltest-cli --check"
@@ -18,7 +33,33 @@
       "command": "cargo fmt -p skilltest-cli"
     },
     "test": {
-      "command": "cargo nextest run -p skilltest-cli --no-tests=pass -E 'kind(lib) | kind(bin)'"
+      "command": "bash scripts/coverage-unit.sh skilltest-cli -- nextest --locked -p skilltest-cli --features fake-provider",
+      "inputs": ["testInputs", "^coverageDependencyInputs", "coverageTools"],
+      "outputs": ["{workspaceRoot}/target/coverage-units/skilltest-cli.lcov"],
+      "cache": true
+    },
+    "test-compile": {
+      "command": "bash scripts/coverage-unit.sh --cargo -- nextest run --no-run --locked -p skilltest-cli --features fake-provider",
+      "cache": false
+    },
+    "coverage-build": {
+      "command": "bash scripts/coverage-unit.sh --cargo -- build --locked -p skilltest-cli --features fake-provider",
+      "cache": false
     }
+  },
+  "namedInputs": {
+    "testInputs": [
+      "cargoTestInputs",
+      "{projectRoot}/**/*",
+      "{workspaceRoot}/rustfmt.toml",
+      "{workspaceRoot}/clippy.toml",
+      "{workspaceRoot}/rust-toolchain.toml",
+      "{workspaceRoot}/.cargo/config.toml",
+      "{workspaceRoot}/deny.toml",
+      "{workspaceRoot}/nx.json",
+      "{workspaceRoot}/biome.json",
+      "{workspaceRoot}/tests/fixtures/**/*",
+      "!{workspaceRoot}/tests/fixtures/contract/**/*"
+    ]
   }
 }

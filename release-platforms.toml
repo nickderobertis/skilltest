@@ -6,8 +6,7 @@
 # scripts/build-python-dist.sh's targets, scripts/build-python-wheel.sh's
 # wheel-tag map, the npm job's `for target in` loop, scripts/stage-npm-binary.sh,
 # the `@skill-test/cli-*` platform packages, release-targets.toml's `covers`, the
-# SDK's optionalDependencies, .releaserc.json's assets, scripts/set-version.sh,
-# windows-build.yml's matrix and bundle-smoke.yml's matrix.
+# SDK's optionalDependencies, .releaserc.json's assets and scripts/set-version.sh.
 # scripts/check-release-targets.sh holds each of them to this file in `just
 # check`, so adding or dropping a platform starts here and the gate names every
 # list that still has to move. The staged-archive checks before publishing and

@@ -8,17 +8,30 @@
     "test": {
       "executor": "nx:run-commands",
       "dependsOn": ["^build"],
-      "outputs": ["{projectRoot}/coverage"],
+      "outputs": ["{projectRoot}/coverage/lcov.info"],
       "options": {
         "command": "rm -rf coverage && SKILLTEST_BIN=\"$PWD/../../target/debug/skilltest\" SKILLTEST_PROVIDER=\"$PWD/../../target/debug/skilltest-fake-provider\" bunx vitest run --coverage",
         "cwd": "{projectRoot}"
-      }
+      },
+      "inputs": [
+        "testInputs",
+        "^testInputs",
+        {
+          "runtime": "node -p process.platform"
+        }
+      ]
     },
     "lint": {
       "executor": "nx:run-commands",
       "options": {
         "command": "bunx biome check {projectRoot}"
-      }
+      },
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/.github/ci-tool-versions",
+        "{workspaceRoot}/rust-toolchain.toml"
+      ]
     },
     "format-check": {
       "executor": "nx:run-commands",
@@ -38,7 +51,28 @@
       "options": {
         "command": "bunx tsc -p tsconfig.json",
         "cwd": "{projectRoot}"
-      }
+      },
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/.github/ci-tool-versions",
+        "{workspaceRoot}/rust-toolchain.toml"
+      ]
     }
+  },
+  "namedInputs": {
+    "testInputs": [
+      "npmTestInputs",
+      "{projectRoot}/**/*",
+      "{workspaceRoot}/rustfmt.toml",
+      "{workspaceRoot}/clippy.toml",
+      "{workspaceRoot}/rust-toolchain.toml",
+      "{workspaceRoot}/.cargo/config.toml",
+      "{workspaceRoot}/deny.toml",
+      "{workspaceRoot}/nx.json",
+      "{workspaceRoot}/biome.json",
+      "{workspaceRoot}/tests/fixtures/**/*",
+      "!{workspaceRoot}/tests/fixtures/contract/**/*"
+    ]
   }
 }

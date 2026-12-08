@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Capture the terminal screenshots that screencomp gates, galleries, and posts to
-# PRs (see screencomp.toml + .github/workflows/visual-docs.yml).
+# PRs (see screencomp.toml + the visual-docs steps of .github/workflows/ci.yml).
 #
 # It drives the REAL release `skilltest` binary against the bundled deterministic
 # `skilltest-fake-provider` (the `fake-provider` feature) using dedicated fixtures
@@ -31,8 +31,8 @@
 # Output (screencomp's capture contract):
 #   $SHOTS_OUT/captures.json   index: {schema, shots:[{name,toggles,hash,image}]}
 #   $SHOTS_OUT/<scene>.svg     one SVG per scene (run has one per `format` toggle)
-# $SHOTS_OUT defaults to shots/current/<arch> (the reusable workflow exports it
-# per lane). The SVGs are also copied to docs/screenshots/ (committed) for the
+# $SHOTS_OUT defaults to shots/current/<arch>, where the visual-docs steps of CI read
+# it. The SVGs are also copied to docs/screenshots/ (committed) for the
 # README + gallery.
 #
 # Requires `freeze` on PATH (install the pinned version with `just screenshots-tools`).

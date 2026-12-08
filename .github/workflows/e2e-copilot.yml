@@ -11,12 +11,14 @@ name: E2E (Copilot)
 # the secrets).
 
 # Never on a pull request: this suite contacts a paid external service, so it
-# runs at the broader tier — ci.yml calls it on every ordinary push to main (the
-# `chore(release):` commit calls nothing). Unlike the other live suites it is
-# advisory: the release does not wait on it, because the Copilot plan's usage
-# limit fails it for reasons no commit can fix. Also runnable by hand.
+# runs at the broader tier, from its own trigger — every ordinary push to main
+# (the release bot's `chore(release):` commit runs nothing). It gates no merge
+# and no release: a red run is a signal about the merged commit. The Copilot
+# plan's usage limit fails this one for reasons no commit can fix. Also runnable
+# by hand.
 on:
-  workflow_call:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -35,7 +37,9 @@ jobs:
     if: >-
       github.repository == 'nickderobertis/skilltest' &&
       (github.event_name != 'pull_request' ||
-       github.event.pull_request.head.repo.full_name == github.repository)
+       github.event.pull_request.head.repo.full_name == github.repository) &&
+      (github.event_name != 'push' ||
+       !startsWith(github.event.head_commit.message, 'chore(release):'))
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

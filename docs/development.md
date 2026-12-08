@@ -29,7 +29,8 @@ and the default recipes run only the projects **affected** by your change
 ```bash
 just bootstrap   # bun install (nx + TS workspace) + cargo fetch + uv sync, each as locked — works from a clean clone
 just check       # the affected tier: format, lint, types, unit + e2e over the projects your change reaches, plus the workspace gates
-just check all   # the broader tier: the same over every project (what CI runs at merge-to-main)
+just check all   # the broader tier: the same over every project (what `just upgrade` re-runs)
+just gate        # `just check` plus the supply chain (`cargo deny`, the MSRV), timed against its budget
 just format      # auto-format all three stacks
 just test        # fast Rust unit tests only
 just test-e2e    # only the type:e2e projects (nx builds prerequisites first)
@@ -39,22 +40,28 @@ just graph       # open the interactive nx project graph
 just upgrade     # bump deps across all stacks, then re-run `just check all`
 ```
 
-`just check` is the single source of truth and is exactly what CI runs after a
-clean `just bootstrap`.
+`just check` is the single source of truth. After a clean `just bootstrap`, CI
+runs the same work as separate jobs of `ci.yml`: `just lint` and `just
+supply-chain` once in `lint`, and `just ci-test` (the tests, builds, per-project
+budgets and, on Linux, the coverage floors) in each of `test-linux`,
+`test-windows` and `test-macos`.
 
 **The affected tier's base.** `scripts/nx-base.sh` derives it: `NX_BASE` when it
-is a plain ref name or SHA that resolves (CI exports it with `nrwl/nx-set-shas`),
+is a plain ref name or SHA that resolves (`ci.yml` sets it to the pull request's base SHA),
 else the merge base of `HEAD` with `origin/main`; any other `NX_BASE` (a
 revision expression like `HEAD~1` included) fails the recipe before any gate
 runs, naming `NX_BASE`. Set `NX_BASE=<ref>` to diff against something else.
 
 **The workspace-level gates** run on both tiers because they span every stack:
-contract drift (`just contract-check`), release targets (`just
-release-targets-check`), module boundaries (`just boundaries-check`), workflow
-routing and toolchain targets (`just workflows-check`), the base derivation's
-own test (`just base-check`), the promised minimum Rust version (`just msrv`,
-`cargo check` on Cargo.toml's `rust-version`), and the Rust coverage floor
-(`just coverage`).
+contract drift (`just contract-check`), the release-target declaration and the
+script-test gate (the `lint` halves of `just release-targets-check`; its script
+tests run when a script changes), module boundaries (`just boundaries-check`),
+workflow lint (`just workflows-lint`) and workflow routing and toolchain targets
+(`just workflows-check`). The
+coverage floors are the root project's `coverage*` targets (`just coverage`),
+and the supply chain — `cargo deny` and the promised minimum Rust version (`just
+msrv`, `cargo check` on Cargo.toml's `rust-version`) — is `just supply-chain`,
+which `just gate` and CI's `lint` job add.
 Each is also a recipe of its own for iterating.
 It is strict: `clippy`, `ruff`, `ty`, `biome`, and `tsc` all fail the build on
 findings.
@@ -97,9 +104,10 @@ verdict. It covers `respond` (via oneharness's `--system` for the skill and
 
 ## Releasing
 
-Releases are **automatic and lockstep** — you do not bump versions or push tags by
-hand. Merge a Conventional-Commits PR to `main` and
-[`semantic-release.yml`](../.github/workflows/semantic-release.yml) computes the next
+Releases are **lockstep** — you do not bump versions or push tags by hand. Merge
+Conventional-Commits PRs to `main`, then start
+[`semantic-release.yml`](../.github/workflows/semantic-release.yml) on `main`
+(`docs/releasing.md`): it computes the next
 0.x version from the commit history, writes it into every manifest + lockfile +
 `CHANGELOG.md` via [`scripts/set-version.sh`](../scripts/set-version.sh), commits
 `chore(release): X.Y.Z`, and pushes tag `vX.Y.Z`. That tag fires
@@ -107,7 +115,7 @@ hand. Merge a Conventional-Commits PR to `main` and
 completion triggers [`release.yml`](../.github/workflows/release.yml) (archives).
 
 - Since PRs are squash-merged, the **PR title** is the commit subject semantic-release
-  parses; `pr-title.yml` enforces a conventional title.
+  parses; `ci.yml`'s `lint` job enforces a conventional title.
 - `just audit` (`cargo deny`, advisories + licenses) and the live suite above are
   worth running on a release-bearing PR before merge.
 - A manual `vX.Y.Z` tag remains a re-publish escape hatch (fires `publish.yml` and
@@ -149,14 +157,14 @@ tarball with `npm`.
 
 This path has its own gate. The normal `just check` points the SDKs at
 `$SKILLTEST_BIN`, so it never runs the bundled binary;
-[`bundle-smoke.yml`](../.github/workflows/bundle-smoke.yml) closes that gap. On every
-PR and push to `main`, for each target on a native runner, it builds the CLI, installs
-the publish-shape package with the binary bundled into a fresh consumer project, and
-runs a case through the **plugin** with `SKILLTEST_BIN` unset — so a pass can only come
-from the bundle (`scripts/smoke-{python,npm}-bundle.sh`). It drives the fake provider,
-so it stays deterministic. It covers the two Linux targets; `ci.yml`'s single Mac
-lane runs the same smokes for `aarch64-apple-darwin` on ordinary PRs, and the release
-build repeats them before publishing. macOS ships Apple Silicon only: Intel macOS
+the `install-smoke` project (`scripts/install-smoke/`) closes that gap. Its `test`
+runs in every `test-<os>` job of `ci.yml`: on that job's native runner it installs the
+publish-shape package, built around the job's debug CLI, into a fresh consumer project
+and runs a case through the **plugin** with `SKILLTEST_BIN` unset — so a pass can only
+come from the bundle (`scripts/smoke-{python,npm}-bundle.sh`; Windows installs the
+platform wheel and runs `verify_bundled.py`). It drives the fake provider, so it stays
+deterministic. A pull request covers x86_64 Linux, Apple Silicon macOS and x86_64
+Windows; the release build repeats the smokes for every shipped target before publishing. macOS ships Apple Silicon only: Intel macOS
 (`x86_64-apple-darwin`) artifacts are no longer built or published.
 
 The `--format json` output of `run` and `validate` is a stable contract the

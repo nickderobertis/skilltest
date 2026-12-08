@@ -2,7 +2,7 @@
   "$schema": "./node_modules/nx/schemas/project-schema.json",
   "name": "skilltest-coverage",
   "root": ".",
-  "tags": ["type:e2e", "lang:json"],
+  "tags": ["type:aggregate", "lang:json"],
   "targets": {
     "coverage-python": {
       "command": "rm -rf target/coverage-python && mkdir -p target/coverage-python && COVERAGE_FILE=target/coverage-python/.coverage uv run --frozen coverage combine --keep --quiet sdks/python/coverage/.coverage sdks/python-e2e/coverage/.coverage plugins/pytest/coverage/.coverage plugins/pytest-e2e/coverage/.coverage && COVERAGE_FILE=target/coverage-python/.coverage uv run --frozen coverage report --fail-under=95",
@@ -33,6 +33,32 @@
           "target": "test"
         }
       ]
+    },
+    "coverage": {
+      "command": "node scripts/coverage-merge.mjs --fail-under-lines 96 --dir target/coverage-units --unit skilltest-cli skilltest-cli-e2e skilltest-core",
+      "cache": false,
+      "dependsOn": [
+        {
+          "projects": ["skilltest-cli", "skilltest-cli-e2e", "skilltest-core"],
+          "target": "test"
+        }
+      ]
     }
-  }
+  },
+  "namedInputs": {
+    "testInputs": ["cargoTestInputs"]
+  },
+  "implicitDependencies": [
+    "@skill-test/sdk",
+    "@skill-test/sdk-e2e",
+    "@skill-test/vitest",
+    "@skill-test/vitest-e2e",
+    "skilltest-cli",
+    "skilltest-cli-e2e",
+    "skilltest-core",
+    "skilltest-pytest",
+    "skilltest-pytest-e2e",
+    "skilltest-sdk",
+    "skilltest-sdk-e2e"
+  ]
 }

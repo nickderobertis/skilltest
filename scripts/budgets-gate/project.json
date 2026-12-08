@@ -1,13 +1,19 @@
 {
   "name": "budgets-gate",
-  "tags": ["type:e2e", "lang:bash"],
+  "tags": ["type:e2e", "lang:bash", "host:posix"],
   "implicitDependencies": ["github-workflows"],
   "targets": {
     "lint": {
       "executor": "nx:run-commands",
       "options": {
         "command": "uv run --no-sync shellcheck scripts/budgets-gate/budgets-gate-test.sh"
-      }
+      },
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/.github/ci-tool-versions",
+        "{workspaceRoot}/rust-toolchain.toml"
+      ]
     },
     "format-check": {
       "executor": "nx:run-commands",
@@ -23,7 +29,14 @@
       "cache": false,
       "options": {
         "command": "bash scripts/budgets-gate/budgets-gate-test.sh"
-      }
+      },
+      "inputs": [
+        "default",
+        "^production",
+        {
+          "runtime": "node -p process.platform"
+        }
+      ]
     },
     "format": {
       "executor": "nx:run-commands",
@@ -31,5 +44,20 @@
         "command": "uv run --no-sync shfmt -w scripts/budgets-gate/budgets-gate-test.sh && bunx biome format --write scripts/budgets-gate/project.json"
       }
     }
+  },
+  "namedInputs": {
+    "testInputs": [
+      "cargoTestInputs",
+      "{projectRoot}/**/*",
+      "{workspaceRoot}/rustfmt.toml",
+      "{workspaceRoot}/clippy.toml",
+      "{workspaceRoot}/rust-toolchain.toml",
+      "{workspaceRoot}/.cargo/config.toml",
+      "{workspaceRoot}/deny.toml",
+      "{workspaceRoot}/nx.json",
+      "{workspaceRoot}/biome.json",
+      "{workspaceRoot}/tests/fixtures/**/*",
+      "!{workspaceRoot}/tests/fixtures/contract/**/*"
+    ]
   }
 }

@@ -1,12 +1,19 @@
 {
   "$schema": "../../node_modules/nx/schemas/project-schema.json",
   "name": "skilltest-scripts-git",
-  "tags": ["type:e2e", "lang:bash"],
+  "tags": ["type:e2e", "lang:bash", "host:posix"],
   "metadata": {
     "description": "The host-tool tier of the skilltest-scripts tests: each drives real Git, so it stays out of the offline script project's test. Its scripts live in scripts/, which lints and formats them. It has no project edge: `just release-targets-check` runs it explicitly on every `just check` tier, and `test`'s cache key is only the scripts it runs (namedInputs), so it re-runs exactly when one of them changes."
   },
   "namedInputs": {
     "default": [
+      "{workspaceRoot}/scripts/nx-base*",
+      "{workspaceRoot}/scripts/ensure-github-release*",
+      "{workspaceRoot}/scripts/check-script-tests*",
+      "{projectRoot}/project.json"
+    ],
+    "testInputs": [
+      "cargoTestInputs",
       "{workspaceRoot}/scripts/nx-base*",
       "{workspaceRoot}/scripts/ensure-github-release*",
       "{workspaceRoot}/scripts/check-script-tests*",
@@ -22,11 +29,23 @@
       "cache": false,
       "options": {
         "command": "bash scripts/check-script-tests.sh >/dev/null"
-      }
+      },
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/.github/ci-tool-versions",
+        "{workspaceRoot}/rust-toolchain.toml"
+      ]
     },
     "test": {
       "executor": "nx:run-commands",
-      "inputs": ["default"],
+      "inputs": [
+        "testInputs",
+        "^testInputs",
+        {
+          "runtime": "node -p process.platform"
+        }
+      ],
       "options": {
         "commands": [
           "bash scripts/nx-base-test.sh >/dev/null",
@@ -34,7 +53,8 @@
           "bash scripts/check-script-tests-test.sh >/dev/null"
         ],
         "parallel": false
-      }
+      },
+      "outputs": []
     }
   }
 }

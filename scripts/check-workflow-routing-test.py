@@ -53,9 +53,7 @@ def _unchanged(_wf: Path, _tc: Path) -> None:
 
 
 CASES = (
-    Case(
-        "the committed workflows", _unchanged, 0, "route as the release model requires"
-    ),
+    Case("the committed workflows", _unchanged, 0, "route as .github/AGENTS.md states"),
     Case(
         "an unknown argument",
         _unchanged,
@@ -67,11 +65,98 @@ CASES = (
         "a live suite triggered on pull_request",
         lambda wf, _tc: _replace(
             wf / "e2e-claude.yml",
-            "  workflow_call:\n",
-            "  workflow_call:\n  pull_request:\n",
+            "  workflow_dispatch:\n",
+            "  workflow_dispatch:\n  pull_request:\n",
         ),
         1,
         "live suite e2e-claude.yml is triggered",
+    ),
+    Case(
+        "a second workflow on pull_request",
+        lambda wf, _tc: _replace(
+            wf / "rust-cache-warm.yml",
+            "on:\n  push:\n",
+            "on:\n  pull_request:\n  push:\n",
+        ),
+        1,
+        "rust-cache-warm.yml: declares a pull_request trigger; only ci.yml runs on a pull request",
+    ),
+    Case(
+        "a live suite that no push to main runs",
+        lambda wf, _tc: _replace(
+            wf / "e2e-qwen.yml", "  push:\n    branches: [main]\n", ""
+        ),
+        1,
+        "live suite e2e-qwen.yml does not run",
+    ),
+    Case(
+        "a live suite running on the release commit",
+        lambda wf, _tc: _replace(
+            wf / "e2e-goose.yml",
+            "!startsWith(github.event.head_commit.message, 'chore(release):')",
+            "true",
+        ),
+        1,
+        "chore(release): 0.13.0 [bot]): e2e-goose.yml runs ['live']",
+    ),
+    Case(
+        "a test job running on a push to main",
+        lambda wf, _tc: _replace(
+            wf / "ci.yml",
+            "  test-linux:\n    if: github.event_name == 'pull_request'\n",
+            "  test-linux:\n",
+        ),
+        1,
+        "ci.yml runs ['test-linux', 'budgets'], not only ['budgets']",
+    ),
+    Case(
+        "a pull request selecting from no explicit base",
+        lambda wf, _tc: _replace(
+            wf / "ci.yml", "  NX_BASE: ${{ github.event.pull_request.base.sha }}\n", ""
+        ),
+        1,
+        "ci.yml: `env.NX_BASE` is not",
+    ),
+    Case(
+        "lint without the supply-chain audit",
+        lambda wf, _tc: _replace(
+            wf / "ci.yml", "run: just supply-chain\n", "run: echo skipped\n"
+        ),
+        1,
+        "ci.yml `lint` does not run `just supply-chain`",
+    ),
+    Case(
+        "a test job that runs no tests",
+        lambda wf, _tc: _replace(
+            wf / "ci.yml", "run: just ci-test\n", "run: echo skipped\n"
+        ),
+        1,
+        "ci.yml `test-linux` does not run `just ci-test`",
+    ),
+    Case(
+        "a required check the workflow does not report",
+        lambda _wf, tc: (tc.parent / "governance.json").write_text(
+            '{"required_checks": ["lint", "review"], "strict": false}'
+        ),
+        1,
+        "required check `review` is not reported",
+        ("--governance", "{tmp}/governance.json"),
+    ),
+    Case(
+        "a governance file naming no required check",
+        lambda _wf, tc: (tc.parent / "governance.json").write_text(
+            '{"required_checks": []}'
+        ),
+        2,
+        "governance.json: needs a non-empty `required_checks` list",
+        ("--governance", "{tmp}/governance.json"),
+    ),
+    Case(
+        "a governance file that is not JSON",
+        lambda _wf, tc: (tc.parent / "governance.json").write_text("{"),
+        2,
+        "cannot model the workflows",
+        ("--governance", "{tmp}/governance.json"),
     ),
     Case(
         "the toolchain missing a release target",
@@ -81,24 +166,24 @@ CASES = (
     ),
     Case(
         "a workflow whose jobs are a list",
-        lambda wf, _tc: (wf / "notignored.yml").write_text(
+        lambda wf, _tc: (wf / "scratch.yml").write_text(
             "on: pull_request\njobs: [a, b]\n"
         ),
         2,
-        "notignored.yml: jobs must be a mapping",
+        "scratch.yml: jobs must be a mapping",
     ),
     Case(
         "the title check on the trigger GitHub refuses",
         lambda wf, _tc: _replace(
-            wf / "pr-title.yml", "  pull_request:\n", "  pull_request_target:\n"
+            wf / "ci.yml", "  pull_request:\n", "  pull_request_target:\n"
         ),
         2,
-        "pr-title.yml: on.pull_request_target never starts on this public repository",
+        "ci.yml: on.pull_request_target never starts on this public repository",
     ),
     Case(
         "an if: with an unclosed parenthesis",
         lambda wf, _tc: _replace(
-            wf / "pr-title.yml", "if: github.repository ==", "if: (github.repository =="
+            wf / "ci.yml", "if: github.event_name ==", "if: (github.event_name =="
         ),
         2,
         "expected ')'",
@@ -106,8 +191,8 @@ CASES = (
     Case(
         "an if: with arguments missing their comma",
         lambda wf, _tc: _replace(
-            wf / "pr-title.yml",
-            "if: github.repository ==",
+            wf / "ci.yml",
+            "if: github.event_name ==",
             "if: startsWith('a' 'b') ||",
         ),
         2,
@@ -116,8 +201,8 @@ CASES = (
     Case(
         "an if: calling an unsupported function",
         lambda wf, _tc: _replace(
-            wf / "pr-title.yml",
-            "if: github.repository ==",
+            wf / "ci.yml",
+            "if: github.event_name ==",
             "if: contains(github.ref) ||",
         ),
         2,
@@ -142,7 +227,9 @@ CASES = (
     Case(
         "a negated path filter the model does not simulate",
         lambda wf, _tc: _replace(
-            wf / "windows-build.yml", '      - "crates/**"\n', '      - "!docs/**"\n'
+            wf / "ci.yml",
+            "  pull_request:\n",
+            '  pull_request:\n    paths: ["!docs/**"]\n',
         ),
         2,
         "on.pull_request.paths: a negated (`!`) pattern is not simulated",
@@ -155,7 +242,7 @@ CASES = (
             "  pull_request:\n    paths: [crates/**]\n",
         ),
         1,
-        "docs-only): required context `check (ubuntu-latest)` is not reported",
+        "docs-only): required check `lint` is not reported",
     ),
     Case(
         "a matrix the model does not expand",
@@ -169,17 +256,17 @@ CASES = (
     ),
     Case(
         "a workflow with a null job",
-        lambda wf, _tc: (wf / "notignored.yml").write_text(
+        lambda wf, _tc: (wf / "scratch.yml").write_text(
             "on: pull_request\njobs:\n  review:\n"
         ),
         2,
-        "notignored.yml: jobs.review is missing or null",
+        "scratch.yml: jobs.review is missing or null",
     ),
     Case(
         "a workflow without jobs",
-        lambda wf, _tc: (wf / "notignored.yml").write_text("on: pull_request\n"),
+        lambda wf, _tc: (wf / "scratch.yml").write_text("on: pull_request\n"),
         2,
-        "notignored.yml: jobs is missing or null",
+        "scratch.yml: jobs is missing or null",
     ),
     Case(
         "a live suite reaching nx before installing the workspace",
@@ -216,7 +303,7 @@ CASES = (
             "    runs-on: ubuntu-latest\n    continue-on-error: true\n",
         ),
         2,
-        "jobs.policy.continue-on-error is not simulated",
+        "jobs.lint.continue-on-error is not simulated",
     ),
     Case(
         "a matrix target that is not a string",
@@ -248,9 +335,11 @@ CASES = (
     ),
     Case(
         "a called workflow without workflow_call",
-        lambda wf, _tc: _replace(wf / "e2e-codex.yml", "  workflow_call:\n", ""),
+        lambda wf, _tc: (wf / "scratch.yml").write_text(
+            "on:\n  push:\n    branches: [main]\njobs:\n  call:\n    uses: ./.github/workflows/e2e-codex.yml\n"
+        ),
         2,
-        "calls e2e-codex.yml, which declares no workflow_call trigger",
+        "scratch.yml: jobs.call calls e2e-codex.yml, which declares no workflow_call trigger",
     ),
 )
 

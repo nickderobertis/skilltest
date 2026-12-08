@@ -18,11 +18,10 @@
 #
 # It also holds every per-platform list to release-platforms.toml, the one
 # statement of which platforms a release ships a binary for: the build matrices
-# of publish.yml, release.yml and windows-build.yml, publish.yml's Windows
+# of publish.yml and release.yml, publish.yml's Windows
 # install proof, the wheel scripts' target
 # list and tag map, the npm loop and stager, the platform packages, the covers,
-# the SDK's optionalDependencies, .releaserc.json's assets and set-version.sh —
-# and bundle-smoke.yml may smoke only declared platforms, on their runners.
+# the SDK's optionalDependencies, .releaserc.json's assets and set-version.sh.
 # The schema itself is `onevcs release declaration`'s to enforce, so this reads
 # only the fields the comparison needs — and refuses those when they are not the
 # one quoted value (or list of them) the comparison would otherwise misread.
@@ -39,8 +38,6 @@ workflow=".github/workflows/publish.yml"
 stager="scripts/stage-npm-binary.sh"
 platforms_file="release-platforms.toml"
 release_workflow=".github/workflows/release.yml"
-windows_workflow=".github/workflows/windows-build.yml"
-smoke_workflow=".github/workflows/bundle-smoke.yml"
 dist_script="scripts/build-python-dist.sh"
 wheel_script="scripts/build-python-wheel.sh"
 set_version="scripts/set-version.sh"
@@ -93,7 +90,7 @@ job_body() {
 }
 
 for required in "$declarations" "$workflow" "$stager" "$platforms_file" "$release_workflow" \
-  "$windows_workflow" "$smoke_workflow" "$dist_script" "$wheel_script" "$set_version" "$releaserc" "$sdk_manifest"; do
+  "$dist_script" "$wheel_script" "$set_version" "$releaserc" "$sdk_manifest"; do
   [ -f "$required" ] || {
     echo "check-release-targets: $required is missing; restore it from git — this gate derives the published set from it" >&2
     exit 1
@@ -531,29 +528,10 @@ grep -Fq 'assets="$(bash scripts/verify-staged-archives.sh products "${TAG#v}" -
 
 windows_only() { printf '%s\n' "$declared_builds" | awk -F'\t' '$1 ~ /-windows-/'; }
 windows_builds="$(extract "$platforms_file's Windows builds" windows_only)" || exit 1
-for spec in "$windows_workflow:" "$workflow:verify-windows"; do
-  file="${spec%:*}"
-  job="${spec#*:}"
-  what="$file's ${job:+$job }matrix"
-  rows="$(matrix_rows "$file" "$job")" || exit 1
-  [ -n "$rows" ] || fail "$what has no one-line '- { target: ..., os: ..., bin: ... }' rows; restore that shape so this gate can read its platforms"
-  compare_platforms "$what" "$windows_builds" "$rows" "it proves every declared Windows platform, and only those; $matrix_fix"
-done
-
-rows="$(matrix_rows "$smoke_workflow" "")" || exit 1
-[ -n "$rows" ] || fail "$smoke_workflow has no one-line '- { target: ..., os: ... }' matrix rows; restore that shape so this gate can read its platforms"
-while IFS=$'\t' read -r target runner _; do
-  [ -n "$target" ] || continue
-  want="$(printf '%s\n' "$declared_builds" | awk -F'\t' -v t="$target" '$1 == t { print $2 }')" || {
-    echo "check-release-targets: could not look up $target's declared runner (awk failed); check that awk is on PATH, then rerun" >&2
-    exit 1
-  }
-  if [ -z "$want" ]; then
-    fail "$smoke_workflow smokes '$target', which $platforms_file does not declare; smoke only a platform the release ships, or declare it"
-  elif [ "$want" != "$runner" ]; then
-    fail "$smoke_workflow smokes '$target' on '$runner' but $platforms_file builds it on '$want'; smoke it on its declared runner"
-  fi
-done <<<"$rows"
+what="$workflow's verify-windows matrix"
+rows="$(matrix_rows "$workflow" verify-windows)" || exit 1
+[ -n "$rows" ] || fail "$what has no one-line '- { target: ..., os: ..., bin: ... }' rows; restore that shape so this gate can read its platforms"
+compare_platforms "$what" "$windows_builds" "$rows" "it proves every declared Windows platform, and only those; $matrix_fix"
 
 # $1 = file, $2 = sed script. The file's matching lines, or an exit naming it.
 read_lines() {

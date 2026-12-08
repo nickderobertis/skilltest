@@ -15,7 +15,13 @@
       ]
     },
     "lint": {
-      "command": "cargo clippy -p skilltest-live-claude --all-targets -- -D warnings"
+      "command": "cargo clippy -p skilltest-live-claude --all-targets -- -D warnings",
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/.github/ci-tool-versions",
+        "{workspaceRoot}/rust-toolchain.toml"
+      ]
     },
     "format-check": {
       "command": "cargo fmt -p skilltest-live-claude --check"
@@ -23,5 +29,8 @@
     "format": {
       "command": "cargo fmt -p skilltest-live-claude"
     }
+  },
+  "namedInputs": {
+    "testInputs": ["cargoTestInputs"]
   }
 }

@@ -24,7 +24,8 @@
     "nx": "^24.1.1",
     "semantic-release": "^26.0.2",
     "typescript": "7.0.2",
-    "@types/node": "22.20.7"
+    "@types/node": "22.20.7",
+    "@onebudgetspec/sdk": "0.2.2"
   },
   "trustedDependencies": [
     "@biomejs/biome",

@@ -167,9 +167,8 @@ see the message itself rather than any harness's wrapper noise.
 5. **CI.** Copy `.github/workflows/e2e-claude.yml` to `e2e-<id>.yml`, swap the
    secret name, the install step (`oneharness list` shows each `install_hint`),
    and the run step (`just test-harness <id>`). Keep the `if:` repo+fork gate,
-   the credential fail-fast and the `workflow_call`/`workflow_dispatch` triggers
-   (never `pull_request`). Then add a `live-<id>` job calling it to `ci.yml` and
-   add that job to the `release` job's `needs` — `just workflows-check` treats
-   every `e2e-*.yml` as a live suite and fails until the new one runs at
-   merge-to-main and gates the release, and until its `just test-harness <id>`
-   names an existing `live/harness/<id>` project.
+   the credential fail-fast, the release-commit guard and the push-to-`main` and
+   `workflow_dispatch` triggers (never `pull_request`). `just workflows-check`
+   treats every `e2e-*.yml` as a live suite and fails until the new one runs on
+   a push to `main`, and until its `just test-harness <id>` names an existing
+   `live/harness/<id>` project.

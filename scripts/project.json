@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/nx/schemas/project-schema.json",
   "name": "skilltest-scripts",
-  "tags": ["type:lib", "lang:bash"],
+  "tags": ["type:lib", "lang:bash", "host:posix"],
   "metadata": {
     "description": "The repository's bash glue (release, install, gate and harness scripts, and the shared live-harness library e2e-lib.sh), linted, formatted and tested here. Its `test` runs each script's offline test with network and host tools doubled; most copy the whole tracked tree, so it is uncached. The tests that drive real Git are skilltest-scripts-git (scripts/git-journeys). The release journey that drives real builders is release-packaging (scripts/release-packaging)."
   },
@@ -9,26 +9,38 @@
     "format-check": {
       "executor": "nx:run-commands",
       "options": {
-        "command": "uv run --no-sync shfmt -d scripts/*.sh && uv run --no-sync ruff format --check scripts/*.py && bunx biome format scripts/project.json"
+        "command": "uv run --no-sync shfmt -d $(ls scripts/*.sh | grep -vE '/(actions-budget-figures|coverage-unit|gate-time)\\.sh$') && uv run --no-sync ruff format --check scripts/*.py && bunx biome format scripts/project.json"
       }
     },
     "format": {
       "executor": "nx:run-commands",
       "options": {
-        "command": "uv run --no-sync shfmt -w scripts/*.sh && uv run --no-sync ruff format scripts/*.py && bunx biome format --write scripts/project.json"
+        "command": "uv run --no-sync shfmt -w $(ls scripts/*.sh | grep -vE '/(actions-budget-figures|coverage-unit|gate-time)\\.sh$') && uv run --no-sync ruff format scripts/*.py && bunx biome format --write scripts/project.json"
       }
     },
     "lint": {
       "executor": "nx:run-commands",
       "options": {
         "command": "uv run --no-sync shellcheck -x scripts/*.sh && uv run --no-sync ruff check scripts/*.py"
-      }
+      },
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/.github/ci-tool-versions",
+        "{workspaceRoot}/rust-toolchain.toml"
+      ]
     },
     "typecheck": {
       "executor": "nx:run-commands",
       "options": {
         "command": "uv run --no-sync ty check scripts/*.py"
-      }
+      },
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/.github/ci-tool-versions",
+        "{workspaceRoot}/rust-toolchain.toml"
+      ]
     },
     "test": {
       "executor": "nx:run-commands",
@@ -44,10 +56,35 @@
           "bash scripts/await-registry-install-test.sh >/dev/null",
           "bash scripts/setup-llmlint-test.sh >/dev/null",
           "bash scripts/screenshots-test.sh >/dev/null",
-          "bash scripts/e2e-harness-test.sh >/dev/null"
+          "bash scripts/e2e-harness-test.sh >/dev/null",
+          "bash scripts/actions-budget-figures-test.sh >/dev/null",
+          "bash scripts/coverage-unit-test.sh >/dev/null",
+          "bash scripts/gate-time-test.sh >/dev/null"
         ],
         "parallel": false
-      }
+      },
+      "inputs": [
+        "default",
+        "^production",
+        {
+          "runtime": "node -p process.platform"
+        }
+      ]
     }
+  },
+  "namedInputs": {
+    "testInputs": [
+      "cargoTestInputs",
+      "{projectRoot}/**/*",
+      "{workspaceRoot}/rustfmt.toml",
+      "{workspaceRoot}/clippy.toml",
+      "{workspaceRoot}/rust-toolchain.toml",
+      "{workspaceRoot}/.cargo/config.toml",
+      "{workspaceRoot}/deny.toml",
+      "{workspaceRoot}/nx.json",
+      "{workspaceRoot}/biome.json",
+      "{workspaceRoot}/tests/fixtures/**/*",
+      "!{workspaceRoot}/tests/fixtures/contract/**/*"
+    ]
   }
 }

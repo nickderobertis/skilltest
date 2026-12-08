@@ -10,6 +10,19 @@
       "sharedGlobals",
       "{workspaceRoot}/pyproject.toml",
       "{workspaceRoot}/uv.lock"
+    ],
+    "testInputs": [
+      "pythonTestInputs",
+      "{projectRoot}/**/*",
+      "{workspaceRoot}/rustfmt.toml",
+      "{workspaceRoot}/clippy.toml",
+      "{workspaceRoot}/rust-toolchain.toml",
+      "{workspaceRoot}/.cargo/config.toml",
+      "{workspaceRoot}/deny.toml",
+      "{workspaceRoot}/nx.json",
+      "{workspaceRoot}/biome.json",
+      "{workspaceRoot}/tests/fixtures/**/*",
+      "!{workspaceRoot}/tests/fixtures/contract/**/*"
     ]
   },
   "targets": {
@@ -18,7 +31,13 @@
       "options": {
         "command": "uv run ruff check .",
         "cwd": "{projectRoot}"
-      }
+      },
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/.github/ci-tool-versions",
+        "{workspaceRoot}/rust-toolchain.toml"
+      ]
     },
     "format-check": {
       "executor": "nx:run-commands",
@@ -39,15 +58,28 @@
       "options": {
         "command": "uv run ty check",
         "cwd": "{projectRoot}"
-      }
+      },
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/.github/ci-tool-versions",
+        "{workspaceRoot}/rust-toolchain.toml"
+      ]
     },
     "test": {
       "executor": "nx:run-commands",
-      "outputs": ["{projectRoot}/coverage"],
+      "outputs": ["{projectRoot}/coverage/.coverage"],
       "options": {
         "command": "rm -rf coverage && COVERAGE_FILE=coverage/.coverage uv run pytest --cov=skilltest_pytest --cov-config=../../pyproject.toml --cov-report=",
         "cwd": "{projectRoot}"
-      }
+      },
+      "inputs": [
+        "testInputs",
+        "^testInputs",
+        {
+          "runtime": "node -p process.platform"
+        }
+      ]
     },
     "build": {
       "executor": "nx:run-commands",
@@ -55,7 +87,16 @@
       "options": {
         "command": "rm -rf dist && uv build --out-dir dist",
         "cwd": "{projectRoot}"
-      }
+      },
+      "inputs": [
+        "default",
+        "^production",
+        {
+          "runtime": "node -p process.platform"
+        },
+        "{workspaceRoot}/.github/ci-tool-versions",
+        "{workspaceRoot}/rust-toolchain.toml"
+      ]
     }
   }
 }

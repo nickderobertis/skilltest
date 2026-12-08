@@ -3,25 +3,53 @@
   "name": "skilltest-cli-e2e",
   "projectType": "application",
   "tags": ["type:e2e", "lang:rust"],
-  "implicitDependencies": ["skilltest-cli", "skilltest-core", "skilltest-contract"],
+  "implicitDependencies": ["skilltest-cli", "skilltest-contract", "skilltest-core"],
   "targets": {
     "test": {
-      "command": "cargo nextest run -p skilltest-cli-e2e --no-tests=pass",
+      "command": "bash scripts/coverage-unit.sh skilltest-cli-e2e -- nextest --locked -p skilltest-cli-e2e",
       "dependsOn": [
         {
           "projects": ["skilltest-cli"],
-          "target": "build"
+          "target": "coverage-build"
         }
-      ]
+      ],
+      "inputs": ["testInputs", "^coverageDependencyInputs", "coverageTools"],
+      "outputs": ["{workspaceRoot}/target/coverage-units/skilltest-cli-e2e.lcov"],
+      "cache": true
     },
     "lint": {
-      "command": "cargo clippy -p skilltest-cli-e2e --all-targets -- -D warnings"
+      "command": "cargo clippy -p skilltest-cli-e2e --all-targets -- -D warnings",
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/.github/ci-tool-versions",
+        "{workspaceRoot}/rust-toolchain.toml"
+      ]
     },
     "format-check": {
       "command": "cargo fmt -p skilltest-cli-e2e --check"
     },
     "format": {
       "command": "cargo fmt -p skilltest-cli-e2e"
+    },
+    "test-compile": {
+      "command": "bash scripts/coverage-unit.sh --cargo -- nextest run --no-run --locked -p skilltest-cli-e2e",
+      "cache": false
     }
+  },
+  "namedInputs": {
+    "testInputs": [
+      "cargoTestInputs",
+      "{projectRoot}/**/*",
+      "{workspaceRoot}/rustfmt.toml",
+      "{workspaceRoot}/clippy.toml",
+      "{workspaceRoot}/rust-toolchain.toml",
+      "{workspaceRoot}/.cargo/config.toml",
+      "{workspaceRoot}/deny.toml",
+      "{workspaceRoot}/nx.json",
+      "{workspaceRoot}/biome.json",
+      "{workspaceRoot}/tests/fixtures/**/*",
+      "!{workspaceRoot}/tests/fixtures/contract/**/*"
+    ]
   }
 }

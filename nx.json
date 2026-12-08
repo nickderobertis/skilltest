@@ -5,8 +5,13 @@
     "legacy": true
   },
   "namedInputs": {
-    "default": ["{projectRoot}/**/*", "sharedGlobals"],
-    "production": ["default"],
+    "default": [
+      "{projectRoot}/**/*",
+      "sharedGlobals"
+    ],
+    "production": [
+      "default"
+    ],
     "sharedGlobals": [
       "{workspaceRoot}/Cargo.toml",
       "{workspaceRoot}/Cargo.lock",
@@ -22,32 +27,237 @@
       "{workspaceRoot}/bun.lock",
       "{workspaceRoot}/tests/fixtures/**/*",
       "!{workspaceRoot}/tests/fixtures/contract/**/*"
+    ],
+    "cargoTestInputs": [
+      "{projectRoot}/**/*",
+      "!{projectRoot}/**/CHANGELOG.md",
+      "!{projectRoot}/**/Cargo.toml",
+      "!{projectRoot}/**/Cargo.lock",
+      "!{projectRoot}/**/package.json",
+      "!{projectRoot}/**/bun.lock",
+      "!{projectRoot}/**/package-lock.json",
+      "!{projectRoot}/**/pnpm-lock.yaml",
+      "!{projectRoot}/**/pyproject.toml",
+      "!{projectRoot}/**/uv.lock",
+      "!{workspaceRoot}/**/CHANGELOG.md",
+      "!{workspaceRoot}/**/Cargo.toml",
+      "!{workspaceRoot}/**/Cargo.lock",
+      "!{workspaceRoot}/**/package.json",
+      "!{workspaceRoot}/**/bun.lock",
+      "!{workspaceRoot}/**/package-lock.json",
+      "!{workspaceRoot}/**/pnpm-lock.yaml",
+      "!{workspaceRoot}/**/pyproject.toml",
+      "!{workspaceRoot}/**/uv.lock",
+      "{workspaceRoot}/.tool-versions",
+      "{workspaceRoot}/rust-toolchain.toml",
+      "{workspaceRoot}/.github/ci-tool-versions",
+      "{workspaceRoot}/scripts/nx-version-free-inputs.mjs",
+      {
+        "runtime": "node -p process.platform"
+      },
+      {
+        "externalDependencies": []
+      },
+      {
+        "runtime": "node scripts/nx-version-free-inputs.mjs --ecosystem cargo"
+      }
+    ],
+    "npmTestInputs": [
+      "{projectRoot}/**/*",
+      "!{projectRoot}/**/CHANGELOG.md",
+      "!{projectRoot}/**/Cargo.toml",
+      "!{projectRoot}/**/Cargo.lock",
+      "!{projectRoot}/**/package.json",
+      "!{projectRoot}/**/bun.lock",
+      "!{projectRoot}/**/package-lock.json",
+      "!{projectRoot}/**/pnpm-lock.yaml",
+      "!{projectRoot}/**/pyproject.toml",
+      "!{projectRoot}/**/uv.lock",
+      "!{workspaceRoot}/**/CHANGELOG.md",
+      "!{workspaceRoot}/**/Cargo.toml",
+      "!{workspaceRoot}/**/Cargo.lock",
+      "!{workspaceRoot}/**/package.json",
+      "!{workspaceRoot}/**/bun.lock",
+      "!{workspaceRoot}/**/package-lock.json",
+      "!{workspaceRoot}/**/pnpm-lock.yaml",
+      "!{workspaceRoot}/**/pyproject.toml",
+      "!{workspaceRoot}/**/uv.lock",
+      "{workspaceRoot}/.tool-versions",
+      "{workspaceRoot}/rust-toolchain.toml",
+      "{workspaceRoot}/.github/ci-tool-versions",
+      "{workspaceRoot}/scripts/nx-version-free-inputs.mjs",
+      {
+        "runtime": "node -p process.platform"
+      },
+      {
+        "externalDependencies": []
+      },
+      {
+        "runtime": "node scripts/nx-version-free-inputs.mjs --ecosystem npm"
+      }
+    ],
+    "pythonTestInputs": [
+      "{projectRoot}/**/*",
+      "!{projectRoot}/**/CHANGELOG.md",
+      "!{projectRoot}/**/Cargo.toml",
+      "!{projectRoot}/**/Cargo.lock",
+      "!{projectRoot}/**/package.json",
+      "!{projectRoot}/**/bun.lock",
+      "!{projectRoot}/**/package-lock.json",
+      "!{projectRoot}/**/pnpm-lock.yaml",
+      "!{projectRoot}/**/pyproject.toml",
+      "!{projectRoot}/**/uv.lock",
+      "!{workspaceRoot}/**/CHANGELOG.md",
+      "!{workspaceRoot}/**/Cargo.toml",
+      "!{workspaceRoot}/**/Cargo.lock",
+      "!{workspaceRoot}/**/package.json",
+      "!{workspaceRoot}/**/bun.lock",
+      "!{workspaceRoot}/**/package-lock.json",
+      "!{workspaceRoot}/**/pnpm-lock.yaml",
+      "!{workspaceRoot}/**/pyproject.toml",
+      "!{workspaceRoot}/**/uv.lock",
+      "{workspaceRoot}/.tool-versions",
+      "{workspaceRoot}/rust-toolchain.toml",
+      "{workspaceRoot}/.github/ci-tool-versions",
+      "{workspaceRoot}/scripts/nx-version-free-inputs.mjs",
+      {
+        "runtime": "node -p process.platform"
+      },
+      {
+        "externalDependencies": []
+      },
+      {
+        "runtime": "node scripts/nx-version-free-inputs.mjs --ecosystem python"
+      }
+    ],
+    "testInputs": [
+      "{projectRoot}/**/*",
+      "!{projectRoot}/**/CHANGELOG.md",
+      "!{projectRoot}/**/Cargo.toml",
+      "!{projectRoot}/**/Cargo.lock",
+      "!{projectRoot}/**/package.json",
+      "!{projectRoot}/**/bun.lock",
+      "!{projectRoot}/**/package-lock.json",
+      "!{projectRoot}/**/pnpm-lock.yaml",
+      "!{projectRoot}/**/pyproject.toml",
+      "!{projectRoot}/**/uv.lock",
+      "!{workspaceRoot}/**/CHANGELOG.md",
+      "!{workspaceRoot}/**/Cargo.toml",
+      "!{workspaceRoot}/**/Cargo.lock",
+      "!{workspaceRoot}/**/package.json",
+      "!{workspaceRoot}/**/bun.lock",
+      "!{workspaceRoot}/**/package-lock.json",
+      "!{workspaceRoot}/**/pnpm-lock.yaml",
+      "!{workspaceRoot}/**/pyproject.toml",
+      "!{workspaceRoot}/**/uv.lock",
+      "{workspaceRoot}/.tool-versions",
+      "{workspaceRoot}/rust-toolchain.toml",
+      "{workspaceRoot}/.github/ci-tool-versions",
+      "{workspaceRoot}/scripts/nx-version-free-inputs.mjs",
+      {
+        "runtime": "node -p process.platform"
+      },
+      {
+        "externalDependencies": []
+      },
+      {
+        "runtime": "node scripts/nx-version-free-inputs.mjs --ecosystem cargo"
+      },
+      "{workspaceRoot}/rustfmt.toml",
+      "{workspaceRoot}/clippy.toml",
+      "{workspaceRoot}/.cargo/config.toml",
+      "{workspaceRoot}/deny.toml",
+      "{workspaceRoot}/nx.json",
+      "{workspaceRoot}/biome.json",
+      "{workspaceRoot}/tests/fixtures/**/*",
+      "!{workspaceRoot}/tests/fixtures/contract/**/*"
+    ],
+    "coverageTools": [
+      "{workspaceRoot}/scripts/coverage-unit.sh",
+      "{workspaceRoot}/scripts/coverage-merge.mjs",
+      "{workspaceRoot}/.cargo/config.toml",
+      "{workspaceRoot}/.config/nextest.toml",
+      {
+        "runtime": "bash scripts/coverage-unit.sh --tool-version rustc"
+      },
+      {
+        "runtime": "bash scripts/coverage-unit.sh --tool-version cargo-llvm-cov"
+      },
+      {
+        "runtime": "bash scripts/coverage-unit.sh --tool-version cargo-nextest"
+      },
+      {
+        "runtime": "bash scripts/coverage-unit.sh --tool-version llvm-profdata"
+      },
+      {
+        "runtime": "bash scripts/coverage-unit.sh --tool-version llvm-cov"
+      },
+      {
+        "runtime": "bash scripts/coverage-unit.sh --tool-version llvm-readobj"
+      },
+      {
+        "env": "COVERAGE_UNIT_IGNORE_REGEX"
+      }
+    ],
+    "coverageDependencyInputs": [
+      "{projectRoot}/**/*",
+      "!{projectRoot}/**/Cargo.toml",
+      "!{projectRoot}/**/CHANGELOG.md",
+      "!{projectRoot}/project.json",
+      "!{projectRoot}/tests/**",
+      "!{projectRoot}/benches/**",
+      "!{projectRoot}/examples/**"
     ]
   },
   "targetDefaults": {
     "build": {
-      "dependsOn": ["^build"],
-      "inputs": ["default"],
+      "dependsOn": [
+        "^build"
+      ],
+      "inputs": [
+        "default",
+        {
+          "runtime": "node -p process.platform"
+        },
+        "{workspaceRoot}/.github/ci-tool-versions",
+        "{workspaceRoot}/rust-toolchain.toml"
+      ],
       "cache": false
     },
     "lint": {
-      "inputs": ["default", "^default"],
+      "inputs": [
+        "default",
+        "^default",
+        "{workspaceRoot}/.github/ci-tool-versions",
+        "{workspaceRoot}/rust-toolchain.toml"
+      ],
       "cache": true
     },
     "format-check": {
-      "inputs": ["default"],
+      "inputs": [
+        "default"
+      ],
       "cache": true
     },
     "format": {
       "cache": false
     },
     "typecheck": {
-      "inputs": ["default", "^default"],
+      "inputs": [
+        "default",
+        "^default",
+        "{workspaceRoot}/.github/ci-tool-versions",
+        "{workspaceRoot}/rust-toolchain.toml"
+      ],
       "cache": true
     },
     "test": {
-      "inputs": ["default", "^default"],
-      "cache": true
+      "inputs": [
+        "testInputs",
+        "^testInputs"
+      ],
+      "cache": true,
+      "outputs": []
     },
     "live": {
       "cache": false
@@ -57,12 +267,49 @@
       "inputs": [
         "{projectRoot}/**/*",
         "^production",
-        { "dependentTasksOutputFiles": "**/telemetry/*.json" },
-        { "externalDependencies": ["@onebudgetspec/cli"] }
+        {
+          "dependentTasksOutputFiles": "**/telemetry/*.json"
+        },
+        {
+          "externalDependencies": [
+            "@onebudgetspec/cli"
+          ]
+        },
+        {
+          "runtime": "node -p process.platform"
+        },
+        "{workspaceRoot}/.github/ci-tool-versions",
+        "{workspaceRoot}/rust-toolchain.toml"
       ]
     },
     "budgets-host": {
+      "cache": false,
+      "inputs": [
+        "default",
+        "^production",
+        {
+          "runtime": "node -p process.platform"
+        },
+        "{workspaceRoot}/.github/ci-tool-versions",
+        "{workspaceRoot}/rust-toolchain.toml"
+      ]
+    },
+    "e2e": {
+      "inputs": [
+        "default",
+        "^production",
+        {
+          "runtime": "node -p process.platform"
+        },
+        "{workspaceRoot}/.github/ci-tool-versions",
+        "{workspaceRoot}/rust-toolchain.toml"
+      ]
+    },
+    "test-compile": {
       "cache": false
     }
-  }
+  },
+  "plugins": [
+    "./scripts/nx-remote-cache.mjs"
+  ]
 }

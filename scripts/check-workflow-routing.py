@@ -6,21 +6,23 @@
 # llmlint: ignore-file[new_code_lands_in_a_project] repo-level gate over .github/workflows, which belongs to no Nx project; run workspace-wide from `just check` like scripts/check-release-targets.sh (AGENTS.md: scripts/* are orchestrator-independent glue).
 """Workflow-routing contract: which jobs each GitHub event runs.
 
-The release model (AGENTS.md "Commits, releases, and merging") lives in the
-`on:` triggers, job `if:` guards and `needs:` edges spread over every workflow,
-where no single file shows it and a hosted run proves it only after merge. This
-reads the committed workflows, evaluates each event the way Actions does —
-trigger filters, `if:` expressions (implicit `success()` over `needs`), called
+The routing (.github/AGENTS.md) lives in the `on:`
+triggers, job `if:` guards and `needs:` edges spread over every workflow, where
+no single file shows it and a hosted run proves it only after merge. This reads
+the committed workflows, evaluates each event the way Actions does — trigger
+filters, `if:` expressions (implicit `success()` over `needs`), called
 workflows — and asserts the routing:
 
-* a pull request runs the affected tier (`just check affected` after
-  nx-set-shas exports an explicit NX_BASE) and reports the fixed required
-  contexts, and triggers none of the live e2e suites, which no required job needs;
-* an ordinary push to main runs the full sweep (`just check all`) and every live
-  suite, and reaches the release only through their success — a failure induced
-  in the sweep or in any one live suite leaves the release skipped;
-* the `chore(release):` commit runs no ci, live e2e, bundle-smoke or visual-docs
-  job, while the `v*` tag still fires release.yml and publish.yml;
+* a pull request starts `ci.yml` and no other workflow; its jobs report every
+  check `.github/governance.json` requires, on a fork head and a docs-only
+  change alike; `lint` runs `just lint` and `just supply-chain`, each
+  `test-<os>` job runs `just ci-test`, and both select the affected projects
+  from the pull request's own base (`NX_BASE` in the workflow `env`);
+* an ordinary push to main runs only `budgets` in `ci.yml`, the Rust cache warm
+  and every live e2e suite, each from its own push trigger; no pull request
+  starts a live suite, and the release workflow is never started by a push;
+* the `chore(release):` commit runs no live suite, while the `v*` tag still
+  fires publish.yml and neither ci.yml nor a live suite;
 * every step running a `just` recipe that reaches Nx (read from the justfile)
   comes after its job installs the pinned bun and the locked workspace, so it
   works on a fresh runner;
@@ -59,21 +61,19 @@ HARNESS_PROJECTS = (
 )  # one Nx project per harness lane: <id>/project.json
 HARNESS_RUN = re.compile(r"\bjust test-harness ([A-Za-z0-9_-]+)")
 REPO = "nickderobertis/skilltest"
-REQUIRED_CONTEXTS = (
-    "check (ubuntu-latest)",
-    "check (macos-latest)",
-    "pr-title",
-    "llmlint",
-)
+GOVERNANCE = ROOT / ".github" / "governance.json"
 # Every live suite is an `e2e-*.yml` workflow; the set is derived from the files,
 # so a new one is held to the same routing without an edit here.
 LIVE_GLOB = "e2e-*.yml"
-# Live suites that run on every push to main but do not gate the release: each
-# fails for reasons no commit can fix (Copilot: the plan's usage limit). Every
-# other live suite still gates it.
-ADVISORY_LIVE = frozenset({"live-copilot"})  # ci.yml job ids
-GATED_PUSH_WORKFLOWS = ("ci.yml", "bundle-smoke.yml", "visual-docs.yml")
-FIX = 'fix the workflow named (AGENTS.md "Commits, releases, and merging" states the intended routing)'
+# The one workflow a pull request may start, and what its jobs must run.
+PR_WORKFLOW = "ci.yml"
+LINT_RECIPES = ("just lint", "just supply-chain")
+TEST_RECIPE = "just ci-test"
+# What a push to main runs in ci.yml, and the other workflow that push starts.
+PUSH_JOBS = ("budgets",)
+CACHE_WARM = "rust-cache-warm.yml"
+NX_BASE = "${{ github.event.pull_request.base.sha }}"
+FIX = "fix the workflow named (.github/AGENTS.md states the intended routing)"
 
 
 class WorkflowError(ValueError):
@@ -296,6 +296,7 @@ class Workflow:
     filename: WorkflowFile
     triggers: dict[str, dict[str, object]]
     jobs: dict[JobId, Job]
+    env: dict[str, str] = field(default_factory=dict)
 
 
 def _mapping(value: object, where: str) -> dict:
@@ -498,7 +499,23 @@ def parse_workflow(filename: str, raw: object) -> Workflow:
             matrix=_matrix(strategy.get("matrix"), f"{where}.strategy.matrix"),
             steps=_steps(job.get("steps"), where),
         )
-    return Workflow(WorkflowFile(filename), triggers, jobs)
+    env = _mapping(doc.get("env"), f"{filename}: env")
+    return Workflow(
+        WorkflowFile(filename), triggers, jobs, {str(k): str(v) for k, v in env.items()}
+    )
+
+
+def required_checks(path: Path) -> tuple[str, ...]:
+    """The checks `.github/governance.json` asks branch protection to require."""
+    match json.loads(path.read_text()):
+        case {"required_checks": [*checks]} if checks and all(
+            isinstance(c, str) for c in checks
+        ):
+            return tuple(checks)
+        case _:
+            raise WorkflowError(
+                f"{path.name}: needs a non-empty `required_checks` list of check names"
+            )
 
 
 def load_raw(directory: Path) -> dict[str, object]:
@@ -882,17 +899,6 @@ def _ran(runs: Runs, filename: WorkflowFile) -> list[JobId]:
     return [j for j, r in runs.get(filename, {}).items() if r.result != Result.SKIPPED]
 
 
-def _needs_closure(wf: Workflow, job_id: JobId) -> set[JobId]:
-    seen: set[JobId] = set()
-    stack = [job_id]
-    while stack:
-        for n in wf.jobs[stack.pop()].needs:
-            if n not in seen:
-                seen.add(n)
-                stack.append(n)
-    return seen
-
-
 def harness_lanes(wfs: dict[WorkflowFile, Workflow]) -> dict[str, WorkflowFile]:
     """Each harness id a workflow runs through `just test-harness <id>`, with the workflow."""
     return {
@@ -972,13 +978,19 @@ def release_pipeline(wfs: dict[WorkflowFile, Workflow]) -> list[str]:
     return bad
 
 
+def _commands(run: JobRun | None) -> list[str]:
+    """Each line of the shell a job ran, so a recipe is found inside a longer script."""
+    return [ln.strip() for c in (run.commands if run else []) for ln in c.splitlines()]
+
+
 def violations(
     wfs: dict[WorkflowFile, Workflow],
     provisioned: set[str],
     recipes: frozenset[str],
+    required: tuple[str, ...],
     lane_root: Path = HARNESS_PROJECTS,
 ) -> list[str]:
-    """Every way the workflows break the release model, given the toolchain's targets, Nx recipes and lanes."""
+    """Every way the workflows break the routing, given the toolchain's targets, Nx recipes, required checks and lanes."""
     bad: list[str] = nx_without_install(wfs, recipes)
     bad += release_pipeline(wfs)
     # Every per-harness lane a workflow runs is a live project of its own.
@@ -987,11 +999,10 @@ def violations(
         for hid, wf in sorted(harness_lanes(wfs).items())
         if not (lane_root / hid / "project.json").is_file()
     ]
-    if "ci.yml" not in wfs:
-        return ["ci.yml is missing: the gate has no workflow"]
-    ci = wfs[WorkflowFile("ci.yml")]
+    if PR_WORKFLOW not in wfs:
+        return [f"{PR_WORKFLOW} is missing: the gate has no workflow"]
+    ci = wfs[WorkflowFile(PR_WORKFLOW)]
     lives = live_suites(wfs)
-    no_release_commit = (*map(WorkflowFile, GATED_PUSH_WORKFLOWS), *lives)
     if not lives:
         bad.append(f"no live suite ({LIVE_GLOB}) exists to route")
 
@@ -1007,9 +1018,18 @@ def violations(
         for t in sorted(provisioned - set(built))
     ]
 
-    # Pull requests: the affected tier against an explicit base, every required
-    # context reported, no live suite. Same-repo and fork heads alike, and a
-    # docs-only change no path filter matches.
+    # Pull requests: ci.yml alone, every required check reported, the affected
+    # projects from the pull request's own base. Same-repo and fork heads alike,
+    # and a docs-only change no path filter matches.
+    bad += [
+        f"{wf.filename}: declares a pull_request trigger; only {PR_WORKFLOW} runs on a pull request"
+        for wf in wfs.values()
+        if "pull_request" in wf.triggers and wf.filename != PR_WORKFLOW
+    ]
+    if ci.env.get("NX_BASE") != NX_BASE:
+        bad.append(
+            f"{PR_WORKFLOW}: `env.NX_BASE` is not `{NX_BASE}`, so the affected projects are not selected from the pull request's own base"
+        )
     for event in (
         pull_request("opened"),
         pull_request("synchronize"),
@@ -1017,115 +1037,67 @@ def violations(
         pull_request("synchronize", changed=DOCS_CHANGE),
     ):
         runs = simulate(wfs, event)
-        reported = {
-            c
-            for wf in runs.values()
-            for r in wf.values()
-            if r.result != Result.SKIPPED
-            for c in r.contexts
-        }
         bad += [
-            f"{event.label}: required context `{c}` is not reported"
-            for c in REQUIRED_CONTEXTS
-            if c not in reported
+            f"{event.label}: {wf} is started; only {PR_WORKFLOW} runs on a pull request"
+            for wf in runs
+            if wf != PR_WORKFLOW and wf not in lives
         ]
         bad += [
             f"{event.label}: live suite {live} is triggered"
             for live in lives
             if live in runs
         ]
-        for job_id, r in runs.get("ci.yml", {}).items():
+        ci_runs = runs.get(WorkflowFile(PR_WORKFLOW), {})
+        reported = {
+            c
+            for r in ci_runs.values()
+            if r.result != Result.SKIPPED
+            for c in r.contexts
+        }
+        bad += [
+            f"{event.label}: required check `{c}` is not reported"
+            for c in required
+            if c not in reported
+        ]
+        for job_id, r in ci_runs.items():
             bad += [
-                f"{event.label}: ci.yml:{job_id} runs live suite {sub.workflow}"
+                f"{event.label}: {PR_WORKFLOW}:{job_id} calls {sub.workflow}"
                 for sub in r.called.values()
-                if sub.result != Result.SKIPPED and sub.workflow in lives
+                if sub.result != Result.SKIPPED
             ]
-        check = runs.get("ci.yml", {}).get("check")
-        cmds = check.commands if check else []
-        if "just check affected" not in cmds:
-            bad.append(
-                f"{event.label}: ci.yml `check` does not run the affected tier (`just check affected`); ran {cmds}"
-            )
-        if "uses nrwl/nx-set-shas@v4" not in cmds:
-            bad.append(
-                f"{event.label}: ci.yml `check` derives no explicit NX_BASE (nx-set-shas) before `just check`"
-            )
-    # No required-context job may wait on a live suite.
-    for job_id in (JobId("check"), JobId("llmlint")):
-        for n in _needs_closure(ci, job_id):
-            if any((ci.jobs[n].uses or "").endswith(live) for live in lives):
-                bad.append(
-                    f"ci.yml:{job_id} (a required context) needs live suite job {n}"
-                )
+        lint = _commands(ci_runs.get(JobId("lint")))
+        bad += [
+            f"{event.label}: {PR_WORKFLOW} `lint` does not run `{recipe}`"
+            for recipe in LINT_RECIPES
+            if recipe not in lint
+        ]
+        tests = [j for j in ci_runs if j.startswith("test-")]
+        if not tests:
+            bad.append(f"{event.label}: {PR_WORKFLOW} runs no `test-<os>` job")
+        bad += [
+            f"{event.label}: {PR_WORKFLOW} `{job_id}` does not run `{TEST_RECIPE}`"
+            for job_id in tests
+            if TEST_RECIPE not in _commands(ci_runs[job_id])
+        ]
 
-    # An ordinary push to main: the sweep, every live suite, then the release.
+    # An ordinary push to main: the base history's budget record, the cache warm
+    # and every live suite; nothing a pull request already proved, and no release.
     feat = push_main("feat: something (#99)")
     runs = simulate(wfs, feat)
-    check = runs.get("ci.yml", {}).get("check")
-    if (
-        not check
-        or check.result != Result.SUCCESS
-        or "just check all" not in check.commands
-    ):
+    ran = _ran(runs, WorkflowFile(PR_WORKFLOW))
+    if sorted(ran) != sorted(PUSH_JOBS):
         bad.append(
-            f"{feat.label}: ci.yml `check` does not run the full sweep (`just check all`)"
+            f"{feat.label}: {PR_WORKFLOW} runs {ran}, not only {list(PUSH_JOBS)}"
         )
-    live_jobs = {
-        sub.workflow: f"{sub.workflow}:{sub.job}"
-        for r in runs.get("ci.yml", {}).values()
-        for sub in r.called.values()
-        if sub.workflow in lives and sub.result == Result.SUCCESS
-    }
+    if not _ran(runs, WorkflowFile(CACHE_WARM)):
+        bad.append(f"{feat.label}: {CACHE_WARM} does not run")
     bad += [
         f"{feat.label}: live suite {live} does not run"
         for live in lives
-        if live not in live_jobs
+        if not _ran(runs, live)
     ]
-    release = runs.get("ci.yml", {}).get("release")
-    released = release is not None and any(
-        s.workflow == "semantic-release.yml" and s.result == Result.SUCCESS
-        for s in release.called.values()
-    )
-    if not released:
-        bad.append(
-            f"{feat.label}: the release (semantic-release.yml) does not run after a green sweep"
-        )
     if "semantic-release.yml" in runs:
-        bad.append(
-            f"{feat.label}: semantic-release.yml is triggered directly, not after the sweep"
-        )
-    # Which ci.yml job calls each live suite, so an advisory one is named by its job.
-    caller = {
-        sub.workflow: job_id
-        for job_id, r in runs.get("ci.yml", {}).items()
-        for sub in r.called.values()
-        if sub.workflow in lives
-    }
-    gating = [
-        job for wf, job in live_jobs.items() if caller.get(wf) not in ADVISORY_LIVE
-    ]
-    for broken in ["ci.yml:check", *gating]:
-        r = simulate(wfs, feat, frozenset({broken})).get("ci.yml", {}).get("release")
-        if r is not None and r.result != Result.SKIPPED:
-            bad.append(f"{feat.label}: with {broken} failing, the release still runs")
-    for advisory in sorted(ADVISORY_LIVE):
-        suite = next((wf for wf, job_id in caller.items() if job_id == advisory), None)
-        if suite is None or suite not in live_jobs:
-            bad.append(f"advisory ci.yml:{advisory} calls no live suite that runs")
-            continue
-        r = (
-            simulate(wfs, feat, frozenset({live_jobs[suite]}))
-            .get("ci.yml", {})
-            .get("release")
-        )
-        ok = r is not None and any(
-            s.workflow == "semantic-release.yml" and s.result == Result.SUCCESS
-            for s in r.called.values()
-        )
-        if not ok:
-            bad.append(
-                f"{feat.label}: with advisory ci.yml:{advisory} failing, the release does not run"
-            )
+        bad.append(f"{feat.label}: semantic-release.yml is triggered by the push")
 
     # The one manual lever: a person may release main's head by hand.
     lever = WorkflowFile("semantic-release.yml")
@@ -1142,13 +1114,11 @@ def violations(
     if _ran(simulate(wfs, elsewhere), lever):
         bad.append(f"{elsewhere.label}: the manual release lever runs off main")
 
-    # The release commit: nothing gated again; the tag still fires the builds.
+    # The release commit: no live suite again; the tag still fires the builds.
     rel = push_main("chore(release): 0.13.0 [bot]")
     runs = simulate(wfs, rel)
     bad += [
-        f"{rel.label}: {wf} runs {_ran(runs, wf)}"
-        for wf in no_release_commit
-        if _ran(runs, wf)
+        f"{rel.label}: {wf} runs {_ran(runs, wf)}" for wf in lives if _ran(runs, wf)
     ]
     for wf, rs in runs.items():
         bad += [
@@ -1165,7 +1135,7 @@ def violations(
     ]
     bad += [
         f"{tag.label}: {wf} runs on the tag"
-        for wf in no_release_commit
+        for wf in (WorkflowFile(PR_WORKFLOW), WorkflowFile(CACHE_WARM), *lives)
         if _ran(runs, wf)
     ]
 
@@ -1185,22 +1155,36 @@ class Mutation(NamedTuple):
     apply: Callable[[dict], object]
 
 
-def _drop_step(job: dict, needle: str) -> None:
-    job["steps"] = [s for s in job["steps"] if needle not in s.get("uses", "")]
-
-
-def _set_tier(job: dict, tier: str) -> None:
-    for step in job["steps"]:
-        if "TIER" in (step.get("env") or {}):
-            step["env"]["TIER"] = tier
-
-
 def _jobs(d: dict, workflow: str) -> dict:
     return d[workflow]["jobs"]
 
 
 def _retarget(job: dict, target: str) -> None:
     job["strategy"]["matrix"]["include"][0]["target"] = target
+
+
+def _drop_run(job: dict, recipe: str) -> None:
+    job["steps"] = [s for s in job["steps"] if s.get("run", "").strip() != recipe]
+
+
+def _drop_job(d: dict, workflow: str, job_id: str) -> None:
+    jobs = _jobs(d, workflow)
+    jobs.pop(job_id)
+    for job in jobs.values():
+        if isinstance(job.get("needs"), list) and job_id in job["needs"]:
+            job["needs"].remove(job_id)
+
+
+def _without_release_guard(job: dict) -> None:
+    job["if"] = job["if"].replace(
+        "!startsWith(github.event.head_commit.message, 'chore(release):')", "true"
+    )
+
+
+def _new_live_suite(d: dict) -> None:
+    suite = copy.deepcopy(d["e2e-codex.yml"])
+    suite[True].pop("push")
+    d["e2e-new.yml"] = suite
 
 
 FORK_GUARD = "github.event.pull_request.head.repo.full_name == github.repository"
@@ -1210,16 +1194,17 @@ MUTATIONS: tuple[Mutation, ...] = (
         lambda d: d["e2e-claude.yml"][True].update({"pull_request": None}),
     ),
     Mutation(
-        "the release not waiting on one live suite",
-        lambda d: _jobs(d, "ci.yml")["release"]["needs"].remove("live-qwen"),
+        "a second workflow on pull_request",
+        lambda d: d[CACHE_WARM][True].update({"pull_request": None}),
     ),
     Mutation(
-        "the release not waiting on the sweep",
-        lambda d: _jobs(d, "ci.yml")["release"]["needs"].remove("check"),
+        "a live suite without its push-to-main trigger",
+        lambda d: d["e2e-qwen.yml"][True].pop("push"),
     ),
+    Mutation("a new live suite no push to main runs", _new_live_suite),
     Mutation(
-        "the release waiting on the advisory copilot suite",
-        lambda d: _jobs(d, "ci.yml")["release"]["needs"].append("live-copilot"),
+        "a live suite without the release-commit guard",
+        lambda d: _without_release_guard(_jobs(d, "e2e-goose.yml")["live"]),
     ),
     Mutation(
         "the manual release lever without its main-branch guard",
@@ -1236,40 +1221,48 @@ MUTATIONS: tuple[Mutation, ...] = (
         lambda d: d["semantic-release.yml"][True].pop("workflow_dispatch"),
     ),
     Mutation(
-        "bundle-smoke without the release-commit guard",
-        lambda d: _jobs(d, "bundle-smoke.yml")["smoke"].pop("if"),
-    ),
-    Mutation(
-        "ci's check running on the release commit",
-        lambda d: _jobs(d, "ci.yml")["check"].update({"if": "true"}),
-    ),
-    Mutation(
-        "no explicit NX_BASE on a pull request",
-        lambda d: _drop_step(_jobs(d, "ci.yml")["check"], "nx-set-shas"),
-    ),
-    Mutation(
-        "the sweep tier dropped at merge-to-main",
-        lambda d: _set_tier(_jobs(d, "ci.yml")["check"], "affected"),
-    ),
-    Mutation(
-        "llmlint skipped on a fork pull request",
-        lambda d: _jobs(d, "ci.yml")["llmlint"].update({"if": FORK_GUARD}),
-    ),
-    Mutation(
-        "a required context needing a live suite",
-        lambda d: _jobs(d, "ci.yml")["llmlint"].update({"needs": ["live-claude"]}),
-    ),
-    Mutation(
-        "a required context behind a path filter",
-        lambda d: d["ci.yml"][True].update({"pull_request": {"paths": ["crates/**"]}}),
-    ),
-    Mutation(
         "semantic-release triggered on push",
         lambda d: d["semantic-release.yml"].update({True: {"push": None}}),
     ),
     Mutation(
-        "a new live suite ci.yml never calls",
-        lambda d: d.update({"e2e-new.yml": copy.deepcopy(d["e2e-codex.yml"])}),
+        "a test job running on a push to main",
+        lambda d: _jobs(d, PR_WORKFLOW)["test-linux"].pop("if"),
+    ),
+    Mutation(
+        "budgets skipped on a push to main",
+        lambda d: _jobs(d, PR_WORKFLOW)["budgets"].update(
+            {"if": "github.event_name == 'pull_request'"}
+        ),
+    ),
+    Mutation(
+        "the cache warm off its push trigger",
+        lambda d: d[CACHE_WARM].update({True: {"workflow_dispatch": None}}),
+    ),
+    Mutation(
+        "no explicit NX_BASE on a pull request",
+        lambda d: d[PR_WORKFLOW]["env"].pop("NX_BASE"),
+    ),
+    Mutation(
+        "lint without the supply-chain audit",
+        lambda d: _drop_run(_jobs(d, PR_WORKFLOW)["lint"], "just supply-chain"),
+    ),
+    Mutation(
+        "a test job that runs no tests",
+        lambda d: _drop_run(_jobs(d, PR_WORKFLOW)["test-macos"], TEST_RECIPE),
+    ),
+    Mutation(
+        "a required check skipped on a fork pull request",
+        lambda d: _jobs(d, PR_WORKFLOW)["lint"].update({"if": FORK_GUARD}),
+    ),
+    Mutation(
+        "a required check no job reports",
+        lambda d: _drop_job(d, PR_WORKFLOW, "test-windows"),
+    ),
+    Mutation(
+        "a required check behind a path filter",
+        lambda d: d[PR_WORKFLOW][True].update(
+            {"pull_request": {"paths": ["crates/**"]}}
+        ),
     ),
     Mutation(
         "a release target the toolchain lacks",
@@ -1329,7 +1322,10 @@ MUTATIONS: tuple[Mutation, ...] = (
 
 
 def blind_spots(
-    raw: dict[str, object], provisioned: set[str], recipes: frozenset[str]
+    raw: dict[str, object],
+    provisioned: set[str],
+    recipes: frozenset[str],
+    required: tuple[str, ...],
 ) -> list[str]:
     """The mutations the contract fails to reject."""
     blind = []
@@ -1337,7 +1333,7 @@ def blind_spots(
         broken = copy.deepcopy(raw)
         mutation.apply(broken)
         try:
-            caught = bool(violations(parse_all(broken), provisioned, recipes))
+            caught = bool(violations(parse_all(broken), provisioned, recipes, required))
         except WorkflowError:
             caught = True  # refusing to model the broken workflows also rejects them
         if not caught:
@@ -1362,14 +1358,8 @@ def report(wfs: dict[WorkflowFile, Workflow]) -> None:
                 called = "".join(
                     f" -> {s.workflow}:{s.job} {s.result}" for s in r.called.values()
                 )
-                cmd = next((c for c in r.commands if c.startswith("just check")), "")
+                cmd = ", ".join(c for c in _commands(r) if c.startswith("just "))
                 print(f"  {wf + ':' + r.job:<34} {r.result:<8} {cmd}{called}")
-    feat = push_main("feat: something (#99)")
-    for broken in ("ci.yml:check", "e2e-qwen.yml:live"):
-        r = simulate(wfs, feat, frozenset({broken}))[WorkflowFile("ci.yml")][
-            JobId("release")
-        ]
-        print(f"== {feat.label}, {broken} induced to fail: ci.yml:release {r.result}")
 
 
 # llmlint: ignore-end[tool_output_is_signal]
@@ -1399,6 +1389,12 @@ def main(argv: list[str]) -> int:
     parser.add_argument(
         "--justfile", type=Path, default=JUSTFILE, help="justfile (default: the repo's)"
     )
+    parser.add_argument(
+        "--governance",
+        type=Path,
+        default=GOVERNANCE,
+        help="governance.json naming the required checks (default: the repo's)",
+    )
     args = parser.parse_args(argv)
     try:
         raw = load_raw(args.workflows)
@@ -1407,9 +1403,16 @@ def main(argv: list[str]) -> int:
         if args.report:
             report(wfs)
         recipes = nx_recipes(args.justfile)
-        problems = violations(wfs, provisioned, recipes)
-        blind = [] if problems else blind_spots(raw, provisioned, recipes)
-    except (OSError, yaml.YAMLError, tomllib.TOMLDecodeError, WorkflowError) as exc:
+        required = required_checks(args.governance)
+        problems = violations(wfs, provisioned, recipes, required)
+        blind = [] if problems else blind_spots(raw, provisioned, recipes, required)
+    except (
+        OSError,
+        yaml.YAMLError,
+        tomllib.TOMLDecodeError,
+        json.JSONDecodeError,
+        WorkflowError,
+    ) as exc:
         print(
             f"check-workflow-routing: cannot model the workflows: {exc}; {FIX}",
             file=sys.stderr,
@@ -1432,7 +1435,7 @@ def main(argv: list[str]) -> int:
         )
         return 1
     print(
-        f"check-workflow-routing: {len(wfs)} workflows route as the release model requires; "
+        f"check-workflow-routing: {len(wfs)} workflows route as .github/AGENTS.md states; "
         f"{len(MUTATIONS)} broken variants each rejected"
     )
     return 0
