@@ -109,7 +109,6 @@ _tier tier:
 gate:
     @bash scripts/gate-time.sh just gate-body
 
-# What `just gate` times.
 gate-body: check supply-chain
 
 # The supply-chain checks the CI `lint` job runs once, platform-independent:

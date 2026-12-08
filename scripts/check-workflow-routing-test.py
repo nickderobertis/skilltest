@@ -245,6 +245,16 @@ CASES = (
         "docs-only): required check `lint` is not reported",
     ),
     Case(
+        "a workflow env value that is not a scalar",
+        lambda wf, _tc: _replace(
+            wf / "ci.yml",
+            "  NX_HEAD: ${{ github.event.pull_request.head.sha }}\n",
+            "  NX_HEAD: [a, b]\n",
+        ),
+        2,
+        "ci.yml: env values must be scalars",
+    ),
+    Case(
         "a matrix the model does not expand",
         lambda wf, _tc: _replace(
             wf / "publish.yml",

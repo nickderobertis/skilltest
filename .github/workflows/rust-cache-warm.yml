@@ -3,6 +3,7 @@
 # release.yml only restore, so this workflow is the only thing that writes a Rust build cache.
 # Nothing is tested here. references/ci.md states the job's accepted risk and how each leg's
 # last step keeps a family to two copies.
+# llmlint: ignore-file[contracts_have_one_source_or_a_drift_gate] The create-repo composer writes each leg's prune prefix beside the `cache-shared-key` it derives from, and these bytes are kept as composed. A prefix that stops matching deletes nothing: the prune keeps each matching family's newest entry, so drift only leaves superseded copies, which the `skilltest-cache-headroom` budget (the same three prefixes) then reports.
 
 name: rust cache warm
 

@@ -8,6 +8,7 @@
 # diff can reach (Nx affected), from a base derived explicitly rather than guessed. The line
 # is held by cutting work — affected-only selection, caches keyed on their inputs, no check
 # run twice, no needless `needs` — never by sharding a job.
+# llmlint: ignore-file[ci_invokes_gate_recipe_not_inline_stages] The create-repo composer writes this topology (references/ci.md): `just check` is split across `lint` and one `test-<os>` job per platform so no job repeats another's work, and each job still runs a justfile recipe (`just lint`, `just supply-chain`, `just ci-test`) that `just check`/`just gate` are composed from.
 
 name: ci
 
@@ -125,6 +126,7 @@ jobs:
       - name: Install oneharness and llmlint
         env:
           LLMLINT_CLI_VERSION: ${{ steps.pins.outputs.llmlint-cli }}
+        # llmlint: ignore[work_goes_through_command_surface] Composer-written step, kept byte-identical: it runs the same scripts/setup-llmlint.sh `just setup-llmlint` wraps, with the pinned version in its env.
         run: |
           ./scripts/setup-llmlint.sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"

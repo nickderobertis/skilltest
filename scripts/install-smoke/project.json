@@ -6,8 +6,7 @@
     "skilltest-sdk",
     "skilltest-pytest",
     "@skill-test/sdk",
-    "@skill-test/vitest",
-    "skilltest-scripts"
+    "@skill-test/vitest"
   ],
   "tags": ["type:e2e", "lang:bash"],
   "metadata": {

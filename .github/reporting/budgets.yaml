@@ -3,6 +3,7 @@
 # is provisional until real runs have measured it.
 schema_version: 1
 budgets:
+  # llmlint: ignore[budgets_track_product_owner_outcomes] The create-repo composer registers the report job's own duration here because only that job holds the telemetry, after its result upload; the root `skilltest-ci-check-time` reads job timestamps of a finished run and cannot see inside the job that reports it.
   - id: skilltest-budget-report-command-seconds
     description: >-
       The budget report job from its cold install through the checks, the merged-run and history

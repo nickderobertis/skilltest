@@ -61,7 +61,7 @@ grep -Fq "skilltest-gate-time" "$work/out" || fail "the wrapper did not check sk
 if grep -Fq "warning" "$work/out"; then fail "a gate of under a second was reported over its 1800 s budget"; fi
 
 # --check reads the same record again and runs nothing.
-before="$(cat "$record")"
+before="$(cat "$record")" || fail "could not read the gate record $record the passing gate just wrote"
 gate --check
 [ "$status" -eq 0 ] || fail "--check exited $status on a passing record, expected 0"
 [ "$(cat "$record")" = "$before" ] || fail "--check rewrote the gate record it only reads"

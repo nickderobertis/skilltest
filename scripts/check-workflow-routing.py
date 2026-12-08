@@ -500,6 +500,8 @@ def parse_workflow(filename: str, raw: object) -> Workflow:
             steps=_steps(job.get("steps"), where),
         )
     env = _mapping(doc.get("env"), f"{filename}: env")
+    if not all(isinstance(v, str | int | float | bool) for v in env.values()):
+        raise WorkflowError(f"{filename}: env values must be scalars")
     return Workflow(
         WorkflowFile(filename), triggers, jobs, {str(k): str(v) for k, v in env.items()}
     )

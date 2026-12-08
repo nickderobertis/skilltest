@@ -14,7 +14,10 @@
 # Quiet on success (one line per smoke); on failure the smoke's own output is
 # the diagnosis.
 set -euo pipefail
-cd "$(dirname "$0")/../.."
+cd "$(dirname "$0")/../.." || {
+  echo "install-smoke: cannot enter the repository root above $0; run it from a complete checkout" >&2
+  exit 2
+}
 
 host="$(rustc -vV | sed -n 's/^host: //p')" || host=""
 if [ -z "$host" ]; then
@@ -39,8 +42,11 @@ if [ -z "$exe" ]; then
   exit 0
 fi
 
-work="$(mktemp -d)"
-trap 'rm -rf "$work"' EXIT
+work="$(mktemp -d)" || {
+  echo "install-smoke: cannot create a scratch directory; check that \$TMPDIR is writable and has space" >&2
+  exit 1
+}
+trap 'rm -rf "$work" || echo "install-smoke: could not remove $work; delete it by hand" >&2' EXIT
 bash scripts/build-python-wheel.sh "$host" "$cli" "$work/dist" >/dev/null || {
   echo "install-smoke: the Windows wheel build failed; run scripts/build-python-wheel.sh $host $cli to reproduce" >&2
   exit 1
@@ -53,7 +59,11 @@ uv pip install --python "$work/consumer/Scripts/python.exe" "$work"/dist/skillte
   echo "install-smoke: the platform wheel did not install; list $work/dist and check its platform tag against $host" >&2
   exit 1
 }
-version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)"
+version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)" || version=""
+[ -n "$version" ] || {
+  echo "install-smoke: no version in Cargo.toml's [workspace.package]; restore the manifest from git" >&2
+  exit 1
+}
 "$work/consumer/Scripts/python.exe" sdks/python/scripts/verify_bundled.py "$version" tests/fixtures/smoke/greeter >/dev/null || {
   echo "install-smoke: the bundled skilltest.exe did not run through the SDK; re-run sdks/python/scripts/verify_bundled.py $version tests/fixtures/smoke/greeter with the consumer python to see why" >&2
   exit 1

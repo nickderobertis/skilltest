@@ -44,7 +44,7 @@ if [ -n "${GH_FAILS:-}" ]; then
   echo "HTTP 403: Resource not accessible by integration" >&2
   exit 1
 fi
-cat "$LISTING"
+cat "$LISTING" || { echo "gh double: could not read the listing fixture $LISTING" >&2; exit 70; }
 DOUBLE
 chmod +x "$work/bin/gh" || fail "could not make the gh double executable"
 
@@ -75,8 +75,8 @@ figure() { # extra env assignments..., then -- and the script's arguments
     shift
   done
   shift
-  : >"$work/calls"
-  rm -f "$work/result"
+  : >"$work/calls" || fail "could not reset the gh call log in $work; check that \$TMPDIR is writable"
+  rm -f "$work/result" || fail "could not remove the previous result in $work; check that \$TMPDIR is writable"
   status=0
   env PATH="$work/bin:$PATH" CALLS="$work/calls" LISTING="$work/listing.json" \
     GITHUB_EVENT_NAME=pull_request GITHUB_RUN_ID=4242 GITHUB_REPOSITORY=nickderobertis/skilltest \
