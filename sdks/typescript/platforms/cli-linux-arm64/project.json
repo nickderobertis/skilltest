@@ -3,7 +3,26 @@
   "name": "@skill-test/cli-linux-arm64",
   "projectType": "library",
   "tags": ["type:carrier", "lang:typescript"],
-  "targets": {},
+  "targets": {
+    "lint": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "bunx biome check --error-on-warnings {projectRoot}"
+      }
+    },
+    "format-check": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "bunx biome format {projectRoot}"
+      }
+    },
+    "format": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "bunx biome check --write {projectRoot}"
+      }
+    }
+  },
   "namedInputs": {
     "testInputs": ["npmTestInputs"]
   }

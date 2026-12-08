@@ -2,8 +2,8 @@
 
 Nx project `@skill-test/cli-win32-x64` (`type:carrier`, `lang:typescript`): the
 npm package that carries the prebuilt `skilltest.exe` binary for win32-x64,
-`os`/`cpu`-scoped so a host installs only its own. It has no source and no
-targets, so it proves nothing itself; `release.yml`'s `build-windows` job
+`os`/`cpu`-scoped so a host installs only its own. It has no source, so its
+`lint` and `format-check` targets hold only its manifests (biome); `release.yml`'s `build-windows` job
 proves the binary it ships runs.
 
 - **Depends on.** Nothing. `@skill-test/sdk` depends on it (an
