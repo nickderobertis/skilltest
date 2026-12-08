@@ -6,7 +6,7 @@
 # builds the workspace or prunes this checkout's target dir.
 #
 # The fixture is a one-crate cargo workspace carrying the committed justfile,
-# `.cargo/config.toml`, measure.sh and budgets.yaml. Four cases: the real pruner
+# `.cargo/config.toml`, rust-toolchain.toml, measure.sh and budgets.yaml. Four cases: the real pruner
 # passes the budget and reports builds removed; a failing pruner, a pruner that
 # removes nothing, and a build directory measure.sh cannot list each fail the
 # check with measure.sh's own message.
@@ -46,7 +46,10 @@ command_line="$(jq -r '.targets["budgets-host"].options.command // empty' <<<"$c
 repo="$work/repo"
 mkdir -p "$repo/pool-maintenance" "$repo/.cargo" "$repo/src" || fail "cannot create the fixture under $work"
 cp "$root/justfile" "$root/package.json" "$repo/" || fail "cannot copy the justfile and package.json into $repo"
+# The toolchain pin comes too: without it cargo builds the fixture with rustup's
+# default toolchain, whose target layout the pinned pruner may not read.
 cp "$root/.cargo/config.toml" "$repo/.cargo/" || fail "cannot copy .cargo/config.toml into $repo"
+cp "$root/rust-toolchain.toml" "$repo/" || fail "cannot copy rust-toolchain.toml into $repo"
 cp "$root/pool-maintenance/measure.sh" "$root/pool-maintenance/budgets.yaml" "$repo/pool-maintenance/" ||
   fail "cannot copy measure.sh and budgets.yaml into $repo/pool-maintenance"
 ln -s "$root/node_modules" "$repo/node_modules" || fail "cannot link node_modules into the fixture $repo"

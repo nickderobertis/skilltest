@@ -4,8 +4,9 @@
 # the Nx `budgets`/`budgets-host` targets and failing the gate when one is over.
 #
 # It works in a scratch copy of the working tree (tracked and untracked files,
-# never the ignored ones; every node_modules and .venv linked in), so the checkout is
-# never edited and a killed run leaves nothing to restore. Per budgets file:
+# never the ignored ones; every node_modules, .venv and the pinned screencomp
+# `just bootstrap` provisions under .github/.tools linked in), so the checkout
+# is never edited and a killed run leaves nothing to restore. Per budgets file:
 #   * that file's thresholds are replaced with a fixture threshold of 0 against
 #     `direction: max`, so its real measurement is over;
 #   * `just budgets all` must exit non-zero and name that file's budget as over;
@@ -55,14 +56,16 @@ mkdir -p "$repo" || fail "cannot create $repo"
 (cd "$root" && git ls-files -co --exclude-standard -z | while IFS= read -r -d '' f; do if [ -e "$f" ]; then printf '%s\0' "$f"; fi; done |
   tar --null -T - -cf -) | tar -xf - -C "$repo" || fail "cannot copy the working tree into $repo"
 # The .github tests drive real git against the tree, so the copy is a repository.
-# `node_modules/` and `.venv/` ignore only directories, so the links below are
-# excluded by name, or git would list them as files.
-(cd "$repo" && git init -q && printf 'node_modules\n.venv\n' >>.git/info/exclude && git add -A &&
+# `node_modules/`, `.venv/` and `.github/.tools/` ignore only directories, so the
+# links below are excluded by name, or git would list them as files.
+(cd "$repo" && git init -q && printf 'node_modules\n.venv\n.tools\n' >>.git/info/exclude && git add -A &&
   git -c user.name=budgets-gate-test -c user.email=budgets-gate-test@invalid commit -q --no-verify -m fixture) >/dev/null ||
   fail "cannot make $repo a git repository"
 # bun's isolated install keeps a node_modules beside each workspace's
-# package.json, linking into the root's.
-links=(.venv node_modules)
+# package.json, linking into the root's. The .github tests resolve the capture
+# matrix through the screencomp bootstrap installs into .github/.tools, which a
+# CI runner has nowhere else on PATH.
+links=(.venv node_modules .github/.tools)
 for manifest in "${manifests[@]}"; do
   dir="$(dirname "$manifest")"
   if [ "$dir" != . ] && [ -d "$root/$dir/node_modules" ]; then links+=("$dir/node_modules"); fi
