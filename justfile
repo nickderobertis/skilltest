@@ -322,7 +322,7 @@ graph:
 # Security + license audit of the Rust dependency tree (deny.toml); half of
 # `supply-chain`, which CI's `lint` job and `just gate` run. Requires `cargo-deny`.
 audit:
-    cargo deny check
+    cargo deny check -D warnings
 
 # Check the workspace on its minimum supported Rust version — the
 # `rust-version` Cargo.toml's [workspace.package] promises crates.io users —
