@@ -308,20 +308,15 @@ impl<'a> Runner<'a> {
             if let Some(u) = &turn.usage {
                 totals.add(u);
             }
-            // Capture or refresh the session handle for the next turn.
             if let Some(id) = turn.session_id {
                 session = Some(id);
             }
-            // Capture the review command; stable across turns of the same run.
             if let Some(cmd) = turn.history_command {
                 history_command = Some(cmd);
             }
             let skill_done = turn.done;
-            // Carry the turn's normalized tool events onto its assistant message
-            // so consumers can analyze what the skill did.
             transcript.push(Message::assistant(turn.message).with_events(turn.events));
 
-            // The streaming sink asked to short-circuit: stop the run now.
             if turn_flow.is_break() {
                 return Ok(ConverseOutcome {
                     transcript,
@@ -331,7 +326,6 @@ impl<'a> Runner<'a> {
                 });
             }
 
-            // Single-turn cases stop after the first assistant turn.
             let Some(user) = &case.user else {
                 break;
             };
@@ -340,7 +334,6 @@ impl<'a> Runner<'a> {
                 break;
             }
 
-            // Stop early if the configured done-condition holds.
             if let Some(done_when) = &user.done_when {
                 let query = JudgeQuery {
                     kind: JudgeKind::Boolean,
@@ -358,7 +351,6 @@ impl<'a> Runner<'a> {
                 }
             }
 
-            // Otherwise the simulated user replies and the loop continues.
             let user_turn =
                 self.provider
                     .simulate_user(judge_model, &user.persona, &transcript.messages)?;

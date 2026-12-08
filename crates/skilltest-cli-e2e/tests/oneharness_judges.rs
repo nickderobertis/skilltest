@@ -153,7 +153,7 @@ fn malformed_wrong_type_and_failed_status_remain_provider_errors() {
     for result in [
         json!({"status":"ok","text":"no verdict"}),
         json!({"status":"ok","text":"{\"value\":4}"}),
-        json!({"status":"error","error":"auth denied","structured":{"value":true,"reason":"invalid status"},"schema_valid":true}),
+        json!({"status":"nonzero","error":"auth denied","structured":{"value":true,"reason":"invalid status"},"schema_valid":true}),
     ] {
         let (scratch, output) = journey(result, false, 0);
         assert_eq!(
@@ -362,8 +362,8 @@ fn fallback_reports_choose_settled_success_and_reject_multiple_verdicts() {
     for exit in [0, 1] {
         let (_, output) = journey(
             json!([
-                {"status":"error","failure_kind":"model_not_found","error":"first unavailable"},
-                {"status":"error","failure_kind":"rate_limit","error":"final candidate rate limited"}
+                {"status":"nonzero","failure_kind":"model_not_found","error":"first unavailable"},
+                {"status":"nonzero","failure_kind":"rate_limit","error":"final candidate rate limited"}
             ]),
             false,
             exit,
@@ -376,7 +376,7 @@ fn fallback_reports_choose_settled_success_and_reject_multiple_verdicts() {
     }
     let (_, output) = journey(
         json!([
-            {"status":"error","failure_kind":"model_not_found","error":"candidate unavailable"},
+            {"status":"nonzero","failure_kind":"model_not_found","error":"candidate unavailable"},
             {"status":"ok","schema_valid":true,"structured":{"value":true,"reason":"settled"}}
         ]),
         false,

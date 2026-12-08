@@ -375,8 +375,7 @@ provider, `provider.history` on), each run also carries
 **`history_command`**: a ready-to-run string such as `oneharness history show
 <name> --history-dir <dir>` that replays the recorded transcript, so a past run
 can be reviewed after the fact. It is `null` for providers/configs that record
-no history. See [the protocol reference](protocol.md) for the centralized
-history directory and how the session name is derived.
+no history.
 
 ## Structured errors (`--format json` failures)
 

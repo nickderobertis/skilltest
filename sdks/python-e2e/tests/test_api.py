@@ -132,7 +132,7 @@ def test_classified_auth_failure_raises_auth_subclass(
     monkeypatch.delenv("SKILLTEST_PROVIDER", raising=False)
     cfg = _fake_oneharness_config(
         tmp_path,
-        '{"results":[{"status":"error","failure_kind":"auth","error":"no creds"}]}',
+        '{"results":[{"status":"nonzero","failure_kind":"auth","error":"no creds"}]}',
     )
     with pytest.raises(SkilltestAuthError) as exc:
         run_skill(cases / "greet_pass.yaml", config=cfg)

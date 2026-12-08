@@ -62,7 +62,7 @@ fn fake_oneharness(dir: &std::path::Path, failure_kind: &str) -> PathBuf {
         dir,
         "oneharness",
         &format!(
-            "cat >/dev/null\necho '{{\"results\":[{{\"status\":\"error\",\
+            "cat >/dev/null\necho '{{\"results\":[{{\"status\":\"nonzero\",\
              \"failure_kind\":\"{failure_kind}\",\"error\":\"simulated {failure_kind}\"}}]}}'\n"
         ),
     )
@@ -276,6 +276,119 @@ fn json_stream_provider_error_emits_a_classified_terminal_line() {
     assert_eq!(obj["error"]["kind"], "timeout");
 }
 
+// llmlint: ignore-block[e2e_not_mocked] A replay of `oneharness`, a separately published CLI, not a reproduction of it: each skill turn is a result the real binary wrote (tests/fixtures/oneharness/results), so the subject is skilltest's own reading of that output. The real binary is proven by crates/skilltest-oneharness-e2e/tests/oneharness_integration.rs (`just test-oneharness`, e2e-claude.yml) and ci.yml's `live-*` jobs.
+/// Run the greeter case against an `oneharness` that answers the skill turn
+/// with `report` (a whole run report) and exits `exit`, and any judge call
+/// with a passing verdict.
+fn run_against_recorded_result(tag: &str, report: &str, exit: i32) -> Output {
+    let dir = temp_dir(tag);
+    std::fs::write(dir.join("report.json"), report).unwrap();
+    let oh = script(
+        &dir,
+        "oneharness",
+        &format!(
+            "judge=''\nfor arg in \"$@\"; do [ \"$arg\" = --schema ] && judge=1; done\n\
+             cat >/dev/null\n\
+             if [ -n \"$judge\" ]; then\n\
+             echo '{{\"results\":[{{\"status\":\"ok\",\"structured\":\
+             {{\"value\":true,\"reason\":\"recorded\"}},\"schema_valid\":true}}]}}'\n\
+             exit 0\nfi\n\
+             cat '{}'\nexit {exit}\n",
+            dir.join("report.json").display()
+        ),
+    );
+    Command::new(skilltest())
+        .arg("run")
+        .arg(fixtures().join("cases/greet_pass.yaml"))
+        .args(["--oneharness-bin", oh.to_str().unwrap()])
+        .args(["--platform", "claude-code", "--model", "sonnet"])
+        .args(["--format", "json"])
+        .output()
+        .expect("executes")
+}
+// llmlint: ignore-end[e2e_not_mocked]
+
+fn recorded_result(status: &str) -> String {
+    std::fs::read_to_string(fixtures().join(format!("oneharness/results/{status}.json")))
+        .expect("a recorded oneharness result")
+}
+
+#[test]
+fn every_status_oneharness_reports_is_accepted() {
+    // `ok` is a scored run; every other status is the provider error it always
+    // was, read from the result rather than refused as unparseable.
+    let out = run_against_recorded_result("status-ok", &recorded_result("ok"), 0);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let report: Value = serde_json::from_slice(&out.stdout).expect("stdout is the report");
+    assert_eq!(report["passed"], true);
+
+    for (status, exit, kind) in [
+        ("nonzero", 1, Value::Null),
+        ("timeout", 1, Value::from("timeout")),
+        ("cancelled", 1, Value::Null),
+        ("spawn-error", 1, Value::Null),
+        ("skipped", 1, Value::Null),
+        ("planned", 0, Value::Null),
+    ] {
+        let out = run_against_recorded_result(status, &recorded_result(status), exit);
+        assert_eq!(out.status.code(), Some(3), "{status}");
+        let err: Value = serde_json::from_slice(&out.stdout).expect("stdout is the JSON error");
+        assert_eq!(err["code"], "provider", "{status}: {err}");
+        assert_eq!(err["kind"], kind, "{status}: {err}");
+        let message = err["message"].as_str().unwrap();
+        assert!(
+            !message.contains("could not parse oneharness output"),
+            "{status} was refused instead of read: {message}"
+        );
+    }
+}
+
+#[test]
+fn a_status_oneharness_does_not_report_is_refused_naming_the_field() {
+    let report = recorded_result("ok").replace(r#""status": "ok""#, r#""status": "exploded""#);
+    assert!(
+        report.contains("exploded"),
+        "the recorded status was edited"
+    );
+
+    let out = run_against_recorded_result("status-unknown", &report, 0);
+    assert_eq!(out.status.code(), Some(3));
+    let err: Value = serde_json::from_slice(&out.stdout).expect("stdout is the JSON error");
+    let message = err["message"].as_str().unwrap();
+    assert!(
+        message.contains("could not parse oneharness output")
+            && message.contains("result field `status` is `exploded`")
+            && message.contains("spawn-error"),
+        "the refusal names the field, the value and the accepted set: {message}"
+    );
+
+    // The streaming path reads the same report from its terminal line.
+    let dir = temp_dir("status-unknown-stream");
+    let oh = fake_oneharness_stream(&dir, "exploded");
+    let out = Command::new(skilltest())
+        .arg("run")
+        .arg(fixtures().join("cases/greet_pass.yaml"))
+        .args(["--oneharness-bin", oh.to_str().unwrap()])
+        .args(["--platform", "claude-code", "--model", "sonnet"])
+        .args(["--format", "json-stream"])
+        .output()
+        .expect("executes");
+    assert_eq!(out.status.code(), Some(3));
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let line: Value = serde_json::from_str(stdout.lines().last().expect("a terminal line"))
+        .expect("the terminal line is JSON");
+    let message = line["error"]["message"].as_str().unwrap();
+    assert!(
+        message.contains("result field `status` is `exploded`"),
+        "the streamed refusal names the field: {message}"
+    );
+}
+
 #[test]
 fn unclassified_provider_error_prints_generic_hint() {
     // A provider command that cannot even start yields an *unclassified*
@@ -421,6 +534,129 @@ fn api_judge_without_key_is_a_classified_auth_error() {
     );
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(stderr.contains("credentials"), "auth hint: {stderr}");
+}
+
+// llmlint: ignore-block[e2e_not_mocked] Doubles only the vendor's HTTP response: `curl` is the API judge's transport and the paid API behind it cannot be called in the gate. The config's `curl_bin` points the built CLI at a script printing an Anthropic-shaped body; live/judge-api (`just test-judge-api`) drives the real API.
+/// Run the greeter case with the API judge reading `body` as Anthropic's reply.
+fn run_with_anthropic_reply(tag: &str, body: &str) -> Output {
+    let dir = temp_dir(tag);
+    std::fs::write(dir.join("body.json"), body).unwrap();
+    let curl = script(
+        &dir,
+        "curl",
+        &format!(
+            "cat >/dev/null\ncat '{}'\n",
+            dir.join("body.json").display()
+        ),
+    );
+    let cfg = dir.join("skilltest.yaml");
+    std::fs::write(
+        &cfg,
+        format!(
+            "provider:\n  kind: command\n  command: [\"{}\"]\n\
+             platforms: [demo]\nmodels: [fake]\n\
+             judge:\n  kind: api\n  vendor: anthropic\n  api_key_env: SKILLTEST_E2E_API_KEY\n  \
+             curl_bin: \"{}\"\n",
+            fake_provider().display(),
+            curl.display()
+        ),
+    )
+    .unwrap();
+    Command::new(skilltest())
+        .args(["--config", cfg.to_str().unwrap()])
+        .arg("run")
+        .arg(fixtures().join("cases/greet_pass.yaml"))
+        .args(["--format", "json"])
+        .env("SKILLTEST_E2E_API_KEY", "sk-not-a-real-key")
+        .output()
+        .expect("executes")
+}
+// llmlint: ignore-end[e2e_not_mocked]
+
+#[test]
+fn api_judge_reads_text_blocks_and_refuses_one_without_text() {
+    // A reply's verdict is its text blocks; other block types are read past.
+    let out = run_with_anthropic_reply(
+        "anthropic-ok",
+        r#"{"content":[{"type":"thinking","thinking":"hm"},{"type":"text","text":"{\"value\": true, \"reason\": \"greets\"}"}],"stop_reason":"end_turn"}"#,
+    );
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let report: Value = serde_json::from_slice(&out.stdout).expect("stdout is the report");
+    assert_eq!(report["runs"][0]["evals"][0]["reason"], "greets");
+
+    // A text block with no text is a malformed reply, named as such — not a
+    // reply that merely said nothing.
+    let out = run_with_anthropic_reply(
+        "anthropic-textless",
+        r#"{"content":[{"type":"text"}],"stop_reason":"end_turn"}"#,
+    );
+    assert_eq!(out.status.code(), Some(3));
+    let err: Value = serde_json::from_slice(&out.stdout).expect("stdout is the JSON error");
+    let message = err["message"].as_str().unwrap();
+    assert!(
+        message.contains("could not parse API response") && message.contains("`text`"),
+        "the refusal names the missing field: {message}"
+    );
+}
+
+// llmlint: ignore-block[e2e_not_mocked] A wire-format stub of `oneharness`, a separately published CLI, not a reproduction of it: it tests skilltest's own reading of the spy log oneharness appends to `--spy-file`. The real hook and log are proven by crates/skilltest-oneharness-e2e/tests/oneharness_integration.rs (`just test-oneharness`, e2e-claude.yml) and ci.yml's `live-*` jobs.
+/// Run a spied case against an `oneharness` that logs one tool call with the
+/// given verdict to its `--spy-file`.
+fn run_with_spy_log_verdict(action: &str) -> Output {
+    let dir = temp_dir(&format!("spy-{action}"));
+    let oh = script(
+        &dir,
+        "oneharness",
+        &format!(
+            "spy=''\njudge=''\nwhile [ \"$#\" -gt 0 ]; do\n\
+             case \"$1\" in --spy-file) spy=\"$2\" ;; --schema) judge=1 ;; esac\nshift\ndone\n\
+             cat >/dev/null\n\
+             if [ -n \"$judge\" ]; then\n\
+             echo '{{\"results\":[{{\"status\":\"ok\",\"structured\":\
+             {{\"value\":true,\"reason\":\"ok\"}},\"schema_valid\":true}}]}}'\n\
+             exit 0\nfi\n\
+             if [ -n \"$spy\" ]; then\n\
+             echo '{{\"event\":{{\"tool_name\":\"Bash\",\"tool_input\":{{\"command\":\"ls\"}}}},\
+             \"action\":\"{action}\",\"rule\":null}}' >>\"$spy\" || exit 9\nfi\n\
+             echo '{{\"results\":[{{\"status\":\"ok\",\"text\":\"Hello Dr. Smith\"}}]}}'\n"
+        ),
+    );
+    Command::new(skilltest())
+        .arg("run")
+        .arg(fixtures().join("cases/greet_pass.yaml"))
+        .args(["--oneharness-bin", oh.to_str().unwrap()])
+        .args(["--platform", "claude-code", "--model", "sonnet"])
+        .args(["--spy", "--format", "json"])
+        .output()
+        .expect("executes")
+}
+// llmlint: ignore-end[e2e_not_mocked]
+
+#[test]
+fn a_spy_log_verdict_oneharness_does_not_write_is_refused() {
+    let out = run_with_spy_log_verdict("allow");
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let report: Value = serde_json::from_slice(&out.stdout).expect("stdout is the report");
+    assert_eq!(report["runs"][0]["mock_calls"][0]["action"], "allow");
+
+    let out = run_with_spy_log_verdict("exploded");
+    assert_eq!(out.status.code(), Some(3));
+    let err: Value = serde_json::from_slice(&out.stdout).expect("stdout is the JSON error");
+    let message = err["message"].as_str().unwrap();
+    assert!(
+        message.contains("invalid spy-log line") && message.contains("exploded"),
+        "the refusal quotes the line: {message}"
+    );
 }
 
 #[test]

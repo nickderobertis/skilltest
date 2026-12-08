@@ -761,10 +761,6 @@ pub struct MockPlan<'a> {
     pub rules: Option<&'a Value>,
 }
 
-// ---------------------------------------------------------------------------
-// The reference decision engine (fake provider / gate parity)
-// ---------------------------------------------------------------------------
-
 /// A matched action, borrowed from the compiled ruleset.
 #[derive(Debug, Clone, PartialEq)]
 pub enum AppliedAction<'r> {
@@ -957,18 +953,37 @@ pub fn validate_where(clause: &BTreeMap<String, FieldPredicate>, who: &str) -> R
     Ok(())
 }
 
-// ---------------------------------------------------------------------------
-// Spy-log parsing (the oneharness `--spy-file` JSONL)
-// ---------------------------------------------------------------------------
-
 /// One line of the oneharness spy log, as `oneharness mock` appends it.
 #[derive(Deserialize)]
 struct SpyLine {
     /// The raw hook event (parsed JSON, or a string for a non-JSON event).
     event: Value,
-    action: String,
+    action: SpyAction,
     #[serde(default)]
     rule: Option<usize>,
+}
+
+/// The verdict `oneharness mock` logs for a call. Closed here so a log line
+/// with any other verdict is refused instead of being counted as an
+/// interception; [`MockCall::action`] carries its wire string.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum SpyAction {
+    Allow,
+    Deny,
+    Rewrite,
+    Stub,
+}
+
+impl SpyAction {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Allow => "allow",
+            Self::Deny => "deny",
+            Self::Rewrite => "rewrite",
+            Self::Stub => "stub",
+        }
+    }
 }
 
 /// Parse an oneharness spy-log (JSONL) into records. Unparseable lines are an
@@ -992,7 +1007,7 @@ pub fn parse_spy_log(text: &str) -> Result<Vec<MockCall>> {
         records.push(MockCall {
             tool: event_tool_name(&parsed.event),
             input: event_tool_input(&parsed.event).cloned(),
-            action: parsed.action,
+            action: parsed.action.as_str().to_string(),
             rule: parsed.rule,
             mock: None,
         });

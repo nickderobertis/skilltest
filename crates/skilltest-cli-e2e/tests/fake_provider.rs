@@ -157,7 +157,30 @@ fn unknown_op_exits_nonzero_with_message() {
     let out = run(&json!({ "op": "frobnicate" }).to_string());
     assert!(!out.status.success());
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(stderr.contains("unknown op"), "stderr: {stderr}");
+    assert!(
+        stderr.contains("frobnicate") && stderr.contains("`respond`"),
+        "names the op and the ones the protocol defines: {stderr}"
+    );
+}
+
+#[test]
+fn unknown_judge_kind_exits_nonzero_instead_of_judging_as_boolean() {
+    let req = json!({
+        "op": "judge", "kind": "ordinal",
+        "criterion": "says `Hello`",
+        "messages": [{ "role": "assistant", "content": "Hello" }],
+    });
+    let out = run(&req.to_string());
+    assert!(
+        !out.status.success(),
+        "stdout: {}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("ordinal") && stderr.contains("`numeric`"),
+        "names the kind and the ones the protocol defines: {stderr}"
+    );
 }
 
 #[test]

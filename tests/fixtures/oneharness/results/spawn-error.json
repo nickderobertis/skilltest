@@ -1,0 +1,82 @@
+{
+  "schema_version": "0.16",
+  "oneharness_version": "0.33.0",
+  "prompt": "hi",
+  "model": null,
+  "models": null,
+  "resume": null,
+  "fork": false,
+  "session": null,
+  "permission_mode": "default",
+  "bypass_permissions": false,
+  "dry_run": false,
+  "schema": null,
+  "schema_max_retries": null,
+  "batch": null,
+  "fallback": {
+    "ran": null,
+    "fell_through": [
+      {
+        "harness": "claude-code",
+        "reason": "spawn-error",
+        "detail": "failed to spawn `/recorded/badinterp.sh`: No such file or directory (os error 2). Suggestion: check the binary exists and is executable (try `oneharness detect`)"
+      }
+    ],
+    "stopped_without_work": false
+  },
+  "mock_rules": null,
+  "spy_file": null,
+  "history_file": null,
+  "config_files": [],
+  "control": null,
+  "results": [
+    {
+      "harness": "claude-code",
+      "variant": null,
+      "harness_id": "claude-code",
+      "bin": "/recorded/badinterp.sh",
+      "available": true,
+      "status": "spawn-error",
+      "prompt": null,
+      "model": null,
+      "observed_model": null,
+      "exit_code": null,
+      "duration_ms": 1,
+      "telemetry": null,
+      "command": [
+        "/recorded/badinterp.sh",
+        "-p",
+        "--input-format",
+        "text",
+        "--permission-mode",
+        "dontAsk",
+        "--output-format",
+        "json"
+      ],
+      "output_format": "json",
+      "text": null,
+      "text_source": null,
+      "usage": {
+        "input_tokens": null,
+        "output_tokens": null,
+        "cache_read_tokens": null,
+        "cache_write_tokens": null,
+        "cost_usd": null
+      },
+      "usage_source": null,
+      "session_id": null,
+      "events": null,
+      "events_source": null,
+      "structured": null,
+      "schema_valid": null,
+      "schema_attempts": null,
+      "schema_error": null,
+      "failure_kind": null,
+      "work": null,
+      "failure_kind_source": null,
+      "stdout": "",
+      "stderr": "",
+      "error": "failed to spawn `/recorded/badinterp.sh`: No such file or directory (os error 2). Suggestion: check the binary exists and is executable (try `oneharness detect`)"
+    }
+  ]
+}

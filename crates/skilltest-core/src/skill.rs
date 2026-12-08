@@ -56,7 +56,6 @@ fn split_frontmatter(text: &str) -> (Option<&str>, &str) {
         Some(rest) => rest,
         None => return (None, text),
     };
-    // Find the closing fence at the start of a line.
     for sep in ["\n---\n", "\n---\r\n", "\r\n---\r\n"] {
         if let Some(idx) = rest.find(sep) {
             let fm = &rest[..idx];
@@ -64,7 +63,6 @@ fn split_frontmatter(text: &str) -> (Option<&str>, &str) {
             return (Some(fm), body);
         }
     }
-    // Opened a fence but never closed it.
     (None, text)
 }
 
@@ -385,7 +383,6 @@ mod tests {
 
     #[test]
     fn validate_path_over_a_folder_of_skills() {
-        // Build a parent dir holding two skill subdirs (one good, one bad).
         let good = skill_dir(
             "folder-good",
             "greeter",

@@ -270,10 +270,6 @@ pub trait Provider {
     }
 }
 
-// ---------------------------------------------------------------------------
-// CommandProvider
-// ---------------------------------------------------------------------------
-
 /// A [`Provider`] backed by an external command speaking the JSON protocol.
 pub struct CommandProvider {
     argv: Vec<String>,
@@ -500,10 +496,6 @@ impl Provider for CommandProvider {
     }
 }
 
-// ---------------------------------------------------------------------------
-// OneharnessProvider
-// ---------------------------------------------------------------------------
-
 /// The default [`Provider`]: runs each prompt on a harness through the
 /// `oneharness` CLI (targets **v0.34.0**, the line both SDKs bundle and
 /// `scripts/install-oneharness.sh` installs).
@@ -586,7 +578,8 @@ struct OhResult {
     structured: Option<serde_json::Value>,
     #[serde(default)]
     schema_valid: Option<bool>,
-    status: String,
+    #[serde(deserialize_with = "oh_status")]
+    status: OhStatus,
     #[serde(default)]
     text: Option<String>,
     /// Raw harness stdout. oneharness's `text` extraction is best-effort and may
@@ -609,8 +602,81 @@ struct OhResult {
     /// `--events` output); `null`/absent when the harness exposes none.
     #[serde(default)]
     events: Option<Vec<ToolEvent>>,
-    #[serde(default)]
-    failure_kind: Option<String>,
+    #[serde(default, deserialize_with = "oh_failure_kind")]
+    failure_kind: Option<ProviderErrorKind>,
+}
+
+/// The terminal `status` of one oneharness result: every value oneharness
+/// reports today (its kebab-case `Status`). Anything else is refused at
+/// deserialization, so a result skilltest cannot interpret is never read as
+/// a failure of some unknown sort.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OhStatus {
+    Ok,
+    Nonzero,
+    Timeout,
+    Cancelled,
+    SpawnError,
+    Skipped,
+    Planned,
+}
+
+impl OhStatus {
+    const ALL: [Self; 7] = [
+        Self::Ok,
+        Self::Nonzero,
+        Self::Timeout,
+        Self::Cancelled,
+        Self::SpawnError,
+        Self::Skipped,
+        Self::Planned,
+    ];
+
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Ok => "ok",
+            Self::Nonzero => "nonzero",
+            Self::Timeout => "timeout",
+            Self::Cancelled => "cancelled",
+            Self::SpawnError => "spawn-error",
+            Self::Skipped => "skipped",
+            Self::Planned => "planned",
+        }
+    }
+}
+
+impl std::fmt::Display for OhStatus {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// Deserialize a result's `status`, naming the field in the refusal: serde's
+/// own unknown-variant error says which value was wrong but not where.
+fn oh_status<'de, D: serde::Deserializer<'de>>(de: D) -> std::result::Result<OhStatus, D::Error> {
+    let raw = String::deserialize(de)?;
+    OhStatus::ALL
+        .into_iter()
+        .find(|status| status.as_str() == raw)
+        .ok_or_else(|| {
+            let known: Vec<&str> = OhStatus::ALL.into_iter().map(OhStatus::as_str).collect();
+            serde::de::Error::custom(format!(
+                "result field `status` is `{raw}`, which is not a status this skilltest \
+                 understands (expected one of: {}); install the oneharness release it targets",
+                known.join(", ")
+            ))
+        })
+}
+
+/// Deserialize a result's `failure_kind` into its category; an absent, null
+/// or empty label is no classification, and an unrecognized one is
+/// [`ProviderErrorKind::Other`].
+fn oh_failure_kind<'de, D: serde::Deserializer<'de>>(
+    de: D,
+) -> std::result::Result<Option<ProviderErrorKind>, D::Error> {
+    Ok(Option::<String>::deserialize(de)?
+        .filter(|raw| !raw.is_empty())
+        .map(|raw| ProviderErrorKind::classify(&raw)))
 }
 
 /// Parameters for one `oneharness run` invocation.
@@ -795,8 +861,17 @@ fn select_reply_text(text: Option<String>, stdout: &str) -> Option<String> {
 /// recognizes — today `timeout` — still yields a category, so a deadline is
 /// [`ProviderErrorKind::Timeout`] rather than an unclassified error whose only
 /// signal is the word "timeout" in the message.
-fn oh_failure(context: String, message: String, failure_kind: Option<&str>, status: &str) -> Error {
-    match oh_failure_kind(failure_kind, status) {
+fn oh_failure(
+    context: String,
+    message: String,
+    failure_kind: Option<ProviderErrorKind>,
+    status: OhStatus,
+) -> Error {
+    let inferred = match status {
+        OhStatus::Timeout => Some(ProviderErrorKind::Timeout),
+        _ => None,
+    };
+    match failure_kind.or(inferred) {
         Some(kind) => Error::provider_classified(context, message, kind),
         None => Error::provider(context, message),
     }
@@ -808,18 +883,6 @@ fn tool_activity(events: Option<Vec<ToolEvent>>) -> Vec<ToolEvent> {
         .into_iter()
         .filter(ToolEvent::is_tool_activity)
         .collect()
-}
-
-/// Classify a non-`ok` oneharness result: its `failure_kind` when set, else a
-/// category inferred from the terminal `status`.
-fn oh_failure_kind(failure_kind: Option<&str>, status: &str) -> Option<ProviderErrorKind> {
-    if let Some(raw) = failure_kind.filter(|k| !k.is_empty()) {
-        return Some(ProviderErrorKind::classify(raw));
-    }
-    match status {
-        "timeout" => Some(ProviderErrorKind::Timeout),
-        _ => None,
-    }
 }
 
 impl OneharnessProvider {
@@ -1017,7 +1080,7 @@ impl OneharnessProvider {
         // before consuming `results`.
         let history_file = envelope.history_file;
         let mut results = envelope.results;
-        if results.iter().filter(|r| r.status == "ok").count() > 1 {
+        if results.iter().filter(|r| r.status == OhStatus::Ok).count() > 1 {
             return Err(Error::provider(
                 "oneharness",
                 "multiple successful results cannot be consumed as a single verdict",
@@ -1025,7 +1088,7 @@ impl OneharnessProvider {
         }
         let settled = results
             .iter()
-            .rposition(|r| r.status == "ok")
+            .rposition(|r| r.status == OhStatus::Ok)
             .or_else(|| results.len().checked_sub(1))
             .ok_or_else(|| Error::provider("oneharness", "oneharness returned no results"))?;
         let result = results.remove(settled);
@@ -1039,12 +1102,12 @@ impl OneharnessProvider {
                     output.status,
                     result.error.as_deref().unwrap_or(&result.stderr)
                 ),
-                result.failure_kind.as_deref(),
-                &result.status,
+                result.failure_kind,
+                result.status,
             ));
         }
 
-        if result.status != "ok" {
+        if result.status != OhStatus::Ok {
             let detail = result
                 .error
                 .filter(|e| !e.is_empty())
@@ -1055,8 +1118,8 @@ impl OneharnessProvider {
             return Err(oh_failure(
                 context,
                 message,
-                result.failure_kind.as_deref(),
-                &result.status,
+                result.failure_kind,
+                result.status,
             ));
         }
 
@@ -1173,7 +1236,7 @@ impl OneharnessProvider {
         let reader = BufReader::new(stdout);
 
         let mut events: Vec<ToolEvent> = Vec::new();
-        let mut result_env: Option<OhEnvelope> = None;
+        let mut result_env: Option<serde_json::Result<OhEnvelope>> = None;
         let mut aborted = false;
 
         for line in reader.lines() {
@@ -1204,9 +1267,9 @@ impl OneharnessProvider {
                     }
                 }
                 Some("result") => {
-                    if let Ok(env) = serde_json::from_value::<OhEnvelope>(value["report"].clone()) {
-                        result_env = Some(env);
-                    }
+                    result_env = Some(serde_json::from_value::<OhEnvelope>(
+                        value["report"].clone(),
+                    ));
                 }
                 _ => {}
             }
@@ -1233,15 +1296,25 @@ impl OneharnessProvider {
             });
         }
 
-        let envelope = result_env.ok_or_else(|| {
-            Error::provider(
-                "oneharness",
-                format!(
-                    "oneharness stream produced no result; stderr: {}",
-                    String::from_utf8_lossy(&output.stderr).trim()
-                ),
-            )
-        })?;
+        let envelope = result_env
+            .ok_or_else(|| {
+                Error::provider(
+                    "oneharness",
+                    format!(
+                        "oneharness stream produced no result; stderr: {}",
+                        String::from_utf8_lossy(&output.stderr).trim()
+                    ),
+                )
+            })?
+            .map_err(|e| {
+                Error::provider(
+                    "oneharness",
+                    format!(
+                        "could not parse oneharness output: {e}; stderr: {}",
+                        String::from_utf8_lossy(&output.stderr).trim()
+                    ),
+                )
+            })?;
         // `history_file` is on the run report, not per result — capture it
         // before consuming `results`.
         let history_file = envelope.history_file;
@@ -1250,7 +1323,7 @@ impl OneharnessProvider {
             .into_iter()
             .next()
             .ok_or_else(|| Error::provider("oneharness", "oneharness returned no results"))?;
-        if result.status != "ok" {
+        if result.status != OhStatus::Ok {
             let detail = result
                 .error
                 .filter(|e| !e.is_empty())
@@ -1261,8 +1334,8 @@ impl OneharnessProvider {
             return Err(oh_failure(
                 context,
                 message,
-                result.failure_kind.as_deref(),
-                &result.status,
+                result.failure_kind,
+                result.status,
             ));
         }
         let text = select_reply_text(result.text, &result.stdout).ok_or_else(|| {
@@ -1472,10 +1545,6 @@ pub fn supports_resume(harness: &str) -> bool {
 }
 // llmlint: ignore-end[contracts_have_one_source_or_a_drift_gate]
 
-// ---------------------------------------------------------------------------
-// Run history helpers
-// ---------------------------------------------------------------------------
-
 /// The centralized directory oneharness run history is written to, shared across
 /// every skilltest invocation so past runs accumulate in one reviewable place
 /// (rather than scattering per project the way oneharness's own default would).
@@ -1622,10 +1691,6 @@ fn shell_quote(s: &str) -> String {
     out.push('\'');
     out
 }
-
-// ---------------------------------------------------------------------------
-// ApiJudgeProvider + SplitProvider
-// ---------------------------------------------------------------------------
 
 /// A judge-only [`Provider`] that scores evals and plays the simulated user with
 /// a *direct* model API call (Anthropic or OpenAI), rather than running them
@@ -2063,18 +2128,44 @@ fn is_retryable(err: &Error) -> bool {
 
 #[derive(Deserialize)]
 struct ApiErrorBody {
-    #[serde(rename = "type", default)]
-    kind: Option<String>,
+    /// The vendor's error `type`, classified as it is read; `None` when the
+    /// vendor named no class skilltest maps to a category.
+    #[serde(rename = "type", default, deserialize_with = "api_error_kind")]
+    kind: Option<ProviderErrorKind>,
     #[serde(default)]
     message: Option<String>,
 }
 
+fn api_error_kind<'de, D: serde::Deserializer<'de>>(
+    de: D,
+) -> std::result::Result<Option<ProviderErrorKind>, D::Error> {
+    Ok(classify_api_error(
+        Option::<String>::deserialize(de)?.as_deref(),
+    ))
+}
+
+/// One content block of an Anthropic reply. Only text carries the verdict;
+/// every other block type (thinking, tool use, …) is read past.
 #[derive(Deserialize)]
-struct AnthropicBlock {
-    #[serde(rename = "type")]
-    kind: String,
-    #[serde(default)]
-    text: Option<String>,
+#[serde(tag = "type", rename_all = "snake_case")]
+enum AnthropicBlock {
+    Text {
+        text: String,
+    },
+    #[serde(other)]
+    Other,
+}
+
+/// Why the vendor stopped generating: its own label, reported verbatim when a
+/// reply carries no text and never branched on.
+#[derive(Deserialize)]
+#[serde(transparent)]
+struct StopReason(String);
+
+impl std::fmt::Debug for StopReason {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Debug::fmt(&self.0, f)
+    }
 }
 
 #[derive(Deserialize)]
@@ -2092,7 +2183,7 @@ struct AnthropicResponse {
     #[serde(default)]
     usage: Option<AnthropicUsage>,
     #[serde(default)]
-    stop_reason: Option<String>,
+    stop_reason: Option<StopReason>,
     #[serde(default)]
     error: Option<ApiErrorBody>,
 }
@@ -2151,7 +2242,7 @@ fn api_error(err: ApiErrorBody) -> Error {
     let message = err
         .message
         .unwrap_or_else(|| "API returned an error".to_string());
-    match classify_api_error(err.kind.as_deref()) {
+    match err.kind {
         Some(kind) => Error::provider_classified("api-judge", message, kind),
         None => Error::provider("api-judge", message),
     }
@@ -2181,8 +2272,10 @@ fn parse_chat_response(vendor: ApiVendor, raw: &str) -> Result<ChatOutcome> {
             let text = resp
                 .content
                 .iter()
-                .filter(|b| b.kind == "text")
-                .filter_map(|b| b.text.as_deref())
+                .filter_map(|block| match block {
+                    AnthropicBlock::Text { text } => Some(text.as_str()),
+                    AnthropicBlock::Other => None,
+                })
                 .collect::<String>();
             if text.trim().is_empty() {
                 return Err(Error::provider(
@@ -2990,7 +3083,6 @@ mod tests {
         assert!(provider.respond("p", "m", &skill, &[], None).is_err());
     }
 
-    // -----------------------------------------------------------------------
     // Subprocess-driven coverage: these spawn small shell scripts standing in
     // for the provider command / oneharness / curl, so the actual process
     // plumbing (`CommandProvider::call`, `OneharnessProvider::run`,
@@ -3034,8 +3126,6 @@ mod tests {
                 instructions: "Be nice.",
             }
         }
-
-        // ---- CommandProvider over a real subprocess ----
 
         #[test]
         fn command_provider_respond_parses_response() {
@@ -3340,8 +3430,6 @@ mod tests {
             assert_eq!(seen, 1);
             assert_eq!(turn.mock_calls, Some(Vec::new()));
         }
-
-        // ---- OneharnessProvider over a fake oneharness ----
 
         /// A fixed, easily-asserted history directory for the fake-oneharness
         /// tests. Nothing is actually written there — the fake echoes JSON — so a
@@ -3926,7 +4014,7 @@ mod tests {
         fn oneharness_classifies_failure_kind() {
             let bin = script(
                 "oh-auth",
-                "cat >/dev/null\necho '{\"results\":[{\"status\":\"error\",\
+                "cat >/dev/null\necho '{\"results\":[{\"status\":\"nonzero\",\
                  \"failure_kind\":\"auth\",\"error\":\"no creds\"}]}'\n",
             );
             let err = oh_provider(bin)
@@ -3972,7 +4060,7 @@ mod tests {
             // `None`, distinct from the `Other` catch-all.
             let bin = script(
                 "oh-plain",
-                "cat >/dev/null\necho '{\"results\":[{\"status\":\"error\",\
+                "cat >/dev/null\necho '{\"results\":[{\"status\":\"nonzero\",\
                  \"error\":\"something broke\"}]}'\n",
             );
             let err = oh_provider(bin)
@@ -4184,8 +4272,6 @@ echo '{{"results":[{{"status":"ok","text":"done"}}]}}'
             assert!(argv.contains("--spy-file"), "argv: {argv}");
             assert!(!argv.contains("--mock-rules"), "argv: {argv}");
         }
-
-        // ---- ApiJudgeProvider over a fake curl ----
 
         fn api_provider_with_curl(curl: PathBuf, vendor: ApiVendor) -> ApiJudgeProvider {
             ApiJudgeProvider::new(&ApiJudgeConfig {
