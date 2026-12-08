@@ -17,6 +17,7 @@
       "{workspaceRoot}/deny.toml",
       "{workspaceRoot}/nx.json",
       "{workspaceRoot}/biome.json",
+      "{workspaceRoot}/pyproject.toml",
       "{workspaceRoot}/package.json",
       "{workspaceRoot}/bun.lock",
       "{workspaceRoot}/tests/fixtures/**/*",
