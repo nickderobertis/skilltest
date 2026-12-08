@@ -118,7 +118,7 @@ rm -f "$work/home/.local/bin/just" || setup_failed "removing the installed just"
 out="$(run_hook "$work/bin" UV_FAIL_JUST=1)" || fail "a failed just install failed the session: $out"
 case "$out" in *"rust-just install failed (continuing)"*) ;; *) fail "a failed just install was not reported: $out" ;; esac
 case "$out" in *"cargo not on PATH"*) ;; *) fail "the prerequisites were not checked after a failed just install: $out" ;; esac
-case "$out" in *'run `just setup-llmlint` once just is installed'*) ;; *) fail "a session left without just was not told how to set up llmlint: $out" ;; esac
+case "$out" in *"run \`just setup-llmlint\` once just is installed"*) ;; *) fail "a session left without just was not told how to set up llmlint: $out" ;; esac
 
 # just already present: nothing is installed for it.
 : >"$work/uv.log" || setup_failed "the uv log"
