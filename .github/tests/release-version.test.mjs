@@ -1,0 +1,267 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import {
+  appendFileSync,
+  chmodSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { basename, dirname, join } from "node:path";
+import test from "node:test";
+
+// The version step of release-plz.yml (`just release-version`), run for real in a
+// disposable copy of this repository: the pinned release-plz decides the version from
+// a scratch history, and scripts/set-version.sh moves every other manifest to it.
+const scratch = process.env.ONEPIPELINE_NODE_SCRATCH_DIR ?? process.env.TMPDIR ?? "/tmp";
+
+// The pinned release-plz, installed once into this clone; each copy reuses it.
+const releasePlz = execFileSync("bash", ["scripts/install-release-plz.sh"], {
+  encoding: "utf8",
+}).trim();
+
+/** @param {string} path */
+const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
+/** @param {string} path @param {RegExp} pattern */
+function capture(path, pattern) {
+  const found = pattern.exec(readFileSync(path, "utf8"));
+  assert.ok(found, `${path} has no ${pattern}`);
+  return found[1];
+}
+
+/**
+ * A copy of the working tree as its own repository, released at its current
+ * version (tag `v<version>`), with the pinned release-plz already in place.
+ * @param {import("node:test").TestContext} t
+ */
+function releasedCopy(t) {
+  const dir = mkdtempSync(join(scratch, "release-version-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const files = execFileSync(
+    "git",
+    ["ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+    {
+      encoding: "utf8",
+    },
+  )
+    .split("\0")
+    .filter((file) => file && existsSync(file));
+  assert.ok(files.includes("scripts/set-version.sh"), "git listed no tracked tree to copy");
+  for (const file of files) {
+    mkdirSync(join(dir, dirname(file)), { recursive: true });
+    // CLAUDE.md is a relative link; resolved, it would point back into this clone.
+    cpSync(file, join(dir, file), { verbatimSymlinks: true });
+  }
+  const tool = dirname(releasePlz);
+  cpSync(tool, join(dir, "target", "tools", basename(tool)), { recursive: true });
+  const git = (...args) => execFileSync("git", args, { cwd: dir, encoding: "utf8" }).trim();
+  git("init", "--quiet", "--initial-branch", "main");
+  git("config", "user.email", "release@example.invalid");
+  git("config", "user.name", "Release fixture");
+  git("add", "--all");
+  git("commit", "--quiet", "-m", "chore: the released tree");
+  const version = capture(join(dir, "Cargo.toml"), /^version = "(\d+\.\d+\.\d+)"$/m);
+  git("tag", `v${version}`);
+  /** @param {string} subject */
+  const change = (subject) => {
+    appendFileSync(join(dir, "crates/skilltest-core/src/lib.rs"), "\n// a change\n");
+    git("commit", "--quiet", "--all", "-m", subject);
+  };
+  const prepare = (env = {}) =>
+    spawnSync("just", ["release-version"], {
+      cwd: dir,
+      encoding: "utf8",
+      env: { ...process.env, ...env },
+    });
+  return { dir, git, version, change, prepare };
+}
+
+/** @param {string} version @param {"minor" | "patch"} part */
+function bumped(version, part) {
+  const [major, minor, patch] = version.split(".").map(Number);
+  return part === "minor" ? `${major}.${minor + 1}.0` : `${major}.${minor}.${patch + 1}`;
+}
+
+/** Every version a release carries, by where it is written. @param {string} dir */
+function versions(dir) {
+  /** @type {Record<string, string>} */
+  const found = {};
+  const at = (...parts) => join(dir, ...parts);
+  found["Cargo.toml [workspace.package]"] = capture(at("Cargo.toml"), /^version = "([^"]+)"$/m);
+  found["Cargo.toml skilltest-core pin"] = capture(
+    at("Cargo.toml"),
+    /^skilltest-core = \{ path = "crates\/skilltest-core", version = "([^"]+)" \}$/m,
+  );
+  // cargo's own reading of both crates, through the workspace inheritance.
+  const metadata = JSON.parse(
+    execFileSync("cargo", ["metadata", "--no-deps", "--format-version", "1", "--offline"], {
+      cwd: dir,
+      encoding: "utf8",
+      maxBuffer: 64 * 1024 * 1024,
+    }),
+  );
+  for (const crate of ["skilltest-core", "skilltest-cli"]) {
+    const pkg = metadata.packages.find((p) => p.name === crate);
+    assert.ok(pkg, `cargo metadata lists no ${crate}`);
+    found[`crate ${crate}`] = pkg.version;
+    found[`Cargo.lock ${crate}`] = capture(
+      at("Cargo.lock"),
+      new RegExp(`name = "${crate}"\\nversion = "([^"]+)"`),
+    );
+  }
+  for (const [name, path] of [
+    ["skilltest-sdk", "sdks/python/pyproject.toml"],
+    ["skilltest-pytest", "plugins/pytest/pyproject.toml"],
+  ]) {
+    found[path] = capture(at(path), /^version = "([^"]+)"$/m);
+    found[`uv.lock ${name}`] = capture(
+      at("uv.lock"),
+      new RegExp(`name = "${name}"\\nversion = "([^"]+)"`),
+    );
+  }
+  found["skilltest-pytest's skilltest-sdk pin"] = capture(
+    at("plugins/pytest/pyproject.toml"),
+    /"skilltest-sdk==([^"]+)"/,
+  );
+  const platforms = readdirSync(at("sdks/typescript/platforms")).map(
+    (name) => `sdks/typescript/platforms/${name}`,
+  );
+  assert.ok(platforms.length > 0, "no @skill-test/cli-* platform package to version");
+  for (const path of ["sdks/typescript", "plugins/vitest", ...platforms]) {
+    found[`${path}/package.json`] = readJson(at(path, "package.json")).version;
+    found[`bun.lock ${path}`] = capture(
+      at("bun.lock"),
+      new RegExp(`"${path}": \\{\\n\\s*"name": "[^"]+",\\n\\s*"version": "([^"]+)"`),
+    );
+  }
+  // What the release publishes: `bun pm pack` rewrites each `workspace:*` pin
+  // from bun.lock, so the packed manifests are where those pins are read.
+  const packs = at("packs");
+  mkdirSync(packs);
+  for (const path of ["sdks/typescript", "plugins/vitest"]) {
+    execFileSync("bun", ["pm", "pack", "--quiet", "--destination", packs], { cwd: at(path) });
+  }
+  let pins = 0;
+  for (const packed of readdirSync(packs)) {
+    const manifest = JSON.parse(
+      execFileSync("tar", ["-xOf", join(packs, packed), "package/package.json"], {
+        encoding: "utf8",
+      }),
+    );
+    for (const [name, pin] of Object.entries({
+      ...manifest.dependencies,
+      ...manifest.optionalDependencies,
+    })) {
+      if (!name.startsWith("@skill-test/")) continue;
+      found[`packed ${manifest.name} -> ${name}`] = pin;
+      pins++;
+    }
+  }
+  // The SDK pins every platform package, and the plugin pins the SDK.
+  assert.equal(pins, platforms.length + 1, "a packed in-workspace pin is missing");
+  return found;
+}
+
+test("a release-worthy change moves every manifest, pin and lockfile to release-plz's version", (t) => {
+  const copy = releasedCopy(t);
+  copy.change("fix(core): a change that warrants a patch release");
+  const next = bumped(copy.version, "patch");
+
+  const result = copy.prepare();
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(
+    result.stdout,
+    `prepare-release-version: every manifest moved from ${copy.version} to ${next}\n`,
+  );
+  const found = versions(copy.dir);
+  for (const [where, version] of Object.entries(found)) assert.equal(version, next, where);
+  // release-plz's own half: the changelog entry of the version it chose.
+  assert.match(
+    readFileSync(join(copy.dir, "CHANGELOG.md"), "utf8"),
+    new RegExp(
+      `^## \\[${next.replaceAll(".", "\\.")}\\].*\\n\\n### Bug Fixes\\n\\n- \\*\\(core\\)\\* a change that warrants a patch release`,
+      "m",
+    ),
+  );
+  // What the next step, `release-plz release-pr`, re-derives over this tree: nothing more.
+  const before = copy.git("diff");
+  execFileSync(releasePlz, ["update"], { cwd: copy.dir, stdio: "ignore" });
+  assert.equal(copy.git("diff"), before);
+});
+
+test("a feature bumps the minor version, and a breaking change stays below 1.0", (t) => {
+  for (const subject of ["feat(core): a new capability", "feat(core)!: a breaking change"]) {
+    const copy = releasedCopy(t);
+    copy.change(subject);
+    const result = copy.prepare();
+    assert.equal(result.status, 0, result.stderr);
+    const next = bumped(copy.version, "minor");
+    assert.match(result.stdout, new RegExp(` to ${next.replaceAll(".", "\\.")}\\n$`), subject);
+    assert.equal(readJson(join(copy.dir, "plugins/vitest/package.json")).version, next, subject);
+  }
+});
+
+test("a change that warrants no release leaves every manifest alone", (t) => {
+  const copy = releasedCopy(t);
+  copy.change("docs(core): a comment");
+  const result = copy.prepare();
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(
+    result.stdout,
+    `prepare-release-version: release-plz proposes no release; every manifest stays at ${copy.version}\n`,
+  );
+  assert.equal(copy.git("status", "--porcelain", "--untracked-files=no"), "");
+});
+
+test("a failed step names itself and moves nothing it has not finished", (t) => {
+  const copy = releasedCopy(t);
+  copy.change("fix(core): a change that warrants a patch release");
+
+  const stray = spawnSync("bash", ["scripts/prepare-release-version.sh", "0.1.0"], {
+    cwd: copy.dir,
+    encoding: "utf8",
+  });
+  assert.equal(stray.status, 2);
+  assert.match(stray.stderr, /takes no arguments and received 1/);
+
+  const absent = spawnSync("bash", ["scripts/prepare-release-version.sh"], {
+    cwd: copy.dir,
+    encoding: "utf8",
+    env: { ...process.env, RELEASE_PLZ: join(copy.dir, "no-such-release-plz") },
+  });
+  assert.equal(absent.status, 2);
+  assert.match(absent.stderr, /is not runnable; install the version/);
+
+  // A tree an earlier preparation left bumped would be read as the baseline.
+  writeFileSync(join(copy.dir, "README.md"), "edited\n");
+  const dirty = copy.prepare();
+  assert.equal(dirty.status, 1);
+  assert.match(dirty.stderr, /uncommitted changes to tracked files; commit or restore them/);
+  copy.git("checkout", "--", "README.md");
+
+  // set-version.sh's lock refresh fails: the run stops red, naming the script.
+  const bin = join(copy.dir, "failing-bin");
+  mkdirSync(bin);
+  writeFileSync(join(bin, "uv"), "#!/bin/sh\necho 'uv: no network' >&2\nexit 1\n");
+  chmodSync(join(bin, "uv"), 0o755);
+  const refused = copy.prepare({ PATH: `${bin}:${process.env.PATH}` });
+  assert.equal(refused.status, 1);
+  assert.match(refused.stderr, /refresh uv\.lock failed/);
+  assert.match(refused.stderr, /set-version\.sh could not move every manifest to /);
+  copy.git("checkout", "--", ".");
+
+  // release-plz itself refusing (here: its configuration is gone).
+  rmSync(join(copy.dir, "release-plz.toml"));
+  copy.git("commit", "--quiet", "--all", "-m", "chore: drop the release configuration");
+  writeFileSync(join(copy.dir, "release-plz.toml"), "[workspace\n");
+  copy.git("add", "release-plz.toml");
+  copy.git("commit", "--quiet", "-m", "chore: a malformed release configuration");
+  const broken = copy.prepare();
+  assert.equal(broken.status, 1);
+  assert.match(broken.stderr, /release-plz could not decide the next version/);
+});

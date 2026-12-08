@@ -1,9 +1,13 @@
 # actionlint 1.7.12 (the newest release `actionlint-py` ships) predates GitHub's
-# background steps, which the composed `ci.yml` uses for the Nx remote-cache
-# sidecar: a `uses:` step with `background: true`, torn down by a bare
-# `cancel: <id>` step. Only those two syntax findings are ignored, and only in
-# that one file; drop this when the pinned actionlint knows the keys.
+# background steps, which the composed `ci.yml` and `release-plz.yml` use for
+# the Nx remote-cache sidecar: a `uses:` step with `background: true`, torn down
+# by a bare `cancel: <id>` step. Only those two syntax findings are ignored, and
+# only in those two files; drop this when the pinned actionlint knows the keys.
 paths:
+  .github/workflows/release-plz.yml:
+    ignore:
+      - 'unexpected key "background" for step to execute action'
+      - 'step must run script with "run" section or run action with "uses" section'
   .github/workflows/ci.yml:
     ignore:
       - 'unexpected key "background" for step to execute action'

@@ -63,7 +63,20 @@ const jobFields = new Set([
   "concurrency",
   "timeout-minutes",
 ]);
-const stepFields = new Set(["name", "id", "uses", "run", "with", "env", "if", "shell"]);
+// `background` and `cancel` start and stop a step that outlives its own turn (the Nx cache
+// sidecar); neither changes which jobs run or what they report.
+const stepFields = new Set([
+  "name",
+  "id",
+  "uses",
+  "run",
+  "with",
+  "env",
+  "if",
+  "shell",
+  "background",
+  "cancel",
+]);
 const strategyFields = new Set(["matrix", "fail-fast", "max-parallel"]);
 /** @param {Record<string,unknown>} raw @param {Set<string>} allowed @param {string} where */
 function onlyFields(raw, allowed, where) {

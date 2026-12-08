@@ -6,7 +6,7 @@ import YAML from "yaml";
 import { array, object, string, workflow } from "./validation.mjs";
 
 /** The workflows this model reads: the release path, which no pull request exercises. */
-export const RELEASE_WORKFLOWS = ["publish.yml", "release.yml", "semantic-release.yml"];
+export const RELEASE_WORKFLOWS = ["release-plz.yml", "release.yml"];
 
 /** @param {unknown} v @returns {import('@actions/expressions/data/expressiondata').ExpressionData} */
 function value(v) {
@@ -296,7 +296,7 @@ export function resolveRun(graph, file, scenario, overrides = {}, stack = [], in
           job: id,
           name,
           runner,
-          target: matrix.target ?? (id === "darwin" ? "aarch64-apple-darwin" : null),
+          target: matrix.target ?? null,
           requested: runs,
           result: outcome,
         });

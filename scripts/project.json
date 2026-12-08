@@ -48,6 +48,8 @@
       "options": {
         "commands": [
           "bash scripts/check-release-targets-test.sh >/dev/null",
+          "bash scripts/release-test.sh >/dev/null",
+          "bash scripts/install-release-plz-test.sh >/dev/null",
           "bash scripts/check-release-checksum-docs-test.sh >/dev/null",
           "bash scripts/release-probe-test.sh >/dev/null",
           "bash scripts/verify-release-archive-test.sh >/dev/null",

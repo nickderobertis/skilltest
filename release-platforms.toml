@@ -1,20 +1,20 @@
 # The platforms a skilltest release ships a prebuilt CLI for, stated once.
 #
-# Every list that builds, bundles, publishes or smokes a per-platform artifact
-# restates part of this set, because a GitHub Actions matrix or a shell `case`
-# cannot read a file: publish.yml's native matrix and Apple Silicon Darwin job,
+# scripts/release.sh, the staged-product verifiers and the registry waiter read
+# this file directly. Every other list restates part of it, because a workflow
+# or a shell `case` cannot read a file: release.yml's build jobs,
 # scripts/build-python-dist.sh's targets, scripts/build-python-wheel.sh's
-# wheel-tag map, the npm job's `for target in` loop, scripts/stage-npm-binary.sh,
-# the `@skill-test/cli-*` platform packages, release-targets.toml's `covers`, the
-# SDK's optionalDependencies, .releaserc.json's assets and scripts/set-version.sh.
+# wheel-tag map, scripts/stage-npm-binary.sh, the `@skill-test/cli-*` platform
+# packages, release-targets.toml's `covers` and the SDK's optionalDependencies.
 # scripts/check-release-targets.sh holds each of them to this file in `just
 # check`, so adding or dropping a platform starts here and the gate names every
-# list that still has to move. The staged-archive checks before publishing and
-# uploading (scripts/verify-staged-archives.sh) read this file directly.
+# list that still has to move.
 #
 # Fields, all required:
 #   target       the Rust target triple `cargo build --target` takes
-#   runner       the GitHub Actions runner that builds it natively. macOS
+#   job          the release.yml job that builds and publishes it
+#   runner       that job's runner. It runs every target it builds except
+#                Windows arm64, which build-windows cross-compiles. macOS
 #                ships Apple Silicon only; Intel macOS was discontinued.
 #   bin          the executable's file name, as built and as bundled
 #   wheel_tag    the `skilltest-sdk` platform wheel's tag
@@ -25,6 +25,7 @@
 [[platform]]
 target = "x86_64-unknown-linux-gnu"
 runner = "ubuntu-latest"
+job = "build-linux"
 bin = "skilltest"
 wheel_tag = "manylinux_2_17_x86_64"
 npm_package = "@skill-test/cli-linux-x64"
@@ -33,6 +34,7 @@ npm_dir = "cli-linux-x64"
 [[platform]]
 target = "aarch64-unknown-linux-gnu"
 runner = "ubuntu-24.04-arm"
+job = "build-linux-arm64"
 bin = "skilltest"
 wheel_tag = "manylinux_2_17_aarch64"
 npm_package = "@skill-test/cli-linux-arm64"
@@ -40,7 +42,8 @@ npm_dir = "cli-linux-arm64"
 
 [[platform]]
 target = "aarch64-apple-darwin"
-runner = "macos-14"
+runner = "macos-latest"
+job = "build-macos"
 bin = "skilltest"
 wheel_tag = "macosx_11_0_arm64"
 npm_package = "@skill-test/cli-darwin-arm64"
@@ -49,6 +52,7 @@ npm_dir = "cli-darwin-arm64"
 [[platform]]
 target = "x86_64-pc-windows-msvc"
 runner = "windows-latest"
+job = "build-windows"
 bin = "skilltest.exe"
 wheel_tag = "win_amd64"
 npm_package = "@skill-test/cli-win32-x64"
@@ -56,7 +60,8 @@ npm_dir = "cli-win32-x64"
 
 [[platform]]
 target = "aarch64-pc-windows-msvc"
-runner = "windows-11-arm"
+runner = "windows-latest"
+job = "build-windows"
 bin = "skilltest.exe"
 wheel_tag = "win_arm64"
 npm_package = "@skill-test/cli-win32-arm64"

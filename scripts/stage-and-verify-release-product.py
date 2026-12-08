@@ -48,6 +48,7 @@ def string_array(value: object, where: str) -> tuple[str, ...]:
 PLATFORM_GRAMMAR = {
     "target": re.compile(r"[A-Za-z0-9_]+(?:-[A-Za-z0-9_]+)+"),
     "runner": re.compile(r"[a-z0-9][a-z0-9.-]*"),
+    "job": re.compile(r"build-[a-z0-9]+(?:-[a-z0-9]+)*"),
     "bin": re.compile(r"skilltest(?:\.exe)?"),
     "wheel_tag": re.compile(r"[a-z0-9_]+"),
     "npm_package": re.compile(r"@skill-test/cli-[a-z0-9]+-[a-z0-9]+"),
@@ -59,6 +60,7 @@ PLATFORM_GRAMMAR = {
 class Platform:
     target: Target
     runner: str
+    job: str
     bin: str
     wheel_tag: str
     npm_package: str
@@ -69,7 +71,15 @@ class Platform:
         require(isinstance(raw, dict), "platform must be a table")
         if not isinstance(raw, dict):
             raise TypeError("platform must be a table")
-        names = ("target", "runner", "bin", "wheel_tag", "npm_package", "npm_dir")
+        names = (
+            "target",
+            "runner",
+            "job",
+            "bin",
+            "wheel_tag",
+            "npm_package",
+            "npm_dir",
+        )
         values = [raw.get(key) for key in names]
         require(
             all(isinstance(v, str) and v for v in values), "missing platform fields"
@@ -365,12 +375,13 @@ def check_carriers(platforms: list[Platform], products: Path) -> None:
 
 
 def main() -> None:
-    check_wheels = len(sys.argv) == 3 and sys.argv[1] == "--check-wheels"
-    carriers = len(sys.argv) == 3 and sys.argv[1] == "--check-carriers"
+    check_wheels = len(sys.argv) >= 3 and sys.argv[1] == "--check-wheels"
+    carriers = len(sys.argv) >= 3 and sys.argv[1] == "--check-carriers"
     if not (check_wheels or carriers or len(sys.argv) == 5):
         print(
             "release product: usage: <target> <binary> <output-dir> <npm-package-dir>, "
-            "--check-wheels <products-dir> or --check-carriers <products-dir>",
+            "--check-wheels <products-dir> [<target>...] or "
+            "--check-carriers <products-dir> [<target>...]",
             file=sys.stderr,
         )
         sys.exit(2)
@@ -382,6 +393,16 @@ def main() -> None:
         len({p.target for p in platforms}) == len(platforms),
         "duplicate platform target",
     )
+    if check_wheels or carriers:
+        # One release job stages only its own targets; none named means all.
+        staged = sys.argv[3:]
+        for target in staged:
+            require(
+                any(p.target == target for p in platforms),
+                f"undeclared release target: {target}",
+            )
+        if staged:
+            platforms = [p for p in platforms if p.target in staged]
     if carriers:
         check_carriers(platforms, Path(sys.argv[2]))
         return

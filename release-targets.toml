@@ -1,12 +1,12 @@
 # What this repository releases, and the name each registry serves it under.
 #
-# llmlint: ignore-file[contracts_have_one_source_or_a_drift_gate] This document is written against onevcs's release-target schema, whose authority is onevcs's own reader: `onevcs release declaration` validates it every time a consumer reads it, and refuses it there. onevcs is skilltest's consumer rather than its dependency, so the offline gate holds only what skilltest owns — the declared set against publish.yml (scripts/check-release-targets.sh).
+# llmlint: ignore-file[contracts_have_one_source_or_a_drift_gate] This document is written against onevcs's release-target schema, whose authority is onevcs's own reader: `onevcs release declaration` validates it every time a consumer reads it, and refuses it there. onevcs is skilltest's consumer rather than its dependency, so the offline gate holds only what skilltest owns — the declared set against scripts/release.sh (scripts/check-release-targets.sh).
 #
 # Written against the canonical release-target schema that nickderobertis/onevcs
 # defines in its `docs/contract.md` and reads with `onevcs release declaration`.
-# scripts/check-release-targets.sh derives what .github/workflows/publish.yml
-# really publishes and holds this file to it in both directions; it runs in
-# `just check`.
+# scripts/check-release-targets.sh derives what scripts/release.sh — the
+# `just release` recipe .github/workflows/release.yml runs — really publishes and
+# holds this file to it in both directions; it runs in `just check`.
 #
 # Every id is `<registry>:<name>`, and the qualification is load-bearing:
 # skilltest publishes a Rust crate, a Python SDK and a TypeScript SDK from one
@@ -15,42 +15,40 @@
 # **The six short names are a contract.** A consuming plan's `consumes` map and a
 # host's `releases.yml` name a target by them, and neither can read this file to
 # learn that one moved — so they are renamed, added or dropped deliberately or
-# not at all. Targets are listed in publish.yml's publication order.
+# not at all. Targets are listed in the `publish` job's publication order.
 #
-# All six publish at the one lockstep version semantic-release writes into every
-# manifest (scripts/set-version.sh), from the `v*` tag it pushes. They are still
+# All six publish at the one lockstep version release-plz proposes and
+# scripts/set-version.sh writes into every manifest, from the GitHub Release
+# release-plz publishes for the `v*` tag. They are still
 # separate targets because each is what a different dependent names: a Rust
 # dependent the crates, a Python one the SDK or its pytest plugin, a Node one the
 # SDK or its vitest plugin.
 #
-# **What publish.yml and release.yml ship that is deliberately not declared.**
+# **What release.yml ships that is deliberately not declared.**
 #
-# - The GitHub Release archives. release.yml uploads, per target,
+# - The GitHub Release archives. Each build job of release.yml uploads, per target,
 #   `skilltest-<target>.tar.gz` (`.zip` for the Windows targets; <target> is the
 #   Rust target triple) and two checksum files holding the same
 #   `<sha256-hex>  <archive>` line: `skilltest-<target>.tar.gz.sha256`
 #   (`.zip.sha256` on Windows) and `skilltest-<target>.sha256` (the one name
 #   v0.1.0-v0.13.0 carry; scripts/release-checksums.txt declares both, and
 #   scripts/check-release-checksum-docs.sh holds this comment to it). The Unix
-#   ones are for scripts/install.sh. release.yml creates the GitHub Release from the tag's CHANGELOG.md section when it does not exist yet
-#   (scripts/ensure-github-release.sh), so the archives no longer depend on
-#   semantic-release's own GitHub step. They belong to no
+#   ones are for scripts/install.sh. They belong to no
 #   registry, so no `<registry>:<name>` names one: they cannot be a target or a
 #   `covers` entry, and they are not `[[retired]]` either, which records something
 #   no longer published while these ship on every release. A consumer that
-#   installs them is nearest served by `cli-crate`: release.yml uploads them once
-#   the tag's publish.yml run completes, so that target's version says which
-#   archive exists and not that it has uploaded.
-# - The `skilltest-sdk` distribution files. scripts/build-python-dist.sh builds a
-#   platform wheel per target bundling the CLI, a pure wheel and an sdist, and
-#   publish.yml uploads all of them under the one PyPI project `skilltest-sdk` at
-#   one version. They are builds of `pypi:skilltest-sdk`, not names of their own,
+#   installs them is nearest served by `cli-crate`: the `publish` job publishes
+#   the crates only once every build job has uploaded its archives, so that
+#   target's version says the archives exist.
+# - The `skilltest-sdk` distribution files. Each build job uploads a platform
+#   wheel per target bundling the CLI, and the `publish` job a pure wheel and an
+#   sdist, all under the one PyPI project `skilltest-sdk` at one version. They are builds of `pypi:skilltest-sdk`, not names of their own,
 #   so that target answers for every one of them.
 # - The six `@skill-test/cli-<os>-<arch>` npm packages (release-platforms.toml). They ARE registry names,
 #   so they are `covers` entries of `node-sdk` rather than undeclared: nothing
 #   depends on one by name, they exist so `@skill-test/sdk` can resolve the host's
-#   binary at its own exact version through its optionalDependencies, and
-#   publish.yml publishes them immediately before it.
+#   binary at its own exact version through its optionalDependencies, and the
+#   build jobs publish them before the `publish` job publishes it.
 #
 # `schema_version = 3` is what a producer writes today; nothing here declares
 # `adoption_instructions`, the key version 3 adds, so every consumer applies its
@@ -62,7 +60,7 @@ probe = "scripts/release-probe.sh"
 id = "crate:skilltest-core"
 name = "core"
 what = "The skilltest library — skill and test-case models, the provider protocol, evals, the runner and the report contract — as a Rust dependent takes it."
-published_by = ".github/workflows/publish.yml — the crates job, first publish_crate call, under crates/skilltest-core/Cargo.toml's [package] name at the workspace version."
+published_by = ".github/workflows/release.yml — the publish job's `just release publish publish` step (scripts/release.sh), first publish_crate call, under crates/skilltest-core/Cargo.toml's [package] name at the workspace version."
 manifest = "crates/skilltest-core/Cargo.toml"
 
 # The crate is `skilltest-cli`; the binary it installs is `skilltest`.
@@ -70,28 +68,28 @@ manifest = "crates/skilltest-core/Cargo.toml"
 id = "crate:skilltest-cli"
 name = "cli-crate"
 what = "The `skilltest` binary as `cargo install skilltest-cli` builds it, compiled against the skilltest-core version it pins."
-published_by = ".github/workflows/publish.yml — the crates job, second publish_crate call, under crates/skilltest-cli/Cargo.toml's [package] name at the workspace version."
+published_by = ".github/workflows/release.yml — the publish job's `just release publish publish` step (scripts/release.sh), second publish_crate call, under crates/skilltest-cli/Cargo.toml's [package] name at the workspace version."
 manifest = "crates/skilltest-cli/Cargo.toml"
 
 [[target]]
 id = "pypi:skilltest-sdk"
 name = "python-sdk"
 what = "The Python SDK, imported as `skilltest_sdk`, with the skilltest CLI bundled in its platform wheels so `pip install skilltest-sdk` needs no separate binary."
-published_by = ".github/workflows/publish.yml — the pypi job, from the wheels and sdist scripts/build-python-dist.sh builds, under sdks/python/pyproject.toml's [project] name and version."
+published_by = ".github/workflows/release.yml — each build job's `just release <job> publish` step uploads its platform wheels, and the publish job's `just release publish publish` step (scripts/release.sh, publish_python sdks/python) the pure wheel and sdist, under sdks/python/pyproject.toml's [project] name and version."
 manifest = "sdks/python/pyproject.toml"
 
 [[target]]
 id = "pypi:skilltest-pytest"
 name = "pytest-plugin"
 what = "The pytest plugin that collects `*.skilltest.yaml` cases, built on the `pypi:skilltest-sdk` release it pins by exact version."
-published_by = ".github/workflows/publish.yml — the pypi job, after skilltest-sdk, built by uv build under plugins/pytest/pyproject.toml's [project] name and version."
+published_by = ".github/workflows/release.yml — the publish job's `just release publish publish` step (scripts/release.sh), publish_python plugins/pytest after skilltest-sdk, built by uv build under plugins/pytest/pyproject.toml's [project] name and version."
 manifest = "plugins/pytest/pyproject.toml"
 
 [[target]]
 id = "npm:@skill-test/sdk"
 name = "node-sdk"
 what = "The TypeScript SDK, imported as `@skill-test/sdk`, which resolves the host's bundled skilltest CLI from the per-platform packages it covers."
-published_by = ".github/workflows/publish.yml — the npm job, publish_pkg sdks/typescript after the platform packages, under sdks/typescript/package.json's name and version."
+published_by = ".github/workflows/release.yml — the publish job's `just release publish publish` step (scripts/release.sh), publish_npm sdks/typescript after the build jobs published the platform packages, under sdks/typescript/package.json's name and version."
 manifest = "sdks/typescript/package.json"
 covers = [
   "npm:@skill-test/cli-linux-x64",
@@ -105,5 +103,5 @@ covers = [
 id = "npm:@skill-test/vitest"
 name = "vitest-plugin"
 what = "The vitest helpers that register skilltest cases as vitest tests, built on the `npm:@skill-test/sdk` release it ships beside."
-published_by = ".github/workflows/publish.yml — the npm job, publish_pkg plugins/vitest after @skill-test/sdk, under plugins/vitest/package.json's name and version."
+published_by = ".github/workflows/release.yml — the publish job's `just release publish publish` step (scripts/release.sh), publish_npm plugins/vitest after @skill-test/sdk, under plugins/vitest/package.json's name and version."
 manifest = "plugins/vitest/package.json"

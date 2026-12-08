@@ -1,0 +1,137 @@
+# Versioning: on every push to main, open or update the release pull request from the merged
+# Conventional Commits, and — once that pull request has merged — tag the version and cut the
+# GitHub Release, which fires release.yml. The release pull request merges itself once its
+# required checks pass: this job arms auto-merge on it, and on nothing else.
+#
+# It authenticates with a PAT (RELEASE_PLZ_TOKEN) precisely so that the Release it cuts fires
+# release.yml and the pull request it opens runs ci.yml: a tag, release or pull request
+# created by the default GITHUB_TOKEN triggers no workflow. Without the token (a fork, or a
+# clone not yet configured) every step after the guard is skipped.
+
+name: Release-plz
+
+on:
+  push:
+    branches: [main, 'cache-promote/**']
+
+permissions: {}
+
+jobs:
+  release-plz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+    concurrency:
+      group: release-plz
+      cancel-in-progress: false
+    steps:
+      - id: guard
+        name: Decide whether this repository can release
+        env:
+          RELEASE_TOKEN: ${{ secrets.RELEASE_PLZ_TOKEN }}
+        run: echo "enabled=$([ -n "$RELEASE_TOKEN" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.RELEASE_PLZ_TOKEN || github.token }}
+      - name: Decide cache trust and configure the sidecar
+        id: nx-cache-trust
+        shell: bash
+        run: |
+          node scripts/nx-remote-cache.mjs trust
+          token="$(node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("hex"))')"
+          echo "::add-mask::$token"
+          echo "token=$token" >> "$GITHUB_OUTPUT"
+      - uses: op-nx/github-cache/start-cache-server@91839c24885842cac86567c30e23b37fb85f7e33
+        id: nx-cache
+        background: true
+        with:
+          port: '3000'
+        env:
+          NX_SELF_HOSTED_REMOTE_CACHE_SERVER: http://127.0.0.1:3000
+          NX_SELF_HOSTED_REMOTE_CACHE_ACCESS_TOKEN: ${{ steps.nx-cache-trust.outputs.token }}
+          CACHE_READ_ONLY: ${{ steps.nx-cache-trust.outputs.read_only == 'true' && '1' || '' }}
+          GITHUB_TOKEN: ${{ github.token }}
+      - name: Wait for the cache recording proxy
+        shell: bash
+        env:
+          NX_SELF_HOSTED_REMOTE_CACHE_SERVER: http://127.0.0.1:3000
+          NX_SELF_HOSTED_REMOTE_CACHE_ACCESS_TOKEN: ${{ steps.nx-cache-trust.outputs.token }}
+        run: node scripts/nx-remote-cache.mjs ready
+      - name: Promote the merged pull request's cache entries
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            pr="${GITHUB_REF_NAME##*/}"
+            node scripts/nx-remote-cache.mjs promote --pr "$pr" --workflow ci.yml
+          else
+            node scripts/nx-remote-cache.mjs promote --sha "$GITHUB_SHA" --workflow ci.yml
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nx-cache-promotion-${{ github.sha }}
+          path: ${{ runner.temp }}/nx-cache-promotion
+          retention-days: 7
+      - cancel: nx-cache
+      - name: Read the pinned tool versions
+        id: pins
+        run: |
+          tr -d '\r' < .github/ci-tool-versions | awk '
+            /^#/ || !NF { next }
+            /^[a-z0-9-]+=[A-Za-z0-9._+-]+$/ { print; next }
+            { print "malformed pin: " $0 > "/dev/stderr"; exit 1 }
+          ' >> "$GITHUB_OUTPUT"
+      # Builds nothing it could reuse, and rust-cache-warm.yml is the one saver of Rust caches.
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.guard.outputs.enabled == 'true'
+        with:
+          cache: false
+      - uses: taiki-e/install-action@v2
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.guard.outputs.enabled == 'true'
+        with:
+          tool: release-plz@${{ steps.pins.outputs.release-plz }}
+      # just, bun and uv, for `just release-version`: scripts/set-version.sh refreshes
+      # Cargo.lock, uv.lock and bun.lock.
+      - uses: extractions/setup-just@v2
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.guard.outputs.enabled == 'true'
+        with:
+          just-version: ${{ steps.pins.outputs.just }}
+      - uses: oven-sh/setup-bun@v2
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.guard.outputs.enabled == 'true'
+        with:
+          bun-version: ${{ steps.pins.outputs.bun }}
+          no-cache: true
+      - uses: astral-sh/setup-uv@v6
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.guard.outputs.enabled == 'true'
+        with:
+          enable-cache: false
+      - name: Tag and cut the GitHub Release of a merged release pull request
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.guard.outputs.enabled == 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.RELEASE_PLZ_TOKEN }}
+        run: release-plz release --git-token "$GITHUB_TOKEN"
+      # release-plz writes the Cargo manifests and CHANGELOG.md only; this moves every other
+      # manifest and lockfile to the version it proposes, and release-plz.toml's `allow_dirty`
+      # carries them into the pull request the next step opens.
+      - name: Move every manifest to the version release-plz proposes
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.guard.outputs.enabled == 'true'
+        run: just release-version
+      - name: Open or update the release pull request
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.guard.outputs.enabled == 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.RELEASE_PLZ_TOKEN }}
+        run: release-plz release-pr --git-token "$GITHUB_TOKEN"
+      - name: Arm auto-merge on the release pull request
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.guard.outputs.enabled == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_PLZ_TOKEN }}
+        run: |
+          pr="$(gh pr list --state open --json number,headRefName \
+            --jq 'map(select(.headRefName | startswith("release-plz-"))) | .[0].number // empty')"
+          [ -z "$pr" ] || gh pr merge "$pr" --auto --squash
