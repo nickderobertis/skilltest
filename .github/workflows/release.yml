@@ -9,9 +9,6 @@
 # `publish` waits for all of them, confirms the registries serve every platform's artifacts,
 # publishes the platform-independent ones and confirms those resolve too.
 # llmlint: ignore-end[comments_earn_their_place]
-# Local to this repository: build-windows cross-compiles aarch64-pc-windows-msvc, which its
-# x64 runner cannot run, and a build job reads its npm carrier back as served rather than
-# installing it: the SDK that loads it is `publish`'s to publish and install (docs/releasing.md).
 #
 # There is no test re-run here and no separate published-smoke workflow: the tree a Release
 # names is the one ci.yml's jobs proved on its pull request, and what this workflow proves is
