@@ -9,7 +9,9 @@
 # It also stops, naming the fix, on an archive tar cannot unpack or that holds
 # no binary, on an install directory it cannot create or write the binary
 # into, and on a version (given, or the latest the API names) that is not a
-# release tag, which it refuses before downloading. Success is one line.
+# release tag, which it refuses before downloading; and on a host with no
+# download tool, a checksum tool that fails or is absent, a latest release that
+# names no tag, or a scratch directory it cannot create. Success is one line.
 #
 # Quiet on success, one line. On failure it prints what the installer said.
 set -euo pipefail
@@ -266,4 +268,51 @@ grep -Fq "could not write $into/skilltest; set SKILLTEST_INSTALL_DIR to a writab
 chmod 0755 "$into" || fail "could not make $into writable again; delete $work by hand"
 unset into
 
-echo "install-test: install.sh installs on Linux and Apple Silicon macOS from either checksum name or the latest release, in one line; refuses a version or fetched tag that is not a release tag before downloading, a missing or wrong checksum, an archive or install directory it cannot use, and Intel macOS"
+# The tools the installer needs beyond the host doubles, on a PATH of their own,
+# so a case can leave one out or put a failing double in front of it.
+unset into tag
+host Linux x86_64 ""
+mkdir -p "$work/tools" "$work/no-transport" "$work/sha256sum-fails" "$work/shasum-fails" || fail "could not create the tool directories; check that $work is writable"
+for tool in sh sed awk mktemp rm tar gzip mkdir install cp chmod cat; do
+  ln -s "$(command -v "$tool")" "$work/tools/$tool" || fail "could not link $tool into $work/tools; check that it is on PATH"
+done
+cp "$bin/uname" "$bin/sysctl" "$work/no-transport/" || fail "could not copy the host doubles; check that $work is writable"
+printf '#!/bin/sh\nexit 1\n' >"$work/sha256sum-fails/sha256sum" || fail "could not write the failing sha256sum double; check that $work is writable"
+printf '#!/bin/sh\nexit 1\n' >"$work/shasum-fails/shasum" || fail "could not write the failing shasum double; check that $work is writable"
+chmod +x "$work/sha256sum-fails/sha256sum" "$work/shasum-fails/shasum" || fail "could not make the checksum doubles executable; check that $work honors chmod"
+
+# $1 = the PATH the installer runs with; the rest is extra environment.
+install_with_path() {
+  local path="$1"
+  shift
+  { : >"$work/out" && : >"$work/fetched" && rm -rf "$work/dest"; } || fail "could not reset $work; check that it is writable"
+  env PATH="$path" SKILLTEST_VERSION="${tag-v1.2.3}" SKILLTEST_INSTALL_DIR="$work/dest" "$@" "$work/tools/sh" scripts/install.sh >"$work/out" 2>&1
+}
+# $1 = the case, $2 = what the installer must say, $3.. = install_with_path.
+expect_refusal() {
+  local what="$1" needle="$2"
+  shift 2
+  if install_with_path "$@"; then fail "the installer succeeded on $what; refuse it in scripts/install.sh"; fi
+  grep -Fq "$needle" "$work/out" || fail "the installer refused $what without saying '$needle' (it said: $(cat "$work/out")); restore that message in scripts/install.sh"
+  [ ! -e "$work/dest/skilltest" ] || fail "the installer installed a binary on $what"
+}
+
+# A checksum that cannot be computed: the tool that failed is named, and a host
+# with neither tool is told to install one. Nothing unverified is installed.
+expect_refusal "a host whose sha256sum fails" "sha256sum could not read" "$work/sha256sum-fails:$bin:$work/tools"
+expect_refusal "a host whose shasum fails" "shasum could not read" "$work/shasum-fails:$bin:$work/tools"
+expect_refusal "a host with neither sha256sum nor shasum" "need sha256sum or shasum to verify the download; install one and run the installer again" "$bin:$work/tools"
+
+# No curl and no wget: asking for the latest release names the missing tools.
+tag=""
+expect_refusal "a host with neither curl nor wget" "need curl or wget to download files; install one and run the installer again" "$work/no-transport:$work/tools"
+
+# A latest-release answer that names no tag.
+printf '{\n  "name": "x"\n}\n' >"$work/latest.json" || fail "could not write $work/latest.json; check that $work is writable"
+expect_refusal "a latest release without a tag_name" "could not determine the latest release from https://api.github.com/repos/nickderobertis/skilltest/releases/latest; set SKILLTEST_VERSION" "$bin:$PATH"
+unset tag
+
+# A scratch directory that cannot be created.
+expect_refusal "an unusable \$TMPDIR" "could not create a scratch directory; check that \$TMPDIR (or /tmp) is writable" "$bin:$PATH" TMPDIR="$work/no-such-tmp"
+
+echo "install-test: install.sh installs on Linux and Apple Silicon macOS from either checksum name or the latest release, in one line; refuses a version or fetched tag that is not a release tag before downloading, a missing, wrong or uncomputable checksum, a host without a download tool, an archive, scratch or install directory it cannot use, and Intel macOS"

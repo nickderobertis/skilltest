@@ -2146,6 +2146,7 @@ fn api_error_kind<'de, D: serde::Deserializer<'de>>(
     ))
 }
 
+// llmlint: ignore-block[contracts_have_one_source_or_a_drift_gate] The vendor's Messages API has no Rust model to generate from, and this reads one tag and one field of it: a block type it does not name is read past rather than refused, so a new block type cannot break it. The real API holds the rest: live/judge-api (`just test-judge-api`, e2e-judge-api.yml) parses a real reply through this type.
 /// One content block of an Anthropic reply. Only text carries the verdict;
 /// every other block type (thinking, tool use, …) is read past.
 #[derive(Deserialize)]
@@ -2157,6 +2158,7 @@ enum AnthropicBlock {
     #[serde(other)]
     Other,
 }
+// llmlint: ignore-end[contracts_have_one_source_or_a_drift_gate]
 
 /// Why the vendor stopped generating: its own label, reported verbatim when a
 /// reply carries no text and never branched on.

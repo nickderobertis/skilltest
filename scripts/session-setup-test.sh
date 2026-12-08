@@ -6,7 +6,7 @@
 # that already has `just` installs nothing, and one with ~/.local/bin already on
 # PATH persists nothing; under CI it does nothing at all; and — a hook must
 # never fail a session — it exits 0 naming the cause when uv is absent, when the
-# just install fails, or when the env file cannot be written.
+# just install or the llmlint recipe fails, or when the env file cannot be written.
 #
 # Quiet on success, one line. On failure it names the case and what the hook did.
 set -euo pipefail
@@ -126,6 +126,13 @@ out="$(run_hook "$work/with-just:$work/bin")" || fail "a run with just present e
 case "$out" in *"just present (just 9.9.9)"*) ;; *) fail "a present just was not reported: $out" ;; esac
 if grep -q 'rust-just' "$work/uv.log"; then fail "just was reinstalled although present: $(cat "$work/uv.log")"; fi
 
+# A failing `just setup-llmlint`: the hook says so and still exits 0.
+mkdir -p "$work/failing-just" || setup_failed "the failing just double"
+printf '#!/usr/bin/env bash\ncase "$*" in *setup-llmlint*) exit 1 ;; *) echo "just 9.9.9" ;; esac\n' >"$work/failing-just/just" || setup_failed "the failing just double"
+chmod +x "$work/failing-just/just" || setup_failed "the failing just double"
+out="$(run_hook "$work/failing-just:$work/bin")" || fail "a failing llmlint recipe failed the session: $out"
+case "$out" in *"just setup-llmlint reported an issue (continuing)"*) ;; *) fail "a failing llmlint recipe was not reported: $out" ;; esac
+
 # Under CI the hook provisions nothing, llmlint included.
 : >"$work/uv.log" || setup_failed "the uv log"
 out="$(run_hook "$work/bin" CI=true)" || fail "a CI run exited non-zero: $out"
@@ -136,4 +143,4 @@ case "$out" in *"CI detected; skipping"*) ;; *) fail "a CI run did not say it sk
 out="$(run_hook "$work/bare")" || fail "a run without uv failed the session: $out"
 case "$out" in *"uv not found; cannot install just"*) ;; *) fail "a run without uv did not name uv: $out" ;; esac
 
-echo "session-setup-test: installs the pinned just, persists PATH once, hands off to just setup-llmlint, skips under CI, and survives a missing uv, a failed just install and an unwritable env file"
+echo "session-setup-test: installs the pinned just, persists PATH once, hands off to just setup-llmlint, skips under CI, and survives a missing uv, a failed just install, a failing llmlint recipe and an unwritable env file"
