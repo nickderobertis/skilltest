@@ -65,7 +65,7 @@ def test_stream_short_circuits_on_break(cases: Path) -> None:
         seen = 0
         async for _ in stream:
             seen += 1
-            break  # abort after the first event
+            break
         return seen
 
     assert asyncio.run(go()) == 1
