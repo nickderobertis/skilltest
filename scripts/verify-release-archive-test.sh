@@ -381,7 +381,7 @@ os.chdir(sys.argv[1])
 spec = importlib.util.spec_from_file_location("stager", "scripts/stage-and-verify-release-product.py")
 stager = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(stager)
-platform = stager.Platform.parse({"target": "x86_64-unknown-linux-gnu", "runner": "ubuntu-latest", "bin": "skilltest",
+platform = stager.Platform.parse({"target": "x86_64-unknown-linux-gnu", "runner": "ubuntu-latest", "job": "build-linux", "bin": "skilltest",
     "wheel_tag": "manylinux_2_17_x86_64", "npm_package": "@skill-test/cli-linux-x64", "npm_dir": "cli-linux-x64"})
 try:
     stager.checksum_names(platform)
