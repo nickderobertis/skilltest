@@ -8,8 +8,9 @@
 #      install` needs no Rust build and no github.com reachability.
 #   2. Names any other missing prerequisite instead of installing it — a startup
 #      hook cannot install a toolchain reliably.
-#   3. Hands off to setup-llmlint.sh, kept separate so `just setup-llmlint` and
-#      CI run it on its own.
+#   3. Hands off to `just setup-llmlint`, the recipe a contributor and CI run
+#      on its own. Without `just` it is skipped: every llmlint entry point is a
+#      `just` recipe.
 #
 # CI provisions its own toolchain, so this exits at once there. Every step
 # tolerates failure and the script always exits 0: a flaky install must never
@@ -67,9 +68,11 @@ persist_session_env() {
   case ":${SESSION_PATH}:" in
     *":${BIN_DIR}:"*) ;;
     *)
-      printf 'export PATH=%q\n' "${BIN_DIR}:${SESSION_PATH}" >>"$CLAUDE_ENV_FILE" ||
+      if printf 'export PATH=%q\n' "${BIN_DIR}:${SESSION_PATH}" >>"$CLAUDE_ENV_FILE"; then
+        log "prepended ${BIN_DIR} to PATH for the session"
+      else
         log "could not write $CLAUDE_ENV_FILE (continuing)"
-      log "prepended ${BIN_DIR} to PATH for the session"
+      fi
       ;;
   esac
 }
@@ -78,9 +81,11 @@ ensure_just
 verify_prereqs
 persist_session_env
 
-setup_llmlint="$(dirname "$0")/setup-llmlint.sh"
-if [ -f "$setup_llmlint" ]; then
-  bash "$setup_llmlint" || log "setup-llmlint.sh reported an issue (continuing)"
+if command -v just >/dev/null 2>&1; then
+  just --justfile "$(dirname "$0")/../justfile" setup-llmlint >&2 ||
+    log "just setup-llmlint reported an issue (continuing)"
+else
+  log "just unavailable; skipping llmlint (run \`just setup-llmlint\` once just is installed)"
 fi
 
 exit 0

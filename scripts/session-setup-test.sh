@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Test of scripts/session-setup.sh, the SessionStart hook, run as a subprocess
-# with `uv`, `just` and `llmlint` doubled on PATH and HOME in a scratch
-# directory: a session without `just` asks uv for the pinned rust-just floor,
-# persists PATH into CLAUDE_ENV_FILE and hands off to setup-llmlint.sh; a
-# session that already has `just` installs nothing; under CI it does nothing at
-# all; and — a hook must never fail a session — it exits 0 naming uv when uv is
-# absent.
+# with `uv` and `llmlint` doubled on PATH and HOME in a scratch directory: a
+# session without `just` asks uv for the pinned rust-just floor, persists PATH
+# into CLAUDE_ENV_FILE and hands off to the real `just setup-llmlint`; a session
+# that already has `just` installs nothing, and one with ~/.local/bin already on
+# PATH persists nothing; under CI it does nothing at all; and — a hook must
+# never fail a session — it exits 0 naming the cause when uv is absent, when the
+# just install fails, or when the env file cannot be written.
 #
 # Quiet on success, one line. On failure it names the case and what the hook did.
 set -euo pipefail
@@ -37,11 +38,25 @@ setup_failed() {
   exit 1
 }
 
-# The doubles: uv records its argv; just and llmlint answer what the hooks ask.
+# The real just runs the recipe the hook hands off to; the uv double "installs" it.
+host_just="$(command -v just)" || {
+  echo "session-setup-test: just is not on PATH; install it (docs/development.md) and rerun" >&2
+  exit 1
+}
+
+# The doubles: uv records its argv and, asked for rust-just, links the host's
+# just into ~/.local/bin (or fails when UV_FAIL_JUST is set); just and llmlint
+# answer what the hooks ask.
 mkdir -p "$work/bin" "$work/with-just" "$work/bare" "$work/home" || setup_failed "the doubles and home directories"
 cat >"$work/bin/uv" <<'DOUBLE' || setup_failed "the uv double"
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$UV_LOG"
+case "$*" in
+  *rust-just*)
+    [ -z "${UV_FAIL_JUST:-}" ] || exit 1
+    mkdir -p "$HOME/.local/bin" && ln -sf "$HOST_JUST" "$HOME/.local/bin/just"
+    ;;
+esac
 DOUBLE
 cat >"$work/bin/llmlint" <<'DOUBLE' || setup_failed "the llmlint double"
 #!/usr/bin/env bash
@@ -56,7 +71,7 @@ ln -s "$work/bin/llmlint" "$work/bare/llmlint" || setup_failed "the PATH without
 # Only bash and the coreutils the hooks call: the host's own just, uv and cargo
 # must not leak in, so the PATH is built from a directory holding just those.
 mkdir -p "$work/tools" || setup_failed "the host tools directory"
-for tool in bash env dirname cat; do
+for tool in bash sh env dirname cat mkdir ln; do
   ln -s "$(command -v "$tool")" "$work/tools/$tool" || setup_failed "the $tool link"
 done
 
@@ -64,7 +79,7 @@ done
 run_hook() {
   local path="$1"
   shift
-  env -i HOME="$work/home" PATH="$path:$work/tools" UV_LOG="$work/uv.log" "$@" bash "$script" 2>&1
+  env -i HOME="$work/home" PATH="$path:$work/tools" UV_LOG="$work/uv.log" HOST_JUST="$host_just" "$@" bash "$script" 2>&1
 }
 
 # A session without just: uv installs it, PATH is persisted once, llmlint follows.
@@ -77,8 +92,33 @@ grep -qx "tool install --upgrade rust-just>=$just_pin" "$work/uv.log" ||
 grep -q "^export PATH=.*$work/home/.local/bin" "$env_file" ||
   fail "the session env file does not put ~/.local/bin on PATH: $(cat "$env_file")"
 grep -qx 'tool install --upgrade llmlint-cli>=0.3.23' "$work/uv.log" ||
-  fail "the hook did not hand off to setup-llmlint.sh; uv got: $(cat "$work/uv.log")"
+  fail "the hook did not hand off to \`just setup-llmlint\`; uv got: $(cat "$work/uv.log"); the hook said: $out"
 case "$out" in *"cargo not on PATH"*) ;; *) fail "a missing cargo was not named: $out" ;; esac
+
+# ~/.local/bin already on the session's PATH (just is there from the run above):
+# nothing is installed and nothing is appended to the env file.
+: >"$env_file" || setup_failed "the session env file"
+: >"$work/uv.log" || setup_failed "the uv log"
+out="$(run_hook "$work/home/.local/bin:$work/bin" CLAUDE_ENV_FILE="$env_file")" || fail "a run with ~/.local/bin on PATH exited non-zero: $out"
+[ ! -s "$env_file" ] || fail "PATH was persisted although ~/.local/bin was already on it: $(cat "$env_file")"
+if grep -q 'rust-just' "$work/uv.log"; then fail "just was reinstalled although ~/.local/bin held it: $(cat "$work/uv.log")"; fi
+
+# An env file that cannot be written: the hook says so, still sets up llmlint, exits 0.
+mkdir -p "$work/env-is-a-directory" || setup_failed "the unwritable env file"
+: >"$work/uv.log" || setup_failed "the uv log"
+out="$(run_hook "$work/bin" CLAUDE_ENV_FILE="$work/env-is-a-directory")" || fail "an unwritable env file failed the session: $out"
+case "$out" in *"could not write $work/env-is-a-directory (continuing)"*) ;; *) fail "an unwritable env file was not named: $out" ;; esac
+case "$out" in *"prepended"*) fail "the hook claimed it persisted PATH into an env file it could not write: $out" ;; esac
+grep -qx 'tool install --upgrade llmlint-cli>=0.3.23' "$work/uv.log" ||
+  fail "llmlint setup did not run after the env file could not be written; uv got: $(cat "$work/uv.log")"
+
+# A failing just install: the hook says so, still checks the prerequisites,
+# names the recipe to run later, and exits 0.
+rm -f "$work/home/.local/bin/just" || setup_failed "removing the installed just"
+out="$(run_hook "$work/bin" UV_FAIL_JUST=1)" || fail "a failed just install failed the session: $out"
+case "$out" in *"rust-just install failed (continuing)"*) ;; *) fail "a failed just install was not reported: $out" ;; esac
+case "$out" in *"cargo not on PATH"*) ;; *) fail "the prerequisites were not checked after a failed just install: $out" ;; esac
+case "$out" in *'run `just setup-llmlint` once just is installed'*) ;; *) fail "a session left without just was not told how to set up llmlint: $out" ;; esac
 
 # just already present: nothing is installed for it.
 : >"$work/uv.log" || setup_failed "the uv log"
@@ -96,4 +136,4 @@ case "$out" in *"CI detected; skipping"*) ;; *) fail "a CI run did not say it sk
 out="$(run_hook "$work/bare")" || fail "a run without uv failed the session: $out"
 case "$out" in *"uv not found; cannot install just"*) ;; *) fail "a run without uv did not name uv: $out" ;; esac
 
-echo "session-setup-test: installs the pinned just, persists PATH, hands off to setup-llmlint, skips under CI, and names a missing uv without failing the session"
+echo "session-setup-test: installs the pinned just, persists PATH once, hands off to just setup-llmlint, skips under CI, and survives a missing uv, a failed just install and an unwritable env file"
