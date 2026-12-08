@@ -22,16 +22,19 @@
       "{workspaceRoot}/scripts/smoke-*-bundle.sh"
     ]
   },
+  "metadata": {
+    "description": "Covers the test target below, to its closing marker. llmlint: ignore-block[shell_test_tiers_stay_split] This recording target's contract requires real Git/classifier/carrier subprocesses within the same deterministic graph journeys; it performs no external-service or model probes."
+  },
   "targets": {
     "test": {
-      "metadata": {
-        "description": "llmlint: ignore[shell_test_tiers_stay_split] This recording target's contract requires real Git/classifier/carrier subprocesses within the same deterministic graph journeys; it performs no external-service or model probes."
-      },
       "executor": "nx:run-commands",
       "cache": false,
       "outputs": ["{projectRoot}/telemetry/macos-policy.json"],
       "options": {
         "command": "node --test .github/tests/*.test.mjs"
+      },
+      "metadata": {
+        "description": "The journeys run real Git, classifier and carrier subprocesses. llmlint: ignore-end[shell_test_tiers_stay_split]"
       }
     },
     "lint": {
