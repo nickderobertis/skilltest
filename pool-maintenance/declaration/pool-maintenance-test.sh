@@ -5,8 +5,7 @@
 # directly and through `just bootstrap`'s delegation; and the `budgets` recipe's
 # task selection within `check`'s. Only the external binaries are doubled —
 # cargo-prune-superseded, cargo, bun and uv, as recording stubs on a PATH that
-# holds nothing else but `just` and the shells, plus bootstrap's screencomp setup
-# — so no build runs, no target dir is pruned and nothing is installed or
+# holds nothing else but `just` and the shells — so no build runs, no target dir is pruned and nothing is installed or
 # downloaded.
 #
 # It is the drift gate between onevcs.toml, the recipe and `.cargo/config.toml`:
@@ -162,15 +161,12 @@ run just pool-maintenance-tool
 [ "$code" -ne 0 ] || fail "pool-maintenance-tool exited 0 although cargo install failed"
 
 # `just bootstrap` reaches that install through its delegation, after the stack
-# setup it already ran. It runs in a copy of the committed justfile beside a
-# recording screencomp setup, so nothing is downloaded; bun, uv and cargo are
-# recording stubs.
+# setup it already ran. It runs in a copy of the committed justfile, so nothing
+# is downloaded; bun, uv and cargo are recording stubs.
 boot="$work/bootstrap"
-mkdir -p "$boot/.github" || fail "cannot create the bootstrap fixture under $work"
+mkdir -p "$boot" || fail "cannot create the bootstrap fixture under $work"
 cp "$root/justfile" "$boot/" || fail "cannot copy the justfile into $boot"
-echo "echo setup-screencomp >>'$calls'" >"$boot/.github/setup-screencomp.sh" ||
-  fail "cannot write the recording screencomp setup into $boot/.github"
-setup=("$bin/bun install --frozen-lockfile" "$bin/cargo fetch --locked" "$bin/uv sync --locked" "setup-screencomp")
+setup=("$bin/bun install --frozen-lockfile" "$bin/cargo fetch --locked" "$bin/uv sync --locked")
 want_boot="$(printf '%s\n' "${setup[@]}" "$want_install")"
 want_boot="${want_boot%$'\n'}"
 unstub

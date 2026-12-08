@@ -5,6 +5,9 @@
 
 - A new `budgets.yaml` is picked up with no edit here; its owning project needs
   a `budgets` (or host-labelled `budgets-host`) target, or the case fails.
+- A budget labelled `release-tail`, `host-variable` or `ci-report` is checked
+  by another run (a release, a timed `just gate`, the `budgets` CI job), so the
+  case skips it; a file holding only those is counted, not induced.
 - Only `pool-maintenance/measure.sh` is stubbed (it builds the workspace twice;
   `pool-maintenance-measure-test` proves it). Stub any other measurement only
   for the same reason, and name the test that proves it instead.

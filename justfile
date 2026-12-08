@@ -64,7 +64,6 @@ bootstrap:
     bun install --frozen-lockfile
     cargo fetch --locked
     uv sync --locked
-    bash .github/setup-screencomp.sh
     @just pool-maintenance-tool
 
 # Install the pinned cargo-prune-superseded `pool-maintenance` runs, only when the

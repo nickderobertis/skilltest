@@ -46,8 +46,8 @@ lockstep — the internal `skilltest-core` pin in `[workspace.dependencies]`,
 pytest's exact `skilltest-sdk==X.Y.Z` dependency, and each workspace's
 `"version"` in `bun.lock`, which `bun pm pack` reads to rewrite `workspace:*`
 (bun neither refreshes those entries on install nor checks them under
-`--frozen-lockfile`, so the script writes them, and `github-workflows`' classifier
-test fails while they disagree with package.json).
+`--frozen-lockfile`, so the script writes them, and `github-workflows`' test
+fails while they disagree with package.json).
 
 ## What a release publishes
 
