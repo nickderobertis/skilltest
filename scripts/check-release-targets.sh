@@ -44,6 +44,11 @@ set_version="scripts/set-version.sh"
 sdk_manifest="sdks/typescript/package.json"
 DECLARATION_SCHEMA_VERSION=3
 
+# $1 = a line, $2 = a newline list: whether the list holds that line. Reads the
+# list from a here-string: grep leaving a pipe at its first match would fail the
+# writer, and `pipefail` would report a line that is present as absent.
+in_list() { grep -Fxq -- "$1" <<<"$2"; }
+
 fails=0
 fail() {
   printf 'release-target drift: %s\n' "$1" >&2
@@ -313,9 +318,10 @@ while read -r target; do
   platforms="${platforms}npm:${name}	${manifest}
 "
 done < <(printf '%s\n' "$targets")
+platform_manifests="$(printf '%s' "$platforms" | cut -f2)"
 for manifest in sdks/typescript/platforms/*/package.json; do
   [ -f "$manifest" ] || continue
-  printf '%s' "$platforms" | cut -f2 | grep -Fxq -- "$manifest" ||
+  in_list "$manifest" "$platform_manifests" ||
     fail "$manifest is committed but no $platforms_file platform stages it, so it is never published; declare its platform there, or delete the package"
 done
 while read -r dir; do
@@ -338,7 +344,7 @@ platform_ids="$(printf '%s' "$platforms" | cut -f1)"
 
 while IFS=$'\t' read -r id manifest; do
   [ -n "$id" ] || continue
-  if ! printf '%s\n' "$declared_ids" | grep -Fxq -- "$id"; then
+  if ! in_list "$id" "$declared_ids"; then
     fail "$publisher publishes '$id' (from $manifest) and $declarations declares no target for it, so a consumer waiting on it gets no hold; add a [[target]] with id = \"$id\" and manifest = \"$manifest\""
     continue
   fi
@@ -349,8 +355,8 @@ done < <(printf '%s' "$published")
 
 while read -r id; do
   [ -n "$id" ] || continue
-  printf '%s\n' "$published_ids" | grep -Fxq -- "$id" && continue
-  if printf '%s\n' "$platform_ids" | grep -Fxq -- "$id"; then
+  in_list "$id" "$published_ids" && continue
+  if in_list "$id" "$platform_ids"; then
     fail "$declarations declares per-platform package '$id' as a target; nothing depends on it by name, so move it into the covers list of the npm target whose optionalDependencies pin it"
   else
     fail "$declarations declares '$id', which $publisher does not publish; remove that [[target]], or restore whatever published it"
@@ -383,7 +389,7 @@ done < <(printf '%s' "$platforms")
 
 while IFS=$'\t' read -r id owner; do
   [ -n "$id" ] || continue
-  printf '%s\n' "$platform_ids" | grep -Fxq -- "$id" ||
+  in_list "$id" "$platform_ids" ||
     fail "$declarations has $owner cover '$id', which $publisher does not publish; drop it from that covers list, or restore whatever published it"
 done < <(printf '%s' "$covered")
 
@@ -405,7 +411,7 @@ while IFS=$'\t' read -r id _ manifest; do
   fi
   while read -r dep; do
     [ -n "$dep" ] || continue
-    printf '%s\n' "$platform_ids" | grep -Fxq -- "npm:$dep" ||
+    in_list "npm:$dep" "$platform_ids" ||
       fail "$manifest pins '$dep' in optionalDependencies but $publisher never publishes it, so installs of $id cannot resolve it; declare its platform in $platforms_file or drop the pin"
   done <<<"$deps"
 done < <(printf '%s' "$declared")
