@@ -28,7 +28,9 @@ proposal="$(cat target/release-proposal 2>/dev/null)" ||
   fail "target/release-proposal is missing" "run just release-version first" 2
 branch=release-plz-lockstep
 
-open="$(gh pr list --state open --head "$branch" --json number --jq '.[0].number // empty')" ||
+# A fork's pull request can carry the same branch name, and is never this script's to edit or close.
+open="$(gh pr list --state open --head "$branch" --json number,isCrossRepository \
+  --jq 'map(select(.isCrossRepository == false)) | .[0].number // empty')" ||
   fail "gh could not list the open pull requests of $branch (reason above)" "check GH_TOKEN and rerun"
 # `[[ =~ ]]` anchors the whole value, where grep would pass a value with one good line.
 [ -z "$open" ] || [[ "$open" =~ ^[1-9][0-9]*$ ]] ||

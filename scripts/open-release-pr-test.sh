@@ -29,16 +29,28 @@ fail() {
   exit 1
 }
 
-# gh: `pr list` prints $OPEN_PR (the open pull request's number, or nothing);
-# every other call is recorded, and $GH_FAILS names a subcommand to refuse.
+# gh: `pr list` prints $OPEN_PR (the open pull request's number, or nothing), or
+# answers the JSON list $LISTED, cut to the script's own --json fields, through its
+# --jq; every other call is recorded, and $GH_FAILS names a subcommand to refuse.
 mkdir -p "$work/bin" || fail "could not create $work/bin; check that $work is writable"
 cat >"$work/bin/gh" <<'DOUBLE' || fail "could not write the gh double; check that $work is writable"
 #!/usr/bin/env bash
 set -euo pipefail
 if [ "$1 $2" = "pr list" ]; then
   [ "${GH_FAILS:-}" != list ] || { echo "gh: HTTP 401" >&2; exit 1; }
-  echo "${OPEN_PR:-}"
-  exit 0
+  [ -n "${LISTED:-}" ] || { echo "${OPEN_PR:-}"; exit 0; }
+  fields="" filter=""
+  while [ "$#" -gt 1 ]; do
+    case "$1" in
+      --json) fields="$2" ;;
+      --jq) filter="$2" ;;
+    esac
+    shift
+  done
+  [ -n "$fields" ] && [ -n "$filter" ] || exit 64
+  jq --arg fields "$fields" 'map(with_entries(select(.key as $k | $fields | split(",") | index($k))))' <<<"$LISTED" |
+    jq -r "$filter"
+  exit
 fi
 printf '%s\n' "$*" >>"$CALLS" || exit 70
 [ "${GH_FAILS:-}" != "$2" ] || { echo "gh: HTTP 422" >&2; exit 1; }
@@ -97,6 +109,22 @@ open OPEN_PR=12 || fail "it did not update the pull request already open"
 says "open-release-pr: updated the release pull request #12 to 0.1.1"
 [ "$(cat "$calls")" = "pr edit 12 --title chore(release): 0.1.1" ] || fail "it did not only retitle the open pull request"
 [ -n "$(tip refs/heads/release-plz-lockstep)" ] || fail "it did not push the branch of the pull request it updated"
+
+# A fork's pull request on the same branch name is neither retitled nor closed.
+outside='{"number":3,"isCrossRepository":true}'
+clone "nx 0.1.1"
+open LISTED="[$outside,{\"number\":12,\"isCrossRepository\":false}]" || fail "it did not update its own pull request listed after a fork's"
+[ "$(cat "$calls")" = "pr edit 12 --title chore(release): 0.1.1" ] || fail "it did not retitle only its own pull request: $(cat "$calls")"
+for stranger in "$outside" '{"number":4}'; do
+  clone "nx 0.1.1"
+  open LISTED="[$stranger]" || fail "it did not open its own pull request beside one not known to be this repository's"
+  says "open-release-pr: opened the release pull request for 0.1.1"
+  grep -q '^pr create ' "$calls" || fail "it did not open a pull request of its own: $(cat "$calls")"
+  clone none
+  open LISTED="[$stranger]" || fail "it failed beside a pull request not known to be this repository's"
+  says "open-release-pr: no release for this script to open"
+  [ ! -s "$calls" ] || fail "it closed a pull request not known to be this repository's: $(cat "$calls")"
+done
 
 # A proposal that is not Nx's own leaves nothing of an earlier one open.
 for proposal in none "release-plz 0.1.1"; do
