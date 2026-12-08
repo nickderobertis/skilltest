@@ -7,13 +7,14 @@ deterministic `skilltest-fake-provider`. Only the model is faked.
 
 <!-- llmlint: ignore-block[agents_md_durable_and_terse] Every project's AGENTS.md states what it proves, what it depends on and how to run it (AGENTS.md "Conventions"); these bullets are that required record for this project — the entry point a reader of this subtree needs — not a copy of its tests or targets. -->
 
-- **What it proves.** `pnpm exec nx run skilltest-cli-e2e:test` — which never
+- **What it proves.** Its `test` target (`just test`) — which never
   starts before `skilltest-cli:build` has produced the binary — runs `e2e.rs`
   (the representative journeys: single/multi-turn, evals, mocks/spies,
   streaming, the JSON contract against the `schemas/` goldens and the
   kitchen-sink case golden), `cli_errors.rs` (error classification, exit codes,
   hints), `fake_provider.rs` (the reference provider's protocol, malformed input
-  included), plus two repository-consistency gates: `pins.rs` (the oneharness
+  included), `live_cases.rs` (the live suite's case files under the strict judge
+  readings that failed them in CI, the paid harness doubled), plus two repository-consistency gates: `pins.rs` (the oneharness
   pin across the installer, recipe and both SDKs) and `release_assets.rs` (what
   `scripts/set-version.sh` rewrites).
 - **Depends on.** `skilltest-cli` (the binary under test), `skilltest-core`

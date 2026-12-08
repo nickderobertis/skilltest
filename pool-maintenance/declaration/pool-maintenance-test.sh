@@ -3,8 +3,8 @@
 # a host's bootstrap drive it: the `command` onevcs.toml declares, run from the
 # repository root as a subprocess; the justfile's `pool-maintenance-tool` install,
 # directly and through `just bootstrap`'s delegation; and the `budgets` recipe's
-# task selection against `check`'s. Only the external binaries are doubled —
-# cargo-prune-superseded, cargo, pnpm and uv, as recording stubs on a PATH that
+# task selection within `check`'s. Only the external binaries are doubled —
+# cargo-prune-superseded, cargo, bun and uv, as recording stubs on a PATH that
 # holds nothing else but `just` and the shells, plus bootstrap's screencomp setup
 # — so no build runs, no target dir is pruned and nothing is installed or
 # downloaded.
@@ -31,7 +31,7 @@ fail() {
   exit 1
 }
 
-for tool in just bash sh python3 pnpm jq; do
+for tool in just bash sh python3 bun jq; do
   command -v "$tool" >/dev/null || fail "needs \`$tool\` on PATH; run \`just bootstrap\`"
 done
 
@@ -54,7 +54,7 @@ stub() {
   chmod +x "$bin/$1" || fail "cannot make the $1 stub executable in $bin"
 }
 unstub() {
-  rm -f "$bin/cargo-prune-superseded" "$bin/cargo" "$bin/pnpm" "$bin/uv" "$calls" ||
+  rm -f "$bin/cargo-prune-superseded" "$bin/cargo" "$bin/bun" "$bin/uv" "$calls" ||
     fail "cannot remove the stubs from $bin; check that $work is writable"
 }
 
@@ -88,7 +88,8 @@ matches() {
 # The command onevcs.toml declares, and the target dirs the committed
 # `.cargo/config.toml` files resolve to (relative to the directory holding
 # `.cargo/`, cargo's rule), repository-relative; `target` where none sets one.
-declared="$(python3 -I - "$root" <<'PY'
+declared="$(
+  python3 -I - "$root" <<'PY'
 import pathlib, subprocess, sys, tomllib
 
 root = pathlib.Path(sys.argv[1])
@@ -162,25 +163,25 @@ run just pool-maintenance-tool
 
 # `just bootstrap` reaches that install through its delegation, after the stack
 # setup it already ran. It runs in a copy of the committed justfile beside a
-# recording screencomp setup, so nothing is downloaded; pnpm, uv and cargo are
+# recording screencomp setup, so nothing is downloaded; bun, uv and cargo are
 # recording stubs.
 boot="$work/bootstrap"
 mkdir -p "$boot/.github" || fail "cannot create the bootstrap fixture under $work"
 cp "$root/justfile" "$boot/" || fail "cannot copy the justfile into $boot"
 echo "echo setup-screencomp >>'$calls'" >"$boot/.github/setup-screencomp.sh" ||
   fail "cannot write the recording screencomp setup into $boot/.github"
-setup=("$bin/pnpm install" "$bin/cargo fetch" "$bin/uv sync" "setup-screencomp")
+setup=("$bin/bun install --frozen-lockfile" "$bin/cargo fetch --locked" "$bin/uv sync --locked" "setup-screencomp")
 want_boot="$(printf '%s\n' "${setup[@]}" "$want_install")"
 want_boot="${want_boot%$'\n'}"
 unstub
-stub pnpm 0
+stub bun 0
 stub uv 0
 stub cargo 0
 dir="$boot" run just bootstrap
 [ "$code" -eq 0 ] && [ "$got" = "$want_boot" ] ||
   fail "just bootstrap without the pruner: expected the stack setup, then '$want_install'; got exit $code, calls '$got', stderr '$err'"
 unstub
-stub pnpm 0
+stub bun 0
 stub uv 0
 stub cargo 0
 stub cargo-prune-superseded 0 "cargo-prune-superseded $pin"
@@ -192,7 +193,7 @@ if [ "$code" -ne 0 ] || [ "$got" != "$want_boot" ]; then
 fi
 # A failed install fails the bootstrap, after `cargo fetch` succeeded.
 unstub
-stub pnpm 0
+stub bun 0
 stub uv 0
 stub cargo 0
 {
@@ -205,39 +206,47 @@ dir="$boot" run just bootstrap
 [ "$code" -ne 0 ] && [[ "$got" == *"$want_install" ]] && [[ "$err" == *"stub install failed"* ]] ||
   fail "just bootstrap with a failing install: expected a non-zero exit after '$want_install', got exit $code, calls '$got', stderr '$err'"
 
-# Task selection: the `budgets` recipe runs the measurement's budget check, while
-# `check` — over every project, and affected by a change to the maintenance
-# files, to the project's configuration or to a source file — never does.
-nx_line() { # recipe tier: the recipe's `nx run-many` line, as just would run it
+# Task selection: `check` reaches the measurement only through its `budgets`
+# dependency, at the gate's tier — when a maintenance file or a shared input
+# changed, never for an unrelated source edit — and its own fan-out line never
+# selects it a second time.
+nx_lines() { # recipe tier: the recipe's `nx run-many` lines, as just would run them
   local plan
   plan="$(cd "$root" && just --dry-run "$1" "$2" 2>&1)" || fail "\`just --dry-run $1 $2\` failed: $plan"
-  local line status=0
-  line="$(grep -m 1 '^pnpm exec nx run-many -t ' <<<"$plan")" || status=$?
+  local status=0
+  grep '^bunx nx run-many -t ' <<<"$plan" || status=$?
   [ "$status" -le 1 ] || fail "grep could not read the plan of \`just --dry-run $1 $2\`"
-  printf '%s\n' "$line"
 }
 tasks() { # nx argv...: the task ids nx would run
   (cd "$root" && "$@" --graph="$work/graph.json" >/dev/null 2>&1) || fail "nx could not plan \`$*\`"
   jq -r '.tasks.tasks | keys[]' "$work/graph.json" || fail "cannot read the task ids from nx's graph $work/graph.json for \`$*\`"
 }
 measured="pool-maintenance:budgets-host"
-budgets_line="$(nx_line budgets all)" || exit 1
-check_line="$(nx_line check all)" || exit 1
-[ -n "$budgets_line" ] && [ -n "$check_line" ] || fail "cannot read the nx lines of \`just budgets all\` / \`just check all\`"
+budgets_line="$(nx_lines budgets all | head -n 1)" || exit 1
+check_lines="$(nx_lines check all)" || exit 1
+gate_line="$(grep -m 1 -- ' -t format-check ' <<<"$check_lines")" || fail "\`just check all\` has no format-check fan-out line: $check_lines"
+[ -n "$budgets_line" ] || fail "cannot read the nx line of \`just budgets all\`"
+[ "$(head -n 1 <<<"$check_lines")" = "$budgets_line" ] ||
+  fail "\`just check all\` does not run \`just budgets all\` first; its nx lines: $check_lines"
 read -r -a budgets_argv <<<"$budgets_line"
-read -r -a check_argv <<<"$check_line"
+read -r -a gate_argv <<<"$gate_line"
 selected="$(tasks "${budgets_argv[@]}")" || exit 1
 matches "^$measured\$" "$selected" || fail "\`just budgets all\` does not select $measured"
-selected="$(tasks "${check_argv[@]}")" || exit 1
-! matches '^pool-maintenance:budgets' "$selected" || fail "\`just check all\` selects the pool-maintenance budget"
-affected_argv=("${check_argv[@]/run-many/affected}")
+selected="$(tasks "${gate_argv[@]}")" || exit 1
+! matches '^pool-maintenance:budgets' "$selected" || fail "\`just check all\`'s own fan-out selects the pool-maintenance budget again"
+affected_budgets=("${budgets_argv[@]/run-many/affected}")
+affected_gate=("${gate_argv[@]/run-many/affected}")
 for changed in pool-maintenance/measure.sh pool-maintenance/budgets.yaml pool-maintenance/project.json \
-  pool-maintenance/declaration/pool-maintenance-test.sh pool-maintenance/declaration/project.json \
-  pool-maintenance/measure-test/budget-test.sh pool-maintenance/measure-test/project.json \
   nx.json crates/skilltest-core/src/lib.rs; do
-  selected="$(tasks "${affected_argv[@]}" --files="$changed")" || exit 1
+  selected="$(tasks "${affected_budgets[@]}" --files="$changed")" || exit 1
+  if [ "$changed" = crates/skilltest-core/src/lib.rs ]; then
+    ! matches "^$measured\$" "$selected" || fail "\`just check\` affected by $changed runs the pool-maintenance budget"
+  else
+    matches "^$measured\$" "$selected" || fail "\`just check\` affected by $changed does not run the pool-maintenance budget"
+  fi
+  selected="$(tasks "${affected_gate[@]}" --files="$changed")" || exit 1
   ! matches '^pool-maintenance:budgets' "$selected" ||
-    fail "\`just check\` affected by $changed selects the pool-maintenance budget"
+    fail "\`just check\`'s own fan-out affected by $changed selects the pool-maintenance budget again"
 done
 
 echo "pool-maintenance-test: ok"

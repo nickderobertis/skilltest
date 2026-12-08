@@ -14,7 +14,7 @@ import {
   stub,
   user,
 } from "../src/index.js";
-import { FIXTURES } from "./helpers.js";
+import { FIXTURES } from "./paths.js";
 
 describe("input contract", () => {
   it("builders compile to the kitchen-sink golden", () => {

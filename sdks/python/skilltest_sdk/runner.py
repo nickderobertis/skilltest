@@ -13,7 +13,7 @@ import os
 import subprocess
 import sysconfig
 import tempfile
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Generator, Mapping, Sequence
 from pathlib import Path
 
 from pydantic import BaseModel, ValidationError
@@ -185,7 +185,7 @@ def run_skill(
 
 
 @contextlib.contextmanager
-def case_run_args(case: str | Path | TestCase) -> Iterator[list[str]]:
+def case_run_args(case: str | Path | TestCase) -> Generator[list[str]]:
     """The ``skilltest run`` argv fragments a ``case`` becomes (internal, shared
     with the streaming API): a YAML file/directory rides as a positional path; a
     code-defined [`TestCase`][skilltest_sdk.case.TestCase] is written to a temp
@@ -205,7 +205,7 @@ def case_run_args(case: str | Path | TestCase) -> Iterator[list[str]]:
 
 
 @contextlib.contextmanager
-def mock_run_args(mocks: Sequence[ToolSpy]) -> Iterator[list[str]]:
+def mock_run_args(mocks: Sequence[ToolSpy]) -> Generator[list[str]]:
     """The CLI flags a ``mocks=`` argument turns into (internal, shared with
     the streaming API): ``--spy`` so the observation channel is on for spies,
     plus ``--mocks <tempfile>`` carrying the compiled mock declarations. The

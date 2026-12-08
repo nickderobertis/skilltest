@@ -4,15 +4,15 @@ import {
   cpSync,
   mkdirSync,
   mkdtempSync,
-  readFileSync,
   readdirSync,
+  readFileSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import { join, resolve } from "node:path";
 import test from "node:test";
 import YAML from "yaml";
-import { join, resolve } from "node:path";
 import { releaseVersion } from "../macos-policy.mjs";
 import { workflow as validateWorkflow, workload } from "../validation.mjs";
 import {
@@ -20,8 +20,8 @@ import {
   matrixRows,
   resolveRun,
   scenarioRuns,
-  stepEnv,
   sourceDigest,
+  stepEnv,
   triggered,
   triggerOf,
 } from "../workflow-graph.mjs";
@@ -209,9 +209,9 @@ test("actual workflow graph across the complete workload records telemetry", (t)
     lifecycle.runs.push(...releasePR);
     assert.ok(lifecycle.runs.length > 0, `${diff}/${ownership}`);
   }
-  mkdirSync(".github/.telemetry", { recursive: true });
+  mkdirSync(".github/telemetry", { recursive: true });
   writeFileSync(
-    ".github/.telemetry/macos-policy.json",
+    ".github/telemetry/macos-policy.json",
     `${JSON.stringify(
       { schema_version: 2, sourceDigest: sourceDigest(), scenarios, runs, lifecycles },
       null,
@@ -308,6 +308,7 @@ test("routing resolver rejects unsupported calls, runners, needs and matrix inpu
   const e = scenario("pr-opened", "pull_request", "opened", "source", "same-repository");
   for (const mutation of [
     (g) => {
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: a literal GitHub Actions expression, compared with the workflow YAML's own text
       g["ci.yml"].jobs["mac-check"]["runs-on"] = "${{ vars.unknown }}";
     },
     (g) => {
@@ -317,6 +318,7 @@ test("routing resolver rejects unsupported calls, runners, needs and matrix inpu
       g["ci.yml"].jobs["mac-check"].needs = ["missing"];
     },
     (g) => {
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: a literal GitHub Actions expression, compared with the workflow YAML's own text
       g["ci.yml"].jobs["mac-check"].strategy = { matrix: { os: "${{ vars.missing }}" } };
     },
   ]) {
@@ -410,6 +412,7 @@ test("release artifact authority retains every platform and enforces pre-publica
       (s.run ?? "").includes(`bash scripts/await-registry-install.sh ${registry} "$TARGET"`),
     );
     assert.ok(step, registry);
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: a literal GitHub Actions expression, compared with the workflow YAML's own text
     assert.equal(step.env.TARGET, "${{ matrix.target }}");
     assert.ok(step.run.indexOf("await-registry-install.sh") < step.run.indexOf(runs), registry);
     assert.doesNotMatch(step.run, /for i in|sleep/);
@@ -451,7 +454,9 @@ test("release artifact authority retains every platform and enforces pre-publica
   // artifacts; these assertions preserve the exact-run/head request arguments
   // that GitHub's hosted action, unavailable locally, sends to that boundary.
   const download = release.jobs.upload.steps.find((s) => s.uses === "actions/download-artifact@v4");
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: a literal GitHub Actions expression, compared with the workflow YAML's own text
   assert.equal(download.with["run-id"], "${{ github.event.workflow_run.id }}");
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: a literal GitHub Actions expression, compared with the workflow YAML's own text
   assert.equal(release.jobs.upload.steps[0].with.ref, "${{ github.event.workflow_run.head_sha }}");
   for (const invalid of [
     { event: "workflow_dispatch" },
@@ -479,7 +484,7 @@ test("budget reporters consume recorded telemetry and refuse stale/missing input
         "--metric",
         metric,
         "--telemetry",
-        ".github/.telemetry/macos-policy.json",
+        ".github/telemetry/macos-policy.json",
       ],
       { encoding: "utf8" },
     );
@@ -493,15 +498,15 @@ test("budget reporters consume recorded telemetry and refuse stale/missing input
       "--metric",
       "jobs-per-run",
       "--telemetry",
-      ".github/.telemetry/missing.json",
+      ".github/telemetry/missing.json",
     ],
     { encoding: "utf8" },
   );
   assert.notEqual(missing.status, 0);
   writeFileSync(
-    ".github/.telemetry/stale.json",
+    ".github/telemetry/stale.json",
     JSON.stringify({
-      ...JSON.parse(readFileSync(".github/.telemetry/macos-policy.json", "utf8")),
+      ...JSON.parse(readFileSync(".github/telemetry/macos-policy.json", "utf8")),
       sourceDigest: "stale",
     }),
   );
@@ -512,7 +517,7 @@ test("budget reporters consume recorded telemetry and refuse stale/missing input
       "--metric",
       "jobs-per-run",
       "--telemetry",
-      ".github/.telemetry/stale.json",
+      ".github/telemetry/stale.json",
     ],
     { encoding: "utf8" },
   );
@@ -577,9 +582,21 @@ test("forged and unreadable PRs drive the actual graph into required Mac coverag
   }
 });
 
+// The gate's own judge: `onebudgetspec check`, the command github-workflows:budgets
+// runs, reporting each budget's verdict as JSON.
+const checkBudgets = (...paths) => {
+  const result = spawnSync("bunx", ["onebudgetspec", "check", "--json", ...paths], {
+    encoding: "utf8",
+  });
+  const results = JSON.parse(result.stdout).results;
+  const verdicts = Object.fromEntries(results.map((budget) => [budget.id, budget.verdict]));
+  const actuals = Object.fromEntries(results.map((budget) => [budget.id, budget.actual]));
+  return { status: result.status, stderr: result.stderr, verdicts, actuals };
+};
+
 // llmlint: ignore[shell_test_tiers_stay_split] This task mandates real subprocess boundaries in the deterministic workflow-recording target; these are integrated contract proofs without external-service or model probes.
-test("SDK budget analysis alone judges an induced matrix expansion", () => {
-  const original = JSON.parse(readFileSync(".github/.telemetry/macos-policy.json", "utf8"));
+test("onebudgetspec alone judges an induced matrix expansion", () => {
+  const original = JSON.parse(readFileSync(".github/telemetry/macos-policy.json", "utf8"));
   const mutated = structuredClone(graph);
   const platforms = JSON.parse(
     execFileSync(
@@ -598,7 +615,7 @@ test("SDK budget analysis alone judges an induced matrix expansion", () => {
   const run = resolveRun(mutated, "ci.yml", e, { macosRequired: true });
   const induced = structuredClone(original);
   induced.runs.find((r) => r.id === "pr-synchronize/source/same-repository:ci.yml").jobs = run.rows;
-  writeFileSync(".github/.telemetry/induced-matrix.json", JSON.stringify(induced));
+  writeFileSync(".github/telemetry/induced-matrix.json", JSON.stringify(induced));
   const registered = YAML.parse(readFileSync(".github/budgets.yaml", "utf8"));
   for (const budget of registered.budgets)
     budget.command = [
@@ -607,16 +624,12 @@ test("SDK budget analysis alone judges an induced matrix expansion", () => {
       "--metric",
       budget.command[3],
       "--telemetry",
-      ".github/.telemetry/induced-matrix.json",
+      ".github/telemetry/induced-matrix.json",
     ];
-  writeFileSync(".github/.telemetry/induced-budgets.yaml", YAML.stringify(registered));
-  const result = spawnSync(
-    process.execPath,
-    [".github/check-budgets.mjs", ".github/.telemetry/induced-budgets.yaml"],
-    { encoding: "utf8" },
-  );
+  writeFileSync(".github/telemetry/induced-budgets.yaml", YAML.stringify(registered));
+  const result = checkBudgets(".github/telemetry/induced-budgets.yaml");
   assert.equal(result.status, 1, result.stderr);
-  assert.match(result.stdout, /jobs-per-run: over/);
+  assert.equal(result.verdicts["skilltest-macos-jobs-per-run"], "over");
   const downstream = structuredClone(graph);
   downstream["release.yml"].jobs.upload["runs-on"] = "macos-14";
   const extra = resolveRun(
@@ -628,20 +641,25 @@ test("SDK budget analysis alone judges an induced matrix expansion", () => {
   const lifecycle = structuredClone(original);
   lifecycle.runs.find((r) => r.id === "downstream/source/same-repository:release.yml").jobs =
     extra.rows;
-  writeFileSync(".github/.telemetry/induced-lifecycle.json", JSON.stringify(lifecycle));
+  writeFileSync(".github/telemetry/induced-lifecycle.json", JSON.stringify(lifecycle));
   for (const budget of registered.budgets)
-    budget.command[5] = ".github/.telemetry/induced-lifecycle.json";
-  writeFileSync(".github/.telemetry/induced-budgets.yaml", YAML.stringify(registered));
-  const overLifecycle = spawnSync(
-    process.execPath,
-    [".github/check-budgets.mjs", ".github/.telemetry/induced-budgets.yaml"],
-    { encoding: "utf8" },
-  );
+    budget.command[5] = ".github/telemetry/induced-lifecycle.json";
+  writeFileSync(".github/telemetry/induced-budgets.yaml", YAML.stringify(registered));
+  const overLifecycle = checkBudgets(".github/telemetry/induced-budgets.yaml");
   assert.equal(overLifecycle.status, 1, overLifecycle.stderr);
-  assert.match(overLifecycle.stdout, /runs-per-change: over/);
-  const within = spawnSync(process.execPath, [".github/check-budgets.mjs"], { encoding: "utf8" });
-  assert.equal(within.status, 0, within.stderr);
-  assert.match(within.stdout, /within/);
+  assert.equal(overLifecycle.verdicts["skilltest-macos-runs-per-change"], "over");
+  // The control: the committed graph measures below each induced one. Whether it is
+  // within the committed thresholds is github-workflows:budgets' verdict, not this
+  // test's, so a tightened threshold fails that gate rather than this test.
+  const committed = checkBudgets(".github/budgets.yaml");
+  assert.ok(
+    committed.actuals["skilltest-macos-jobs-per-run"] <
+      result.actuals["skilltest-macos-jobs-per-run"],
+  );
+  assert.ok(
+    committed.actuals["skilltest-macos-runs-per-change"] <
+      overLifecycle.actuals["skilltest-macos-runs-per-change"],
+  );
   const manual = original.runs.find((r) => r.manual).id;
   for (const [mutate, message] of [
     [(t) => t.lifecycles[0].runs.push("missing-run"), /unresolved lifecycle run/],
@@ -734,7 +752,7 @@ test("SDK budget analysis alone judges an induced matrix expansion", () => {
   ]) {
     const malformed = structuredClone(original);
     mutate(malformed);
-    writeFileSync(".github/.telemetry/malformed.json", JSON.stringify(malformed));
+    writeFileSync(".github/telemetry/malformed.json", JSON.stringify(malformed));
     const invalid = spawnSync(
       process.execPath,
       [
@@ -742,7 +760,7 @@ test("SDK budget analysis alone judges an induced matrix expansion", () => {
         "--metric",
         "jobs-per-run",
         "--telemetry",
-        ".github/.telemetry/malformed.json",
+        ".github/telemetry/malformed.json",
       ],
       { encoding: "utf8" },
     );
@@ -935,6 +953,7 @@ test("workflow decoder rejects unsupported step controls and policy output drift
     assert.throws(() => validateWorkflow(broken["ci.yml"]), /step outcome control/);
   }
   const broken = structuredClone(graph);
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: a literal GitHub Actions expression, compared with the workflow YAML's own text
   broken["ci.yml"].jobs.policy.outputs.macosRequired = "${{ steps.other.outputs.macosRequired }}";
   assert.throws(
     () =>
@@ -1028,7 +1047,7 @@ test("ci.yml's classify step, as wired, classifies the PR's own base and head", 
   // tooling packages are linked rather than copied.
   cpSync(".github", join(h.dir, ".github"), {
     recursive: true,
-    filter: (src) => !/[/\\](node_modules|\.telemetry|\.tools)$/.test(src),
+    filter: (src) => !/[/\\](node_modules|telemetry|\.tools)$/.test(src),
   });
   symlinkSync(resolve(".github/node_modules"), join(h.dir, ".github", "node_modules"));
   const step = graph["ci.yml"].jobs.policy.steps.find((s) => s.id === "classify");

@@ -1,4 +1,4 @@
-"""The repo's two Python packages are one uv workspace with one lockfile.
+"""The repo's Python projects are one uv workspace with one lockfile.
 
 `skilltest-pytest` depends on `skilltest-sdk`, so resolving them separately let
 the two drift: each had its own `uv.lock`, and a change to the SDK's
@@ -27,7 +27,10 @@ import pytest
 
 PROJECT = Path(__file__).resolve().parents[1]
 REPO_ROOT = PROJECT.parents[1]
-MEMBERS = ("sdks/python", "plugins/pytest")
+# The two published packages, and the test-only e2e projects that drive them
+# (`[tool.uv] package = false`: workspace members that publish nothing).
+PACKAGES = ("sdks/python", "plugins/pytest")
+MEMBERS = (*PACKAGES, "sdks/python-e2e", "plugins/pytest-e2e")
 
 
 # The module's single boundary onto the local tools these tests drive.
@@ -55,7 +58,12 @@ def test_one_lockfile_covers_both_python_packages() -> None:
     assert sorted(workspace["members"]) == sorted(MEMBERS)
 
     locked = tomllib.loads((REPO_ROOT / "uv.lock").read_text())
-    assert sorted(locked["manifest"]["members"]) == ["skilltest-pytest", "skilltest-sdk"]
+    assert sorted(locked["manifest"]["members"]) == [
+        "skilltest-pytest",
+        "skilltest-pytest-e2e",
+        "skilltest-sdk",
+        "skilltest-sdk-e2e",
+    ]
 
     checked = uv_lock_check(REPO_ROOT)
     assert checked.returncode == 0, checked.stderr
@@ -77,7 +85,7 @@ def test_plugin_resolves_the_sdk_to_the_workspace_member() -> None:
 IMPORT_SDK = "import skilltest_sdk; print(skilltest_sdk.__file__)"
 
 
-@pytest.mark.parametrize("member", MEMBERS)
+@pytest.mark.parametrize("member", PACKAGES)
 # llmlint: ignore[shell_test_tiers_stay_split] no workspace-owned project; the member's own tier
 def test_a_requirement_added_to_either_member_makes_the_one_lock_stale(
     member: str, tmp_path: Path
@@ -104,7 +112,7 @@ def test_a_requirement_added_to_either_member_makes_the_one_lock_stale(
     assert drifted.returncode != 0, drifted.stdout
 
 
-# llmlint: ignore[shell_test_tiers_stay_split, test_tiers_split_by_project_not_by_marker, expensive_tests_stay_behind_their_own_edge, external_service_suite_stays_out_of_the_affected_tier] no workspace- or scripts-owned project (the reason `pins.rs` records); 4.9s against the local cargo/uv/pnpm caches `just bootstrap` fills, reaching no service beyond them; an llmlint directive is read from one line, hence the E501 escape on it.  # noqa: E501
+# llmlint: ignore[shell_test_tiers_stay_split, test_tiers_split_by_project_not_by_marker, expensive_tests_stay_behind_their_own_edge, external_service_suite_stays_out_of_the_affected_tier] no workspace- or scripts-owned project (the reason `pins.rs` records); 4.9s against the local cargo/uv/bun caches `just bootstrap` fills, reaching no service beyond them; an llmlint directive is read from one line, hence the E501 escape on it.  # noqa: E501
 def test_set_version_moves_both_members_and_the_one_lock(tmp_path: Path) -> None:
     """The release path keeps the single lock current.
 
@@ -124,7 +132,7 @@ def test_set_version_moves_both_members_and_the_one_lock(tmp_path: Path) -> None
     bumped = run_tool(["bash", "scripts/set-version.sh", RELEASE_VERSION], scratch)
     assert bumped.returncode == 0, bumped.stderr
 
-    for member in MEMBERS:
+    for member in PACKAGES:
         manifest = tomllib.loads((scratch / member / "pyproject.toml").read_text())
         assert manifest["project"]["version"] == RELEASE_VERSION, member
         assert not (scratch / member / "uv.lock").exists(), member
@@ -134,7 +142,9 @@ def test_set_version_moves_both_members_and_the_one_lock(tmp_path: Path) -> None
 
     locked = tomllib.loads((scratch / "uv.lock").read_text())
     members = {
-        p["name"]: p["version"] for p in locked["package"] if p["name"].startswith("skilltest-")
+        p["name"]: p["version"]
+        for p in locked["package"]
+        if p["name"] in {"skilltest-sdk", "skilltest-pytest"}
     }
     assert members == {"skilltest-sdk": RELEASE_VERSION, "skilltest-pytest": RELEASE_VERSION}
 

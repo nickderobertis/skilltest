@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# llmlint: ignore-file[new_code_lands_in_a_project] repo-level gate glue the justfile's affected tier calls, belonging to no Nx project (AGENTS.md: scripts/* are orchestrator-independent glue).
 # Print the commit the affected tier diffs against, derived explicitly — never
 # Nx's implicit `affected.defaultBase`, which is not deterministic across a
 # shallow CI checkout.

@@ -12,7 +12,7 @@ import {
 } from "node:fs";
 import { join, resolve } from "node:path";
 import test from "node:test";
-import { event, history } from "./history.mjs";
+import { classifierEnv, event, history } from "./history.mjs";
 
 // llmlint: ignore[shell_test_tiers_stay_split] The task requires these deterministic real subprocess boundaries in the integrated workflow-recording test target; no external-service or model probe runs here.
 test("screencomp provisioning exercises real filesystem/extraction with only host identity (uname) and forge transport doubled", (t) => {
@@ -254,12 +254,16 @@ test("classifier emits the actual GitHub outputs and rejects unsupported event/f
   let result = spawnSync(process.execPath, args, {
     cwd: h.dir,
     encoding: "utf8",
-    env: { ...process.env, GITHUB_OUTPUT: output },
+    env: classifierEnv({ GITHUB_OUTPUT: output }),
   });
   assert.equal(result.status, 0, result.stderr);
   assert.equal(readFileSync(output, "utf8"), "macosRequired=false\nisReleaseOnly=true\n");
   writeFileSync(file, JSON.stringify(event({ event_name: "unknown-event" })));
-  result = spawnSync(process.execPath, args, { cwd: h.dir, encoding: "utf8" });
+  result = spawnSync(process.execPath, args, {
+    cwd: h.dir,
+    encoding: "utf8",
+    env: classifierEnv(),
+  });
   assert.equal(JSON.parse(result.stdout).macosRequired, true);
   const actualPayload = event();
   actualPayload.event_name = undefined;
@@ -267,7 +271,7 @@ test("classifier emits the actual GitHub outputs and rejects unsupported event/f
   result = spawnSync(process.execPath, args, {
     cwd: h.dir,
     encoding: "utf8",
-    env: { ...process.env, GITHUB_EVENT_NAME: "pull_request" },
+    env: classifierEnv({ GITHUB_EVENT_NAME: "pull_request" }),
   });
   assert.equal(JSON.parse(result.stdout).isReleaseOnly, true);
   for (const suffix of [["--head", h.release], ["--unexpected", "value"], ["--head"]]) {

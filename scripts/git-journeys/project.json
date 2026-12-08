@@ -1,0 +1,40 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "skilltest-scripts-git",
+  "tags": ["type:e2e", "lang:bash"],
+  "metadata": {
+    "description": "The host-tool tier of the skilltest-scripts tests: each drives real Git, so it stays out of the offline script project's test. Its scripts live in scripts/, which lints and formats them. It has no project edge: `just release-targets-check` runs it explicitly on every `just check` tier, and `test`'s cache key is only the scripts it runs (namedInputs), so it re-runs exactly when one of them changes."
+  },
+  "namedInputs": {
+    "default": [
+      "{workspaceRoot}/scripts/nx-base*",
+      "{workspaceRoot}/scripts/ensure-github-release*",
+      "{workspaceRoot}/scripts/check-script-tests*",
+      "{projectRoot}/project.json"
+    ]
+  },
+  "targets": {
+    "lint": {
+      "metadata": {
+        "description": "The gate that every script under scripts/ is named by a committed test. It reads every tracked test in the repository through git ls-files, so it is uncached."
+      },
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": {
+        "command": "bash scripts/check-script-tests.sh >/dev/null"
+      }
+    },
+    "test": {
+      "executor": "nx:run-commands",
+      "inputs": ["default"],
+      "options": {
+        "commands": [
+          "bash scripts/nx-base-test.sh >/dev/null",
+          "bash scripts/ensure-github-release-test.sh >/dev/null",
+          "bash scripts/check-script-tests-test.sh >/dev/null"
+        ],
+        "parallel": false
+      }
+    }
+  }
+}

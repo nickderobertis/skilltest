@@ -1,0 +1,24 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "lib": ["ES2022"],
+    "types": ["node"],
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "verbatimModuleSyntax": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "noEmit": true
+  },
+  "include": ["tests", "vitest.config.ts"],
+  "references": [
+    {
+      "path": "../../sdks/typescript/tsconfig.build.json"
+    },
+    {
+      "path": "../vitest/tsconfig.build.json"
+    }
+  ]
+}

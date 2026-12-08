@@ -16,12 +16,16 @@ from __future__ import annotations
 import re
 import shutil
 import subprocess
+import tomllib
 from pathlib import Path
 
 PROJECT = Path(__file__).resolve().parents[1]
 REPO_ROOT = PROJECT.parents[1]
 WORKFLOW = REPO_ROOT / ".github" / "workflows" / "publish.yml"
-MEMBERS = ("sdks/python", "plugins/pytest")
+# Every uv workspace member, so a scratch copy of the workspace resolves.
+MEMBERS = tuple(
+    tomllib.loads((REPO_ROOT / "pyproject.toml").read_text())["tool"]["uv"]["workspace"]["members"]
+)
 
 
 def publish_step() -> str:
@@ -31,7 +35,7 @@ def publish_step() -> str:
 
 
 def copy_workspace(scratch: Path) -> None:
-    """The workspace root plus both members' tracked files — what `uv build`
+    """The workspace root plus every member's tracked files — what `uv build`
     reads — so the build cannot write into this tree."""
     for name in ("pyproject.toml", "uv.lock"):
         shutil.copy(REPO_ROOT / name, scratch / name)
@@ -48,7 +52,7 @@ def built_dists(root: Path) -> set[Path]:
     return {p for p in root.rglob("*") if p.name.endswith((".whl", ".tar.gz"))}
 
 
-# Not a marker-deselected tier: this runs unconditionally in the project's `test-e2e`
+# Not a marker-deselected tier: this runs unconditionally in the project's `test`
 # target, which is its whole test tier by design; a pure build reaches no external service.
 # llmlint: ignore[test_tiers_split_by_project_not_by_marker, shell_test_tiers_stay_split] no nx project owns publish.yml (as for the uv workspace in test_uv_workspace.py); the step replayed builds this member, so it runs in this member's own tier, unconditionally  # noqa: E501
 def test_publish_step_uploads_exactly_what_its_build_wrote(tmp_path: Path) -> None:

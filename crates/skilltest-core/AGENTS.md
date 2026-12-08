@@ -8,7 +8,7 @@ and the Rust types that are the single source of truth for the JSON contract
 
 <!-- llmlint: ignore-block[agents_md_durable_and_terse] Every project's AGENTS.md states what it proves, what it depends on and how to run it (AGENTS.md "Conventions"); these bullets are that required record for this project — the entry point a reader of this subtree needs — not a copy of its tests or targets. -->
 
-- **What it proves.** `pnpm exec nx run skilltest-core:test` runs the unit
+- **What it proves.** Its `test` target (`just test`) runs the unit
   suites inside `src/`: the conversation loop, eval scoring, mock
   compilation/matching, config and case parsing, provider response parsing —
   against in-process fakes. The CLI's binary e2e and the whole-workspace
@@ -44,7 +44,7 @@ and the Rust types that are the single source of truth for the JSON contract
 (`src/provider.rs`) has two real backends:
 
 - **`OneharnessProvider` (default).** Targets
-  [`oneharness`](https://github.com/nickderobertis/oneharness) **v0.21.3** (the
+  [`oneharness`](https://github.com/nickderobertis/oneharness) **v0.34.0** (the
   line both SDKs bundle and `scripts/install-oneharness.sh` installs;
   `crates/skilltest-cli-e2e/tests/pins.rs` reconciles every restatement). It uses
   oneharness's normalized features rather than string-munging: `--system <skill

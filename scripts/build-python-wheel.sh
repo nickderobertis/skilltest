@@ -34,20 +34,20 @@ fi
 # Rust target triple -> Python wheel platform tag (release-platforms.toml's
 # wheel_tag; scripts/check-release-targets.sh holds these arms to it).
 case "$target" in
-x86_64-unknown-linux-gnu) plat="manylinux_2_17_x86_64" ;;
-aarch64-unknown-linux-gnu) plat="manylinux_2_17_aarch64" ;;
-aarch64-apple-darwin) plat="macosx_11_0_arm64" ;;
-x86_64-pc-windows-msvc) plat="win_amd64" ;;
-aarch64-pc-windows-msvc) plat="win_arm64" ;;
-*)
-  echo "error: unsupported target: $target" >&2
-  exit 2
-  ;;
+  x86_64-unknown-linux-gnu) plat="manylinux_2_17_x86_64" ;;
+  aarch64-unknown-linux-gnu) plat="manylinux_2_17_aarch64" ;;
+  aarch64-apple-darwin) plat="macosx_11_0_arm64" ;;
+  x86_64-pc-windows-msvc) plat="win_amd64" ;;
+  aarch64-pc-windows-msvc) plat="win_arm64" ;;
+  *)
+    echo "error: unsupported target: $target; pass a target release-platforms.toml declares (each [[platform]]'s target)" >&2
+    exit 2
+    ;;
 esac
 
 case "$target" in
-*-windows-*) exe="skilltest.exe" ;;
-*) exe="skilltest" ;;
+  *-windows-*) exe="skilltest.exe" ;;
+  *) exe="skilltest" ;;
 esac
 
 bindir="sdks/python/skilltest_sdk/_bin"
@@ -61,16 +61,22 @@ install -m 0755 "$binary" "$bindir/$exe" || {
 }
 
 # Build the (nominally pure) wheel containing the binary, then relabel its tag.
-( cd sdks/python && rm -rf build && uv build --wheel --out-dir "$outdir" >/dev/null )
+(cd sdks/python && rm -rf build && uv build --wheel --out-dir "$outdir" >/dev/null) || {
+  echo "error: building the wheel in sdks/python failed; run \`uv build --wheel\` there to reproduce" >&2
+  exit 1
+}
 
-pure="$(ls "$outdir"/skilltest_sdk-*-py3-none-any.whl 2>/dev/null | head -1 || true)"
+shopt -s nullglob
+wheels=("$outdir"/skilltest_sdk-*-py3-none-any.whl)
+pure="${wheels[0]:-}"
 if [ -z "$pure" ]; then
   echo "error: expected a py3-none-any wheel in $outdir to retag" >&2
   exit 1
 fi
 uvx --quiet wheel tags --platform-tag "$plat" --remove "$pure" >/dev/null
 
-final="$(ls "$outdir"/skilltest_sdk-*-py3-none-"$plat".whl 2>/dev/null | head -1 || true)"
+wheels=("$outdir"/skilltest_sdk-*-py3-none-"$plat".whl)
+final="${wheels[0]:-}"
 if [ -z "$final" ]; then
   echo "error: retag to $plat did not produce a wheel" >&2
   exit 1

@@ -29,14 +29,19 @@ artifacts=(
   "schemas/validation.schema.json"
   "schemas/case.schema.json"
   "schemas/error.schema.json"
+  "schemas/stream.schema.json"
+  "schemas/provider_request.schema.json"
+  "schemas/provider_response.schema.json"
   "sdks/python/skilltest_sdk/_report.py"
   "sdks/python/skilltest_sdk/_validation.py"
   "sdks/python/skilltest_sdk/_case.py"
   "sdks/python/skilltest_sdk/_error.py"
+  "sdks/python/skilltest_sdk/_stream.py"
   "sdks/typescript/src/generated/report.ts"
   "sdks/typescript/src/generated/validation.ts"
   "sdks/typescript/src/generated/case.ts"
   "sdks/typescript/src/generated/error.ts"
+  "sdks/typescript/src/generated/stream.ts"
 )
 
 stage="$(mktemp -d)"
@@ -46,25 +51,41 @@ mkdir -p "$stage/schemas" "$stage/sdks/python/skilltest_sdk" "$stage/sdks/typesc
 # The ruff formatter datamodel-codegen invokes discovers its config from the
 # *output* path, so pin one in the staging dir to keep --check and write
 # byte-identical. Must match [tool.ruff] in sdks/python/pyproject.toml.
-printf 'line-length = 100\ntarget-version = "py312"\n' > "$stage/ruff.toml"
+printf 'line-length = 100\ntarget-version = "py312"\n' >"$stage/ruff.toml" || {
+  echo "gen-contract: could not write $stage/ruff.toml; check the staging directory's permissions and run just gen-contract again" >&2
+  exit 1
+}
 
 cargo build -p skilltest-cli --quiet
 
-./target/debug/skilltest schema report > "$stage/schemas/report.schema.json"
-./target/debug/skilltest schema validation > "$stage/schemas/validation.schema.json"
+# schema <kind> <file>: one golden schema from the built CLI, into the stage.
+schema() {
+  ./target/debug/skilltest schema "$1" >"$stage/schemas/$2" || {
+    echo "gen-contract: could not write the $1 schema to $stage/schemas/$2; check the staging directory's permissions and run just gen-contract again" >&2
+    exit 1
+  }
+}
+
+schema report report.schema.json
+schema validation validation.schema.json
 # The input contract: the test-case shape (`--case-json` / YAML case files),
 # from which each SDK's *case* models are generated — so the code-first case
 # builders construct generated types and cannot drift from the Rust parse.
-./target/debug/skilltest schema case > "$stage/schemas/case.schema.json"
+schema case case.schema.json
 # The structured error contract: the `--format json` output when a run cannot
 # produce a report, from which each SDK's error model is generated so consumers
 # branch on a typed `kind` instead of parsing the message string.
-./target/debug/skilltest schema error > "$stage/schemas/error.schema.json"
+schema error error.schema.json
+# The streaming contract: one `--format json-stream` line (the `type`-tagged
+# event/result/error envelope), from which each SDK's stream types are generated.
+schema stream stream.schema.json
+# The custom command-provider protocol (docs/protocol.md §2): what skilltest
+# writes to a provider and what it accepts back. A plug-in interface for
+# provider authors — no SDK consumes it, so it generates no models.
+schema provider-request provider_request.schema.json
+schema provider-response provider_response.schema.json
 
-if ! ./target/debug/skilltest schema config > "$stage/schemas/config.schema.json"; then
-  echo "could not write Config schema; check staging directory permissions and run just gen-contract again" >&2
-  exit 1
-fi
+schema config config.schema.json
 python3 schemas/config_overrides_schema.py "$stage/schemas/config.schema.json" "$stage/schemas/config_overrides.schema.json"
 
 # Python: pydantic models via datamodel-code-generator (pinned in uv.lock).
@@ -109,11 +130,26 @@ gen_python report
 gen_python validation
 gen_python case
 gen_python error
+gen_python stream
+# The stream schema restates Report, ToolEvent, ReportError, …; import those
+# from the modules that own them so a streamed event's `event` is the public
+# ToolEvent class rather than a structurally equal copy.
+py_sdk="$stage/sdks/python/skilltest_sdk"
+python3 schemas/share_python_models.py "$py_sdk/_stream.py" "$py_sdk/_report.py" "$py_sdk/_error.py" || {
+  echo "gen-contract: sharing the report and error models into $py_sdk/_stream.py failed (see above); fix schemas/share_python_models.py or the generated models it reads and run just gen-contract again" >&2
+  exit 1
+}
+(enter_python_sdk && uv run --quiet ruff check --select I,F401 --fix --quiet "$py_sdk/_stream.py" &&
+  uv run --quiet ruff format --quiet "$py_sdk/_stream.py") || {
+  echo "gen-contract: tidying the imports of, or formatting, $py_sdk/_stream.py failed (ruff's error is above); fix what it names and run just gen-contract again" >&2
+  exit 1
+}
 
 # TypeScript: type declarations via json-schema-to-typescript (pinned in
-# pnpm-lock.yaml). Types only by design — the drift gate is what guarantees
+# bun.lock). Types only by design — the drift gate is what guarantees
 # the shape, so the SDK does not re-validate it at runtime.
-ts_banner=$(cat <<'BANNER'
+ts_banner=$(
+  cat <<'BANNER'
 /* eslint-disable -- Generated schema declarations are checked by tsc and contract drift; hand-written lint rewrites would violate the Rust contract. */
 /**
  * Generated from the golden JSON Schemas in schemas/ by `just gen-contract`.
@@ -125,11 +161,20 @@ BANNER
 
 gen_typescript() {
   local name="$1"
-  pnpm --filter @skill-test/sdk --silent exec json2ts \
-    -i "$stage/schemas/$name.schema.json" \
-    -o "$stage/sdks/typescript/src/generated/$name.ts" \
-    --additionalProperties false \
-    --bannerComment "$ts_banner"
+  (
+    cd sdks/typescript || {
+      echo "gen-contract: cannot enter sdks/typescript; run just gen-contract from a complete checkout" >&2
+      exit 1
+    }
+    bunx json2ts \
+      -i "$stage/schemas/$name.schema.json" \
+      -o "$stage/sdks/typescript/src/generated/$name.ts" \
+      --additionalProperties false \
+      --bannerComment "$ts_banner"
+  ) || {
+    echo "gen-contract: generating the TypeScript $name model failed (see above); run just gen-contract again once it is fixed" >&2
+    exit 1
+  }
 }
 gen_typescript config
 gen_typescript config_overrides
@@ -137,6 +182,7 @@ gen_typescript report
 gen_typescript validation
 gen_typescript case
 gen_typescript error
+gen_typescript stream
 
 status=0
 for artifact in "${artifacts[@]}"; do

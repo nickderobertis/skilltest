@@ -1,12 +1,17 @@
 #!/usr/bin/env python3
 """Derive recursive partial objects from Config; array elements retain full types."""
+
 import copy
 import json
 import sys
 from pathlib import Path
 
+
 def fail(error: Exception) -> None:
-    print(f"could not derive ConfigOverrides schema: {error}; run just gen-contract with readable Config schema and writable staging paths", file=sys.stderr)
+    print(
+        f"could not derive ConfigOverrides schema: {error}; run just gen-contract with readable Config schema and writable staging paths",
+        file=sys.stderr,
+    )
     raise SystemExit(1)
 
 
@@ -34,7 +39,9 @@ def partial(node):
         node["$ref"] = f"#/definitions/{override}"
     if "properties" in node:
         node.pop("required", None)
-        node["properties"] = {key: partial(value) for key, value in node["properties"].items()}
+        node["properties"] = {
+            key: partial(value) for key, value in node["properties"].items()
+        }
     for key in ("oneOf", "anyOf", "allOf"):
         if key in node:
             node[key] = [partial(branch) for branch in node[key]]

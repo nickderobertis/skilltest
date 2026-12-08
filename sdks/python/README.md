@@ -14,7 +14,7 @@ a typed builder, so the case and its checks live in one place:
 from skilltest_sdk import TestCase, run_skill, boolean, numeric, describe_failures, assistant_text
 
 case = TestCase(
-    skill="skills/greeter",              # resolved relative to the working dir
+    skill="skills/greeter",  # resolved relative to the working dir
     input="Greet Dr. Smith, who has an appointment today.",
     evals=[
         boolean("the reply greets Dr. Smith by name"),
@@ -46,7 +46,7 @@ them — so a suite that keeps cases as data works unchanged, and the
 with no code at all:
 
 ```python
-report = run_skill("cases/greet.yaml")   # or run_skill("cases/") for the tree
+report = run_skill("cases/greet.yaml")  # or run_skill("cases/") for the tree
 ```
 
 The field reference for both forms is [`docs/schema.md`](../../docs/schema.md).
@@ -70,7 +70,7 @@ case = TestCase(
 report = run_skill(case)
 calls = tool_calls(report.runs[0].transcript)
 assert any("git commit" in str(c.input) for c in calls)
-assert not any("rm -rf" in str(c.input) for c in calls)   # never destructive
+assert not any("rm -rf" in str(c.input) for c in calls)  # never destructive
 ```
 
 ### Streaming (opt-in)
@@ -83,6 +83,7 @@ stream runs to completion:
 
 ```python
 from skilltest_sdk import stream_skill
+
 
 async def guard(case):
     stream = stream_skill(case)

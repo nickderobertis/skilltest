@@ -22,6 +22,9 @@ use crate::conversation::{Message, Role, ToolEvent};
 use crate::error::{Error, ProviderErrorKind, Result};
 use crate::eval::JudgeValue;
 use crate::mock::{parse_spy_log, MockCall, MockPlan};
+use crate::protocol::{
+    JudgeResponse, MocksPayload, ProviderRequest, RespondResponse, SkillPayload, UserResponse,
+};
 
 /// A borrowed view of the skill under test, as sent to the provider.
 pub struct SkillRef<'a> {
@@ -30,20 +33,12 @@ pub struct SkillRef<'a> {
     pub instructions: &'a str,
 }
 
-/// The kind of judgement requested.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// The kind of judgement requested (`"boolean"`/`"numeric"` on the wire).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "lowercase")]
 pub enum JudgeKind {
     Boolean,
     Numeric,
-}
-
-impl JudgeKind {
-    fn as_str(self) -> &'static str {
-        match self {
-            JudgeKind::Boolean => "boolean",
-            JudgeKind::Numeric => "numeric",
-        }
-    }
 }
 
 /// A judge query: the criterion, its kind, and (for numeric) the scale.
@@ -276,92 +271,6 @@ pub trait Provider {
 }
 
 // ---------------------------------------------------------------------------
-// Wire types (CommandProvider JSON-lines protocol)
-// ---------------------------------------------------------------------------
-
-#[derive(Serialize)]
-struct SkillPayload<'a> {
-    name: &'a str,
-    path: &'a str,
-    instructions: &'a str,
-}
-
-/// The mock/spy block of a `respond` request: its presence turns the channel
-/// on (the provider must return `mock_calls`); `rules` carries the compiled
-/// ruleset to enforce, or `null` for a spy-only run.
-#[derive(Serialize)]
-struct MocksPayload<'a> {
-    rules: Option<&'a serde_json::Value>,
-}
-
-#[derive(Serialize)]
-#[serde(tag = "op", rename_all = "lowercase")]
-enum Request<'a> {
-    Respond {
-        platform: &'a str,
-        model: &'a str,
-        skill: SkillPayload<'a>,
-        messages: &'a [Message],
-        #[serde(skip_serializing_if = "Option::is_none")]
-        session: Option<&'a str>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        mocks: Option<MocksPayload<'a>>,
-    },
-    User {
-        model: &'a str,
-        persona: &'a str,
-        messages: &'a [Message],
-    },
-    Judge {
-        model: &'a str,
-        kind: &'a str,
-        criterion: &'a str,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        min: Option<f64>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        max: Option<f64>,
-        messages: &'a [Message],
-    },
-}
-
-#[derive(Deserialize)]
-struct RespondPayload {
-    message: String,
-    #[serde(default)]
-    done: bool,
-    #[serde(default)]
-    usage: Option<Usage>,
-    #[serde(default)]
-    session_id: Option<String>,
-    /// Optional normalized tool events a custom provider may report (parallel to
-    /// oneharness's `events`); absent/`null` when the provider surfaces none.
-    #[serde(default)]
-    events: Option<Vec<ToolEvent>>,
-    /// The mock/spy records for the turn; required (may be `[]`) whenever the
-    /// request carried a `mocks` block, absent otherwise.
-    #[serde(default)]
-    mock_calls: Option<Vec<MockCall>>,
-}
-
-#[derive(Deserialize)]
-struct UserPayload {
-    message: String,
-    #[serde(default)]
-    stop: bool,
-    #[serde(default)]
-    usage: Option<Usage>,
-}
-
-#[derive(Deserialize)]
-struct JudgePayload {
-    value: JudgeValue,
-    #[serde(default)]
-    reason: String,
-    #[serde(default)]
-    usage: Option<Usage>,
-}
-
-// ---------------------------------------------------------------------------
 // CommandProvider
 // ---------------------------------------------------------------------------
 
@@ -384,7 +293,11 @@ impl CommandProvider {
     }
 
     /// Send one request and parse the single response object from stdout.
-    fn call<T: for<'de> Deserialize<'de>>(&self, request: &Request<'_>, op: &str) -> Result<T> {
+    fn call<T: for<'de> Deserialize<'de>>(
+        &self,
+        request: &ProviderRequest<'_>,
+        op: &str,
+    ) -> Result<T> {
         let payload = serde_json::to_vec(request).map_err(|e| {
             Error::provider(op.to_string(), format!("could not encode request: {e}"))
         })?;
@@ -463,7 +376,7 @@ impl CommandProvider {
         session: Option<&str>,
         mocks: Option<&MockPlan<'_>>,
     ) -> Result<AssistantTurn> {
-        let request = Request::Respond {
+        let request = ProviderRequest::Respond {
             platform,
             model,
             skill: SkillPayload {
@@ -475,7 +388,7 @@ impl CommandProvider {
             session,
             mocks: mocks.map(|plan| MocksPayload { rules: plan.rules }),
         };
-        let payload: RespondPayload = self.call(&request, "respond")?;
+        let payload: RespondResponse = self.call(&request, "respond")?;
         if mocks.is_some() && payload.mock_calls.is_none() {
             return Err(Error::provider(
                 "respond",
@@ -547,12 +460,12 @@ impl Provider for CommandProvider {
     }
 
     fn simulate_user(&self, model: &str, persona: &str, messages: &[Message]) -> Result<UserTurn> {
-        let request = Request::User {
+        let request = ProviderRequest::User {
             model,
             persona,
             messages,
         };
-        let payload: UserPayload = self.call(&request, "user")?;
+        let payload: UserResponse = self.call(&request, "user")?;
         Ok(UserTurn {
             message: payload.message,
             stop: payload.stop,
@@ -570,15 +483,15 @@ impl Provider for CommandProvider {
             Some((lo, hi)) => (Some(lo), Some(hi)),
             None => (None, None),
         };
-        let request = Request::Judge {
+        let request = ProviderRequest::Judge {
             model,
-            kind: query.kind.as_str(),
+            kind: query.kind,
             criterion: query.criterion,
             min,
             max,
             messages,
         };
-        let payload: JudgePayload = self.call(&request, "judge")?;
+        let payload: JudgeResponse = self.call(&request, "judge")?;
         Ok(JudgeVerdict {
             value: payload.value,
             reason: payload.reason,
@@ -592,7 +505,7 @@ impl Provider for CommandProvider {
 // ---------------------------------------------------------------------------
 
 /// The default [`Provider`]: runs each prompt on a harness through the
-/// `oneharness` CLI (targets **v0.21.3**, the line both SDKs bundle and
+/// `oneharness` CLI (targets **v0.34.0**, the line both SDKs bundle and
 /// `scripts/install-oneharness.sh` installs).
 ///
 /// Two things about that line shape the argv below. `oneharness run` prints a
@@ -612,7 +525,7 @@ impl Provider for CommandProvider {
 ///   `session_id` so the harness sees a continuing conversation (and keeps its
 ///   tool state, files, etc.) instead of being re-prompted with a stringified
 ///   transcript. Used for harnesses that report `supports_resume` in the
-///   registry — every harness on v0.21 (see [`supports_resume`]). A harness
+///   registry — every harness on v0.34 (see [`supports_resume`]). A harness
 ///   that reports no `session_id` still falls back to the inline-transcript
 ///   path, because there is no handle to continue from.
 /// * `--events` — normalized tool events (`{kind, name, input, output, index}`)
@@ -1541,7 +1454,7 @@ impl Provider for OneharnessProvider {
 }
 
 /// The harnesses oneharness's registry marks `supports_resume = true` — the
-/// whole v0.21 matrix. Mirrored rather than probed so a run costs no extra
+/// whole v0.34 matrix. Mirrored rather than probed so a run costs no extra
 /// subprocess; `supports_resume_matches_the_real_registry` (the hermetic
 /// oneharness suite) fails the moment the two disagree.
 ///
@@ -2565,9 +2478,9 @@ mod tests {
 
     #[test]
     fn request_serializes_with_op_tag() {
-        let req = Request::Judge {
+        let req = ProviderRequest::Judge {
             model: "m",
-            kind: "numeric",
+            kind: JudgeKind::Numeric,
             criterion: "polite",
             min: Some(0.0),
             max: Some(10.0),
@@ -2679,8 +2592,8 @@ mod tests {
 
     #[test]
     fn supports_resume_covers_known_harnesses() {
-        // Every harness in the oneharness v0.21 registry (the drift alarm in
-        // the CLI's oneharness_integration suite holds this to the real
+        // Every harness in the oneharness v0.34 registry (the drift alarm in
+        // the skilltest-oneharness-e2e suite holds this to the real
         // `oneharness list`).
         for harness in [
             "claude-code",
@@ -3168,6 +3081,56 @@ mod tests {
             let verdict = judge_provider.judge("m", &query, &[]).unwrap();
             assert!(matches!(verdict.value, JudgeValue::Number(v) if (v - 7.5).abs() < 1e-9));
             assert_eq!(verdict.reason, "ok");
+        }
+
+        /// The `judge` request a command provider receives on stdin, for `query`.
+        fn judge_request_on_the_wire(tag: &str, query: &JudgeQuery<'_>) -> serde_json::Value {
+            let bin = script(
+                tag,
+                "cat > \"$(dirname \"$0\")/request.json\"\n\
+                 echo '{\"value\":true,\"reason\":\"ok\"}'\n",
+            );
+            let provider = CommandProvider::new(vec![bin.to_string_lossy().into_owned()]).unwrap();
+            provider.judge("m", query, &[]).unwrap();
+            let sent = std::fs::read_to_string(bin.with_file_name("request.json")).unwrap();
+            serde_json::from_str(&sent).unwrap()
+        }
+
+        #[test]
+        fn command_provider_judge_request_carries_only_the_supplied_scale() {
+            // Third-party providers read this wire: a query with no scale sends no
+            // bounds (the provider owns its default), and supplied bounds arrive
+            // as given, whatever the kind.
+            for kind in [JudgeKind::Boolean, JudgeKind::Numeric] {
+                let unscaled = judge_request_on_the_wire(
+                    "judge-unscaled",
+                    &JudgeQuery {
+                        kind,
+                        criterion: "polite",
+                        scale: None,
+                    },
+                );
+                assert_eq!(unscaled["op"], "judge");
+                assert_eq!(unscaled["kind"], serde_json::to_value(kind).unwrap());
+                assert!(
+                    unscaled.get("min").is_none() && unscaled.get("max").is_none(),
+                    "no scale means no bounds on the wire: {unscaled}"
+                );
+
+                let scaled = judge_request_on_the_wire(
+                    "judge-scaled",
+                    &JudgeQuery {
+                        kind,
+                        criterion: "polite",
+                        scale: Some((2.0, 7.5)),
+                    },
+                );
+                assert_eq!(
+                    (scaled["min"].as_f64(), scaled["max"].as_f64()),
+                    (Some(2.0), Some(7.5)),
+                    "supplied bounds arrive unchanged: {scaled}"
+                );
+            }
         }
 
         #[test]

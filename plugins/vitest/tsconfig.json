@@ -12,5 +12,10 @@
     "forceConsistentCasingInFileNames": true,
     "noEmit": true
   },
-  "include": ["src", "tests"]
+  "include": ["src", "tests", "vitest.config.ts"],
+  "references": [
+    {
+      "path": "../../sdks/typescript/tsconfig.build.json"
+    }
+  ]
 }

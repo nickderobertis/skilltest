@@ -18,7 +18,7 @@ import { skillTest, testCase, boolean, numeric } from "@skill-test/vitest";
 skillTest(
   "greeter names the patient",
   testCase({
-    skill: "skills/greeter",            // resolved relative to the working dir
+    skill: "skills/greeter", // resolved relative to the working dir
     input: "Greet Dr. Smith, who has an appointment today.",
     evals: [
       boolean("the reply greets Dr. Smith by name"),
@@ -37,7 +37,11 @@ import { runSkill, testCase, boolean, assistantText } from "@skill-test/vitest";
 
 test("greeter across the matrix", async () => {
   const report = await runSkill(
-    testCase({ skill: "skills/greeter", input: "Greet Dr. Smith", evals: [boolean("greets by name")] }),
+    testCase({
+      skill: "skills/greeter",
+      input: "Greet Dr. Smith",
+      evals: [boolean("greets by name")],
+    }),
     { platforms: ["claude-code"], models: ["claude-opus-4-8"] },
   );
   expect(report.passed).toBe(true);

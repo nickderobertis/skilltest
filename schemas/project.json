@@ -12,6 +12,18 @@
     ]
   },
   "targets": {
+    "lint": {
+      "command": "uv run --no-sync ruff check schemas/*.py tests/fixtures/contract/*.py"
+    },
+    "format-check": {
+      "command": "uv run --no-sync ruff format --check schemas/*.py tests/fixtures/contract/*.py"
+    },
+    "format": {
+      "command": "uv run --no-sync ruff format schemas/*.py tests/fixtures/contract/*.py"
+    },
+    "typecheck": {
+      "command": "uv run --no-sync ty check schemas/*.py tests/fixtures/contract/*.py"
+    },
     "contract-check": {
       "command": "bash scripts/gen-contract.sh --check",
       "cache": false

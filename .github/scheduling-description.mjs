@@ -13,6 +13,7 @@ import {
   workflow as validateWorkflow,
 } from "./validation.mjs";
 import { loadGraph, scenarioRuns } from "./workflow-graph.mjs";
+
 const base = process.argv[2] ?? "origin/main";
 const after = loadGraph();
 const before = Object.fromEntries(

@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
+import { withoutTrailingCommas } from "../macos-policy.mjs";
 import { classifyCLI, event, history } from "./history.mjs";
+
 // llmlint: ignore[shell_test_tiers_stay_split] The task requires these deterministic real subprocess boundaries in the integrated workflow-recording test target; no external-service or model probe runs here.
 test("real CLI verifies version-only histories and fails closed for forged/mixed/unreadable PRs", (t) => {
   const h = history(t);
@@ -23,8 +25,11 @@ test("real CLI verifies version-only histories and fails closed for forged/mixed
   const bot = event({ sender: { login: "github-actions[bot]" } });
   bot.pull_request.head.ref = "feature";
   assert.equal(classifyCLI(h, bot).macosRequired, true);
-  for (const malformed of ["{", "null", "[]", "{}"])
+  for (const malformed of ["{", "null", "[]", "{}"]) {
     assert.equal(classifyCLI(h, malformed).macosRequired, true);
+    // An unreadable document takes the event GitHub names; a push run's needs no Mac.
+    assert.equal(classifyCLI(h, malformed, h.release, "push").macosRequired, false);
+  }
   for (const name of [
     "push",
     "schedule",
@@ -122,7 +127,9 @@ test("parsed TOML and workspace lockfiles admit only internal version fields", (
       '[project]\nname="skilltest-pytest"\nversion="0.1.0"\ndependencies=["skilltest-sdk==0.1.0", "pytest>=8"]\n[tool.uv.sources]\nskilltest-sdk={workspace=true}\n',
     "uv.lock":
       'version=1\n[[package]]\nname="skilltest-sdk"\nversion="0.1.0"\nsource={editable="sdks/python"}\n[[package]]\nname="skilltest-pytest"\nversion="0.1.0"\nsource={editable="plugins/pytest"}\n[package.metadata]\nrequires-dist=[{name="skilltest-sdk",specifier="==0.1.0"},{name="pydantic",specifier=">=2.7"}]\n[[package]]\nname="pydantic"\nversion="1.0.0"\nsource={registry="https://example.invalid"}\n',
-    "pnpm-lock.yaml": "lockfileVersion: '9.0'\nimporters: {}\npackages: {}\n",
+    // bun's own text: trailing commas, and a workspace entry carrying its version.
+    "bun.lock":
+      '{\n  "lockfileVersion": 1,\n  "workspaces": {\n    "": { "name": "root", "devDependencies": { "foreign": "1.0.0", }, },\n    "sdks/typescript": { "name": "@skill-test/sdk", "version": "0.1.0", },\n  },\n  "packages": {\n    "foreign": ["foreign@1.0.0", "", {}, "sha512-a,}"],\n  },\n}\n',
   };
   for (const [path, src] of Object.entries(fixtures)) {
     mkdirSync(join(h.dir, path, ".."), { recursive: true });
@@ -157,8 +164,7 @@ test("parsed TOML and workspace lockfiles admit only internal version fields", (
         .replaceAll("0.1.0", "0.2.0")
         .replaceAll("1.0.0", "2.0.0")
         .replaceAll(">=2.7", ">=3.0")
-        .replaceAll("pytest>=8", "pytest>=9")
-        .replace("packages: {}", "packages: {foreign: {integrity: changed}}"),
+        .replaceAll("pytest>=8", "pytest>=9"),
     );
     git("add", ".");
     const changed = git("diff", "--cached", "--name-only");
@@ -202,7 +208,7 @@ test("unparseable or unsupported release manifests require Mac coverage", (t) =>
     "sdks/typescript/package.json": JSON.stringify({ name: "@skill-test/sdk", version: "0.1.0" }),
     "Cargo.toml":
       '[workspace.package]\nversion="0.1.0"\n[workspace.dependencies]\nskilltest-core={path="crates/skilltest-core",version="0.1.0"}\n',
-    "pnpm-lock.yaml": "lockfileVersion: '9.0'\nimporters: {}\n",
+    "bun.lock": '{ "lockfileVersion": 1, "workspaces": {}, "packages": {}, }\n',
   };
   git("checkout", "--quiet", h.release);
   for (const [path, src] of Object.entries(valid)) {
@@ -217,8 +223,17 @@ test("unparseable or unsupported release manifests require Mac coverage", (t) =>
     ["sdks/typescript/package.json", JSON.stringify({ version: "next" }), /invalid version/],
     ["Cargo.toml", "[workspace.package\nversion=", /unreadable release classification/],
     ["Cargo.toml", '[workspace.package]\nversion="0.2"\n', /invalid or missing version/],
-    ["pnpm-lock.yaml", "lockfileVersion: [\n", /unreadable release classification/],
-    ["pnpm-lock.yaml", "lockfileVersion: '6.0'\nimporters: {}\n", /unsupported pnpm lockfile/],
+    ["bun.lock", "{\n", /unreadable release classification/],
+    [
+      "bun.lock",
+      '{ "lockfileVersion": 0, "workspaces": {}, "packages": {} }\n',
+      /unsupported bun lockfile/,
+    ],
+    [
+      "bun.lock",
+      '{ "lockfileVersion": 1, "workspaces": { "x": { "version": "next" } }, "packages": {} }\n',
+      /invalid version in bun.lock/,
+    ],
   ]) {
     git("checkout", "--quiet", base);
     writeFileSync(join(h.dir, path), src);
@@ -229,6 +244,24 @@ test("unparseable or unsupported release manifests require Mac coverage", (t) =>
     assert.equal(result.macosRequired, true, path);
     assert.equal(result.isReleaseOnly, false, path);
     assert.match(result.reason, reason, path);
+  }
+});
+
+// `bun pm pack` names each `workspace:*` dependency by the version bun.lock records
+// for that workspace, which bun itself never refreshes: a stale entry would publish
+// the SDK pinned to an earlier release's platform packages.
+test("bun.lock records every workspace package's own version", () => {
+  const lock = JSON.parse(withoutTrailingCommas(readFileSync("bun.lock", "utf8")));
+  const workspaces = Object.entries(lock.workspaces).filter(([path]) => path !== "");
+  assert.ok(workspaces.length > 0, "bun.lock names no workspace");
+  for (const [path, entry] of workspaces) {
+    const manifest = JSON.parse(readFileSync(join(path, "package.json"), "utf8"));
+    assert.equal(entry.name, manifest.name, path);
+    assert.equal(
+      entry.version,
+      manifest.version,
+      `${path}: bun.lock records ${entry.version}; run scripts/set-version.sh ${manifest.version}`,
+    );
   }
 });
 

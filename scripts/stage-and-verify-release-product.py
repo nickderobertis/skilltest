@@ -6,19 +6,19 @@ Exit codes: 0 verified; 1 a product, package or payload failed verification;
 
 import base64
 import csv
-from dataclasses import asdict, dataclass
-from email.parser import Parser
 import hashlib
 import io
 import json
-from pathlib import Path
 import re
 import struct
 import sys
 import tarfile
 import tomllib
-from typing import NamedTuple, NewType
 import zipfile
+from dataclasses import asdict, dataclass
+from email.parser import Parser
+from pathlib import Path
+from typing import NamedTuple, NewType
 
 VERSION = re.compile(r"^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$")
 
@@ -41,7 +41,7 @@ def text(value: object, where: str) -> str:
 
 def string_array(value: object, where: str) -> tuple[str, ...]:
     if not isinstance(value, list):
-        raise ValueError(f"{where} must be an array")
+        raise TypeError(f"{where} must be an array")
     return tuple(text(item, where) for item in value)
 
 
@@ -68,7 +68,7 @@ class Platform:
     def parse(cls, raw: object) -> "Platform":
         require(isinstance(raw, dict), "platform must be a table")
         if not isinstance(raw, dict):
-            raise ValueError("platform must be a table")
+            raise TypeError("platform must be a table")
         names = ("target", "runner", "bin", "wheel_tag", "npm_package", "npm_dir")
         values = [raw.get(key) for key in names]
         require(
@@ -98,7 +98,7 @@ class NpmIdentity:
     @classmethod
     def parse(cls, raw: object) -> "NpmIdentity":
         if not isinstance(raw, dict):
-            raise ValueError("npm manifest must be an object")
+            raise TypeError("npm manifest must be an object")
         name = text(raw.get("name"), "npm name")
         version = text(raw.get("version"), "npm version")
         cpu = string_array(raw.get("cpu"), "npm CPU")
@@ -376,7 +376,7 @@ def main() -> None:
         sys.exit(2)
     records = tomllib.loads(Path("release-platforms.toml").read_text()).get("platform")
     if not isinstance(records, list):
-        raise ValueError("release platforms must be an array")
+        raise TypeError("release platforms must be an array")
     platforms = [Platform.parse(raw) for raw in records]
     require(
         len({p.target for p in platforms}) == len(platforms),

@@ -34,6 +34,9 @@ set -uo pipefail
 # v1.47.3 minimum, the first release bundling config_lint v1.2.
 readonly LLMLINT_MIN="0.3.23"
 readonly BIN_DIR="$HOME/.local/bin"
+# The PATH the session started with: the hook prepends BIN_DIR for its own
+# lookups below, so the session's need for it must be judged before that.
+readonly SESSION_PATH="$PATH"
 
 log() { printf 'setup-llmlint: %s\n' "$*" >&2; }
 
@@ -48,22 +51,25 @@ ensure_toolchain() {
   # llmlint-cli pulls oneharness-cli as a dependency into the same tool venv, where
   # llmlint discovers the `oneharness` binary beside its own — no separate install.
   log "installing llmlint-cli >= $LLMLINT_MIN via uv tool"
-  uv tool install --upgrade "llmlint-cli>=$LLMLINT_MIN" >&2 \
-    || log "llmlint-cli install failed (continuing)"
+  uv tool install --upgrade "llmlint-cli>=$LLMLINT_MIN" >&2 ||
+    log "llmlint-cli install failed (continuing)"
 }
 
 # Persist env for the rest of the session via CLAUDE_ENV_FILE (Claude Code sources
 # it into every later Bash call). PATH so the freshly installed binaries resolve.
 # No-op outside a session.
 persist_session_env() {
-  [ -n "${CLAUDE_ENV_FILE:-}" ] || { log "no CLAUDE_ENV_FILE (not a session); skipping env"; return 0; }
+  [ -n "${CLAUDE_ENV_FILE:-}" ] || {
+    log "no CLAUDE_ENV_FILE (not a session); skipping env"
+    return 0
+  }
   {
-    case ":${PATH}:" in *":${BIN_DIR}:"*) ;; *) printf 'export PATH=%q\n' "${BIN_DIR}:${PATH}";; esac
+    case ":${SESSION_PATH}:" in *":${BIN_DIR}:"*) ;; *) printf 'export PATH=%q\n' "${BIN_DIR}:${SESSION_PATH}" ;; esac
     # No ONEHARNESS_* override: oneharness.toml's fallback mode selects the harness
     # (codex primary, claude-code secondary), so a Claude Code session — where codex
     # is absent — falls through to claude-code on its own. Set ONEHARNESS_HARNESSES
     # here only if a specific environment's fallback order can't pick correctly.
-  } >> "$CLAUDE_ENV_FILE"
+  } >>"$CLAUDE_ENV_FILE"
   log "exported PATH"
 }
 

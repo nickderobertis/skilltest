@@ -7,15 +7,15 @@ contract into Pydantic models. No framework code — pytest support lives in
 
 <!-- llmlint: ignore-block[agents_md_durable_and_terse] Every project's AGENTS.md states what it proves, what it depends on and how to run it (AGENTS.md "Conventions"); these bullets are that required record for this project — the entry point a reader of this subtree needs — not a copy of its tests or targets. -->
 
-- **What it proves.** `pnpm exec nx run skilltest-sdk:test-e2e` runs the pytest
-  suite against the real built CLI and the fake provider
-  (`SKILLTEST_BIN`/`SKILLTEST_PROVIDER` point at `target/debug`): `run_skill`,
-  streaming, the case builders against the kitchen-sink golden, mocks/spies,
-  binary and oneharness resolution, and the wheel's typing marker. `lint`
-  (ruff), `format-check`, `typecheck` (ty).
-- **Depends on.** `skilltest-cli` (the binary it wraps; `test-e2e` builds it
-  first) and `skilltest-contract` (its `_*.py` models are generated from
-  `schemas/`). Depended on by `skilltest-pytest`.
+- **What it proves.** Its `test` target (`just test`) is the fast tier, no
+  CLI: the case and mock builders (against the kitchen-sink golden), the error
+  hierarchy against the contract and binary resolution. Its journeys through
+  the built CLI and the host tools live in `skilltest-sdk-e2e`
+  (`sdks/python-e2e`). `lint` (ruff), `format-check`, `typecheck` (ty), `build`
+  (uv).
+- **Depends on.** `skilltest-cli` (the binary it wraps) and
+  `skilltest-contract` (its `_*.py` models are generated from `schemas/`).
+  Depended on by `skilltest-pytest`.
 
 <!-- llmlint: ignore-end[agents_md_durable_and_terse] -->
 

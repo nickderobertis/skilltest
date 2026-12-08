@@ -20,31 +20,28 @@
  */
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
-import { type TestCaseInput, isTestCaseInput } from "./case.js";
+import { isTestCaseInput, type TestCaseInput } from "./case.js";
 import { SkilltestProviderError } from "./errors.js";
 import type { ReportError } from "./generated/error.js";
-import type { Report, ToolEvent } from "./generated/report.js";
-import { type ToolSpy, bindMocks } from "./mock.js";
+import type { Report } from "./generated/report.js";
+import type { StreamEvent, StreamLine } from "./generated/stream.js";
+import { bindMocks, type ToolSpy } from "./mock.js";
 import {
-  ENV_BIN,
-  type RunOptions,
   buildRunArgs,
   caseRunArgs,
   childEnv,
+  ENV_BIN,
   mockRunArgs,
+  type RunOptions,
   raiseForCode,
   resolveBin,
 } from "./runner.js";
 
-/** One streamed tool event, tagged with the run it belongs to. */
-export interface StreamEvent {
-  case: string;
-  platform: string;
-  model: string;
-  /** 1-based assistant-turn index within the run. */
-  turn: number;
-  event: ToolEvent;
-}
+/**
+ * One streamed tool event, tagged with the run it belongs to — generated, with
+ * the line envelope it rides in, from `schemas/stream.schema.json`.
+ */
+export type { StreamEvent };
 
 /**
  * An async iterable of {@link StreamEvent}s from a running case. Iterate with
@@ -82,18 +79,21 @@ class SkillStreamImpl implements SkillStream {
       for await (const line of rl) {
         const trimmed = line.trim();
         if (!trimmed) continue;
-        const obj = JSON.parse(trimmed);
-        if (obj.type === "event") {
-          yield obj as StreamEvent;
-        } else if (obj.type === "result") {
-          this.report = obj.report as Report;
+        // The CLI's own output, typed by the generated envelope: the contract
+        // drift gate guarantees its shape (AGENTS.md "Invariants"). A line type
+        // this SDK does not know matches no branch and is skipped.
+        const parsed = JSON.parse(trimmed) as StreamLine;
+        if (parsed.type === "event") {
+          yield parsed;
+        } else if (parsed.type === "result") {
+          this.report = parsed.report;
           // Mocks bind only on a completed run — an aborted stream leaves
           // them unbound (reading one then throws, never counts as zero).
           if (this.mocks.length > 0) bindMocks(this.mocks, this.report.runs);
-        } else if (obj.type === "error") {
+        } else if (parsed.type === "error") {
           // The terminal error line for a failed streamed run — carries the
           // same structured `kind`/`context` as the buffered output.
-          structured = obj.error as ReportError;
+          structured = parsed.error;
         }
       }
       const code = await new Promise<number | null>((resolve) => {

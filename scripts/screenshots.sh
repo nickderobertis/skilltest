@@ -148,31 +148,31 @@ run_cmd=(
 
 # --- run: the report, human (default) and json (the SDK contract) -------------
 out="$tmp_state/run-human.txt"
-( cd "$fixture" && "${run_cmd[@]}" cases ) >"$out" 2>/dev/null || true
+(cd "$fixture" && "${run_cmd[@]}" cases) >"$out" 2>/dev/null || true
 render_scene "run" '{"format":"human"}' "run-human.svg" "$out"
 
 out="$tmp_state/run-json.txt"
-( cd "$fixture" && "${run_cmd[@]}" cases/greets_by_name.yaml --format json ) \
+(cd "$fixture" && "${run_cmd[@]}" cases/greets_by_name.yaml --format json) \
   >"$out" 2>/dev/null || true
 render_scene "run" '{"format":"json"}' "run-json.svg" "$out"
 
 # --- mocks: a stub + deny + spy run whose not_called eval catches a violation -
 out="$tmp_state/mocks.txt"
-( cd "$fixture" && "${run_cmd[@]}" mocks/guardrail.yaml ) >"$out" 2>/dev/null || true
+(cd "$fixture" && "${run_cmd[@]}" mocks/guardrail.yaml) >"$out" 2>/dev/null || true
 render_scene "mocks" "{}" "mocks.svg" "$out"
 
 # --- validate: a folder of skills, one missing its `description` --------------
 # Findings print to stderr; run from the fixture dir so the finding's skill path
 # is the stable relative `skills/broken`, not a per-checkout absolute path.
 out="$tmp_state/validate.txt"
-( cd "$fixture" && "$skilltest_bin" validate skills ) >/dev/null 2>"$out" || true
+(cd "$fixture" && "$skilltest_bin" validate skills) >/dev/null 2>"$out" || true
 render_scene "validate" "{}" "validate.svg" "$out"
 
 # --- init: scaffold a starter project (in a clean dir so the paths are stable) -
 init_dir="$tmp_state/init"
 mkdir -p "$init_dir"
 out="$tmp_state/init.txt"
-( cd "$init_dir" && "$skilltest_bin" init ) >"$out" 2>/dev/null || true
+(cd "$init_dir" && "$skilltest_bin" init) >"$out" 2>/dev/null || true
 render_scene "init" "{}" "init.svg" "$out"
 
 # Write captures.json, shots sorted by identity, schema 1, trailing newline — the
@@ -180,7 +180,12 @@ render_scene "init" "{}" "init.svg" "$out"
 # ASCII (names, toggle values, hex digests, file names), so plain printf is sound.
 {
   printf '{\n  "schema": 1,\n  "shots": [\n'
-  IFS=$'\n' sorted=($(printf '%s\n' "${entries[@]}" | sort)); unset IFS
+  ordered="$(printf '%s\n' "${entries[@]}" | sort)" || {
+    echo "screenshots: could not sort the captured shots; rerun just screenshots" >&2
+    exit 1
+  }
+  sorted=()
+  while IFS= read -r entry; do sorted+=("$entry"); done <<<"$ordered"
   last=$((${#sorted[@]} - 1))
   for i in "${!sorted[@]}"; do
     IFS='|' read -r name toggles hash image <<<"${sorted[$i]}"

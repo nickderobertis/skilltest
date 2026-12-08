@@ -32,7 +32,8 @@ FIX = "fix scripts/check-workflow-routing.py (or this test, if the contract chan
 
 class Case(NamedTuple):
     label: str
-    edit: Callable[[Path, Path], None]  # (workflows dir, toolchain file) -> None, edits the scratch copies
+    # (workflows dir, toolchain file): edits the scratch copies
+    edit: Callable[[Path, Path], object]
     exit_code: int
     needle: str
     extra_args: tuple[str, ...] = ()
@@ -52,11 +53,23 @@ def _unchanged(_wf: Path, _tc: Path) -> None:
 
 
 CASES = (
-    Case("the committed workflows", _unchanged, 0, "route as the release model requires"),
-    Case("an unknown argument", _unchanged, 2, "unrecognized arguments: --bogus", ("--bogus",)),
+    Case(
+        "the committed workflows", _unchanged, 0, "route as the release model requires"
+    ),
+    Case(
+        "an unknown argument",
+        _unchanged,
+        2,
+        "unrecognized arguments: --bogus",
+        ("--bogus",),
+    ),
     Case(
         "a live suite triggered on pull_request",
-        lambda wf, _tc: _replace(wf / "e2e-claude.yml", "  workflow_call:\n", "  workflow_call:\n  pull_request:\n"),
+        lambda wf, _tc: _replace(
+            wf / "e2e-claude.yml",
+            "  workflow_call:\n",
+            "  workflow_call:\n  pull_request:\n",
+        ),
         1,
         "live suite e2e-claude.yml is triggered",
     ),
@@ -68,60 +81,97 @@ CASES = (
     ),
     Case(
         "a workflow whose jobs are a list",
-        lambda wf, _tc: (wf / "notignored.yml").write_text("on: pull_request\njobs: [a, b]\n"),
+        lambda wf, _tc: (wf / "notignored.yml").write_text(
+            "on: pull_request\njobs: [a, b]\n"
+        ),
         2,
         "notignored.yml: jobs must be a mapping",
     ),
     Case(
+        "the title check on the trigger GitHub refuses",
+        lambda wf, _tc: _replace(
+            wf / "pr-title.yml", "  pull_request:\n", "  pull_request_target:\n"
+        ),
+        2,
+        "pr-title.yml: on.pull_request_target never starts on this public repository",
+    ),
+    Case(
         "an if: with an unclosed parenthesis",
-        lambda wf, _tc: _replace(wf / "pr-title.yml", "if: github.repository ==", "if: (github.repository =="),
+        lambda wf, _tc: _replace(
+            wf / "pr-title.yml", "if: github.repository ==", "if: (github.repository =="
+        ),
         2,
         "expected ')'",
     ),
     Case(
         "an if: with arguments missing their comma",
-        lambda wf, _tc: _replace(wf / "pr-title.yml", "if: github.repository ==", "if: startsWith('a' 'b') ||"),
+        lambda wf, _tc: _replace(
+            wf / "pr-title.yml",
+            "if: github.repository ==",
+            "if: startsWith('a' 'b') ||",
+        ),
         2,
         "expected ')'",
     ),
     Case(
         "an if: calling an unsupported function",
-        lambda wf, _tc: _replace(wf / "pr-title.yml", "if: github.repository ==", "if: contains(github.ref) ||"),
+        lambda wf, _tc: _replace(
+            wf / "pr-title.yml",
+            "if: github.repository ==",
+            "if: contains(github.ref) ||",
+        ),
         2,
         "unsupported function contains()",
     ),
-    Case("an unreadable toolchain", lambda _wf, tc: tc.write_text("[toolchain\n"), 2, "cannot model the workflows"),
+    Case(
+        "an unreadable toolchain",
+        lambda _wf, tc: tc.write_text("[toolchain\n"),
+        2,
+        "cannot model the workflows",
+    ),
     Case(
         "a trigger filter the model does not simulate",
         lambda wf, _tc: _replace(
-            wf / "ci.yml", "    branches: [main]\n", "    branches: [main]\n    paths: [src/**]\n"
+            wf / "ci.yml",
+            "    branches: [main]\n",
+            "    branches: [main]\n    paths: [src/**]\n",
         ),
         2,
         "on.push.paths is not a filter this model simulates",
     ),
     Case(
         "a negated path filter the model does not simulate",
-        lambda wf, _tc: _replace(wf / "windows-build.yml", '      - "crates/**"\n', '      - "!docs/**"\n'),
+        lambda wf, _tc: _replace(
+            wf / "windows-build.yml", '      - "crates/**"\n', '      - "!docs/**"\n'
+        ),
         2,
         "on.pull_request.paths: a negated (`!`) pattern is not simulated",
     ),
     Case(
         "a required context behind a path filter",
-        lambda wf, _tc: _replace(wf / "ci.yml", "  pull_request:\n", "  pull_request:\n    paths: [crates/**]\n"),
+        lambda wf, _tc: _replace(
+            wf / "ci.yml",
+            "  pull_request:\n",
+            "  pull_request:\n    paths: [crates/**]\n",
+        ),
         1,
         "docs-only): required context `check (ubuntu-latest)` is not reported",
     ),
     Case(
         "a matrix the model does not expand",
         lambda wf, _tc: _replace(
-            wf / "publish.yml", "      matrix:\n", "      matrix:\n        rust: [a, b]\n        os: [ubuntu-latest]\n"
+            wf / "publish.yml",
+            "      matrix:\n",
+            "      matrix:\n        rust: [a, b]\n        os: [ubuntu-latest]\n",
         ),
         2,
         "must be one axis or only `include` rows",
     ),
     Case(
         "a workflow with a null job",
-        lambda wf, _tc: (wf / "notignored.yml").write_text("on: pull_request\njobs:\n  review:\n"),
+        lambda wf, _tc: (wf / "notignored.yml").write_text(
+            "on: pull_request\njobs:\n  review:\n"
+        ),
         2,
         "notignored.yml: jobs.review is missing or null",
     ),
@@ -134,10 +184,12 @@ CASES = (
     Case(
         "a live suite reaching nx before installing the workspace",
         lambda wf, _tc: _replace(
-            wf / "e2e-goose.yml", "        run: just bootstrap-node\n", "        run: echo skipped\n"
+            wf / "e2e-goose.yml",
+            "        run: just bootstrap-node\n",
+            "        run: echo skipped\n",
         ),
         1,
-        "e2e-goose.yml:live runs `just test-harness`, which invokes nx, before installing pnpm",
+        "e2e-goose.yml:live runs `just test-harness`, which invokes nx, before installing bun",
     ),
     Case(
         "a justfile with no nx recipe",
@@ -148,7 +200,11 @@ CASES = (
     ),
     Case(
         "a harness lane with no live project",
-        lambda wf, _tc: _replace(wf / "e2e-codex.yml", "just test-harness codex", "just test-harness no-such-harness"),
+        lambda wf, _tc: _replace(
+            wf / "e2e-codex.yml",
+            "just test-harness codex",
+            "just test-harness no-such-harness",
+        ),
         1,
         "live/harness/no-such-harness/project.json does not exist",
     ),
@@ -164,14 +220,18 @@ CASES = (
     ),
     Case(
         "a matrix target that is not a string",
-        lambda wf, _tc: _replace(wf / "publish.yml", "{ target: x86_64-unknown-linux-gnu,", "{ target: 42,"),
+        lambda wf, _tc: _replace(
+            wf / "publish.yml", "{ target: x86_64-unknown-linux-gnu,", "{ target: 42,"
+        ),
         2,
         "names a non-string matrix target 42",
     ),
     Case(
         "release.yml uploading without first ensuring the release",
         lambda wf, _tc: _replace(
-            wf / "release.yml", 'bash scripts/ensure-github-release.sh "$TAG" CHANGELOG.md\n', "true\n"
+            wf / "release.yml",
+            'bash scripts/ensure-github-release.sh "$TAG" CHANGELOG.md\n',
+            "true\n",
         ),
         1,
         "release.yml:upload does not run `bash scripts/ensure-github-release.sh` before `gh release upload`",
@@ -200,7 +260,14 @@ def run(case: Case, tmp: Path) -> subprocess.CompletedProcess[str]:
     shutil.copytree(ROOT / ".github" / "workflows", workflows)
     shutil.copy(ROOT / "rust-toolchain.toml", toolchain)
     case.edit(workflows, toolchain)
-    args = [sys.executable, str(CHECKER), "--workflows", str(workflows), "--toolchain", str(toolchain)]
+    args = [
+        sys.executable,
+        str(CHECKER),
+        "--workflows",
+        str(workflows),
+        "--toolchain",
+        str(toolchain),
+    ]
     extra = [a.replace("{tmp}", str(tmp)) for a in case.extra_args]
     return subprocess.run([*args, *extra], capture_output=True, text=True, check=False)
 
@@ -211,13 +278,20 @@ def main() -> None:
             with tempfile.TemporaryDirectory() as tmp:
                 out = run(case, Path(tmp))
         except OSError as exc:
-            sys.exit(f"check-workflow-routing-test: cannot stage {case.label}: {exc}; check that $TMPDIR is writable")
-        if out.returncode != case.exit_code or case.needle not in out.stdout + out.stderr:
+            sys.exit(
+                f"check-workflow-routing-test: cannot stage {case.label}: {exc}; check that $TMPDIR is writable"
+            )
+        if (
+            out.returncode != case.exit_code
+            or case.needle not in out.stdout + out.stderr
+        ):
             sys.exit(
                 f"check-workflow-routing-test: {case.label}: expected exit {case.exit_code} naming {case.needle!r}, "
                 f"got exit {out.returncode}:\n{out.stdout}{out.stderr}\n{FIX}"
             )
-    print(f"check-workflow-routing-test: {len(CASES)} cases (green, drift, unmodellable input) behave")
+    print(
+        f"check-workflow-routing-test: {len(CASES)} cases (green, drift, unmodellable input) behave"
+    )
 
 
 if __name__ == "__main__":

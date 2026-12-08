@@ -1,0 +1,38 @@
+{
+  "$schema": "./node_modules/nx/schemas/project-schema.json",
+  "name": "skilltest-coverage",
+  "root": ".",
+  "tags": ["type:e2e", "lang:json"],
+  "targets": {
+    "coverage-python": {
+      "command": "rm -rf target/coverage-python && mkdir -p target/coverage-python && COVERAGE_FILE=target/coverage-python/.coverage uv run --frozen coverage combine --keep --quiet sdks/python/coverage/.coverage sdks/python-e2e/coverage/.coverage plugins/pytest/coverage/.coverage plugins/pytest-e2e/coverage/.coverage && COVERAGE_FILE=target/coverage-python/.coverage uv run --frozen coverage report --fail-under=95",
+      "cache": false,
+      "dependsOn": [
+        {
+          "projects": [
+            "skilltest-sdk",
+            "skilltest-sdk-e2e",
+            "skilltest-pytest",
+            "skilltest-pytest-e2e"
+          ],
+          "target": "test"
+        }
+      ]
+    },
+    "coverage-typescript": {
+      "command": "rm -rf target/coverage-typescript && mkdir -p target/coverage-typescript && cp sdks/typescript/coverage/lcov.info target/coverage-typescript/sdk.lcov && cp sdks/typescript-e2e/coverage/lcov.info target/coverage-typescript/sdk-e2e.lcov && cp plugins/vitest/coverage/lcov.info target/coverage-typescript/vitest.lcov && cp plugins/vitest-e2e/coverage/lcov.info target/coverage-typescript/vitest-e2e.lcov && node scripts/coverage-merge.mjs --fail-under-lines 95 --dir target/coverage-typescript --unit sdk sdk-e2e vitest vitest-e2e",
+      "cache": false,
+      "dependsOn": [
+        {
+          "projects": [
+            "@skill-test/sdk",
+            "@skill-test/sdk-e2e",
+            "@skill-test/vitest",
+            "@skill-test/vitest-e2e"
+          ],
+          "target": "test"
+        }
+      ]
+    }
+  }
+}

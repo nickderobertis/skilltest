@@ -12,12 +12,12 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
-  ENV_BIN,
-  ENV_ONEHARNESS_BIN,
-  ONEHARNESS_PACKAGES,
   bundledBin,
   bundledOneharness,
   childEnv,
+  ENV_BIN,
+  ENV_ONEHARNESS_BIN,
+  ONEHARNESS_PACKAGES,
   platformPackage,
   resolveBin,
 } from "../src/runner.js";
@@ -103,7 +103,7 @@ describe("oneharness resolution", () => {
     expect(bin).toContain("@oneharness");
   });
 
-  it("points SKILLTEST_ONEHARNESS_BIN at the bundled launcher when unset", () => {
+  it("points SKILLTEST_ONEHARNESS_BIN at the bundled native binary when unset", () => {
     delete process.env[ENV_ONEHARNESS_BIN];
     expect(childEnv()[ENV_ONEHARNESS_BIN]).toBe(bundledOneharness());
   });

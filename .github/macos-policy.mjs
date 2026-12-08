@@ -4,7 +4,6 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual, parseArgs } from "node:util";
-import YAML from "yaml";
 import { object, string } from "./validation.mjs";
 
 const policy = object(
@@ -27,6 +26,31 @@ const toml = new Set([
 ]);
 const jsonManifest =
   /^(?:sdks\/typescript(?:\/platforms\/cli-[\w-]+)?|plugins\/vitest)\/package\.json$/;
+/**
+ * bun.lock is JSON with trailing commas; drop each comma that closes an object
+ * or array, leaving string contents alone.
+ * @param {string} text
+ */
+export function withoutTrailingCommas(text) {
+  const closes = /\s*[\]}]/y;
+  let out = "";
+  let quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quoted) {
+      out += ch;
+      if (ch === "\\") out += text[++i] ?? "";
+      else if (ch === '"') quoted = false;
+    } else if (ch === '"') {
+      quoted = true;
+      out += ch;
+    } else {
+      closes.lastIndex = i + 1;
+      if (ch !== "," || !closes.test(text)) out += ch;
+    }
+  }
+  return out;
+}
 /** @param {string} path @param {string} content @returns {unknown} */
 function semantic(path, content) {
   if (toml.has(path))
@@ -44,12 +68,19 @@ function semantic(path, content) {
     doc.version = "<version>";
     return doc;
   }
-  if (path === "pnpm-lock.yaml") {
-    const lock = object(YAML.parse(content), "pnpm lock");
-    if (lock.lockfileVersion !== "9.0") throw new Error("unsupported pnpm lockfile version");
-    object(lock.importers, "pnpm importers");
-    if (lock.packages !== undefined) object(lock.packages, "pnpm packages");
-    if (lock.snapshots !== undefined) object(lock.snapshots, "pnpm snapshots");
+  if (path === "bun.lock") {
+    const lock = object(JSON.parse(withoutTrailingCommas(content)), "bun lock");
+    if (lock.lockfileVersion !== 1) throw new Error("unsupported bun lockfile version");
+    object(lock.packages, "bun packages");
+    // Each workspace entry records its package's own version, which a release
+    // bumps; every other field must stay as it was.
+    for (const [key, entry] of Object.entries(object(lock.workspaces, "bun workspaces"))) {
+      const workspace = object(entry, `bun workspace ${JSON.stringify(key)}`);
+      if (workspace.version === undefined) continue;
+      if (!releaseVersion.test(string(workspace.version, "workspace version")))
+        throw new Error(`invalid version in bun.lock workspace ${JSON.stringify(key)}`);
+      workspace.version = "<version>";
+    }
     return lock;
   }
   throw new Error(`non-release file ${path}`);

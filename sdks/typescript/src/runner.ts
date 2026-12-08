@@ -7,9 +7,9 @@
  */
 import { spawn } from "node:child_process";
 import {
-  constants,
   accessSync,
   chmodSync,
+  constants,
   existsSync,
   mkdtempSync,
   rmSync,
@@ -18,18 +18,18 @@ import {
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { type TestCaseInput, compileCase, isTestCaseInput } from "./case.js";
+import { compileCase, isTestCaseInput, type TestCaseInput } from "./case.js";
 import {
+  providerErrorFor,
   SkilltestError,
   SkilltestProviderError,
   SkilltestUsageError,
-  providerErrorFor,
 } from "./errors.js";
 import type { ConfigOverrides } from "./generated/config_overrides.js";
 import type { ReportError } from "./generated/error.js";
 import type { Report } from "./generated/report.js";
 import type { ValidationReport } from "./generated/validation.js";
-import { type ToolSpy, bindMocks, compileDecls } from "./mock.js";
+import { bindMocks, compileDecls, type ToolSpy } from "./mock.js";
 
 /** Environment variables supplying defaults for the binary and provider. */
 export const ENV_BIN = "SKILLTEST_BIN";
@@ -111,7 +111,7 @@ export function bundledBin(): string | undefined {
   }
 }
 
-// Some packers (pnpm pack) drop the executable bit; restore it best-effort. The
+// Some packers drop the executable bit; restore it best-effort. The
 // platform packages publish via `npm` (which preserves +x), so this only matters
 // as a fallback — and a read-only install keeps the packed mode regardless.
 function ensureExecutable(bin: string): void {

@@ -88,6 +88,80 @@ fn multi_turn_stops_at_done_condition() {
     assert_eq!(roles, ["user", "assistant", "user", "assistant"]);
 }
 
+/// A multi-turn case with no done condition, so only a turn cap stops it: the
+/// case's own `max_turns` when `case_cap` supplies one, else the run's setting.
+fn multiturn_case(tag: &str, case_cap: Option<u32>) -> PathBuf {
+    let dir = fresh_dir(tag);
+    let cap = case_cap.map_or(String::new(), |n| format!("  max_turns: {n}\n"));
+    let path = dir.join("multiturn.yaml");
+    std::fs::write(
+        &path,
+        format!(
+            "name: multiturn\nskill: {}\ninput: hello\nuser:\n  persona: \"say: go on\"\n{cap}\
+             evals:\n  - type: boolean\n    name: confirms\n    \
+             criterion: \"the reply states the appointment is `confirmed`\"\n",
+            fixtures().join("skills/greeter").display()
+        ),
+    )
+    .unwrap();
+    path
+}
+
+#[test]
+fn max_turns_flag_caps_a_case_without_its_own_cap() {
+    for n in [1, 3] {
+        let n_arg = n.to_string();
+        let out = run_case(
+            multiturn_case(&format!("maxturns-{n}"), None),
+            &["--format", "json", "--max-turns", &n_arg],
+        );
+        assert!(
+            out.status.success(),
+            "stderr: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(json(&out)["runs"][0]["turns"], n, "--max-turns {n}");
+    }
+}
+
+#[test]
+fn a_cases_own_max_turns_wins_over_the_flag() {
+    let out = run_case(
+        multiturn_case("maxturns-case", Some(2)),
+        &["--format", "json", "--max-turns", "4"],
+    );
+    assert!(out.status.success());
+    assert_eq!(json(&out)["runs"][0]["turns"], 2);
+}
+
+#[test]
+fn a_non_numeric_max_turns_is_a_usage_error_before_any_run() {
+    let out = run_case(
+        multiturn_case("maxturns-bad", None),
+        &["--format", "json", "--max-turns", "many"],
+    );
+    assert_eq!(out.status.code(), Some(2));
+    assert!(out.stdout.is_empty(), "no report for a usage error");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("--max-turns"), "names the flag: {stderr}");
+}
+
+#[test]
+fn version_flag_prints_the_released_version() {
+    for flag in ["--version", "-V"] {
+        let out = Command::new(skilltest())
+            .arg(flag)
+            .output()
+            .expect("skilltest runs");
+        assert!(out.status.success(), "{flag} exits 0");
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout),
+            format!("skilltest {}\n", env!("CARGO_PKG_VERSION")),
+            "{flag}"
+        );
+    }
+}
+
 #[test]
 fn failing_eval_exits_one_and_reports_failure() {
     let out = run_case(case("greet_fail.yaml"), &["--format", "json"]);
@@ -1206,7 +1280,7 @@ fn spy_flag_records_calls_without_any_mocks() {
 // report's `history_command` and the human `history:` line. Unix-only, like the
 // provider subprocess suite (the crate ships to a Linux/macOS matrix).
 
-// llmlint: ignore-block[e2e_not_mocked] A wire-format stub of `oneharness`, a separately published CLI, not a reproduction of it: it tests skilltest's own handling of its output (the history it reports). The real binary is proven by crates/skilltest-cli/tests/oneharness_integration.rs (`just test-oneharness`, e2e-claude.yml) and ci.yml's `live-*` jobs.
+// llmlint: ignore-block[e2e_not_mocked] A wire-format stub of `oneharness`, a separately published CLI, not a reproduction of it: it tests skilltest's own handling of its output (the history it reports). The real binary is proven by crates/skilltest-oneharness-e2e/tests/oneharness_integration.rs (`just test-oneharness`, e2e-claude.yml) and ci.yml's `live-*` jobs.
 /// A fake `oneharness` that echoes a recorded `history_file` on skill runs (the
 /// ones carrying `--history`) and a JSON verdict on judge/user runs (which do
 /// not). Written to a fresh temp dir; returns (binary path, history dir).
@@ -1331,7 +1405,7 @@ fn oneharness_history_can_be_disabled_via_config() {
     );
 }
 
-// llmlint: ignore-block[e2e_not_mocked] A wire-format stub of `oneharness`, a separately published CLI, not a reproduction of it: it tests skilltest's own handling of its output (the argv sent and the NDJSON stream read back). The real binary is proven by crates/skilltest-cli/tests/oneharness_integration.rs (`just test-oneharness`, e2e-claude.yml) and ci.yml's `live-*` jobs.
+// llmlint: ignore-block[e2e_not_mocked] A wire-format stub of `oneharness`, a separately published CLI, not a reproduction of it: it tests skilltest's own handling of its output (the argv sent and the NDJSON stream read back). The real binary is proven by crates/skilltest-oneharness-e2e/tests/oneharness_integration.rs (`just test-oneharness`, e2e-claude.yml) and ci.yml's `live-*` jobs.
 /// A fake `oneharness` that appends each invocation's argv (one arg per line,
 /// then a `--` separator) to `<dir>/argv` and answers in the shape that argv
 /// asks for: the `run --stream` NDJSON protocol when streaming, the buffered

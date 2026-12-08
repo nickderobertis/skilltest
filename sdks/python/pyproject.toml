@@ -8,22 +8,23 @@ license = "MIT"
 authors = [{ name = "Nick DeRobertis" }]
 # The package ships inline type annotations; together with the empty
 # `py.typed` marker beside `__init__.py` this tells type checkers to use them
-# (PEP 561). Held to the built wheel by tests/test_wheel_typed.py.
+# (PEP 561). Held to the built wheel by sdks/python-e2e/tests/test_wheel_typed.py.
 classifiers = ["Typing :: Typed"]
 dependencies = [
     "pydantic>=2.7",
     # Bundles the `oneharness` binary the default provider drives, so installing
     # the SDK is all the setup a live run needs — no separate oneharness install.
     # The runner points skilltest at it via SKILLTEST_ONEHARNESS_BIN. Bounded to
-    # the 0.21.x line skilltest's OneharnessProvider targets: 0.21.3 is the first
-    # release with a win_arm64 wheel, so a Windows ARM64 install resolves.
-    "oneharness-cli>=0.21.3,<0.22",
+    # the 0.34.x line skilltest's OneharnessProvider targets (it ships a
+    # win_arm64 wheel, so a Windows ARM64 install resolves).
+    "oneharness-cli>=0.34.0,<0.35",
 ]
 
 [dependency-groups]
 dev = [
     "datamodel-code-generator>=0.62.0",
     "pytest>=8",
+    "pytest-cov>=7",
     "ruff>=0.6",
     "ty>=0.0.1a1",
 ]
@@ -52,11 +53,15 @@ extend-exclude = [
   "skilltest_sdk/_validation.py",
   "skilltest_sdk/_case.py",
   "skilltest_sdk/_error.py",
+  "skilltest_sdk/_stream.py",
 ]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
 
 [tool.pytest.ini_options]
-addopts = "-q"
+# `-p no:skilltest`: the workspace venv also installs skilltest-pytest, whose
+# pytest11 entry point would import skilltest_sdk before pytest-cov starts and
+# hide the SDK's import-time lines from coverage. The SDK suites never use it.
+addopts = "-q -p no:skilltest"
 testpaths = ["tests"]

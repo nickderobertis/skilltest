@@ -4,9 +4,10 @@ import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
   cpSync,
+  existsSync,
   mkdirSync,
-  readFileSync,
   readdirSync,
+  readFileSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -15,6 +16,7 @@ import {
 import { join, resolve } from "node:path";
 import YAML from "yaml";
 import { evaluate } from "../workflow-graph.mjs";
+
 const root = process.cwd();
 if (process.argv.length !== 4 || !process.argv[2] || !process.argv[3])
   throw new Error(
@@ -46,7 +48,12 @@ mkdirSync(fixture, { recursive: true });
 for (const path of [
   "Cargo.toml",
   "package.json",
-  "pnpm-workspace.yaml",
+  "bun.lock",
+  // bun resolves `workspace:*` from bun.lock, which names every workspace, so
+  // every workspace manifest the root `package.json` lists must be present.
+  ".github/package.json",
+  "sdks/typescript-e2e/package.json",
+  "plugins/vitest-e2e/package.json",
   "release-platforms.toml",
   "sdks/python",
   "plugins/pytest",
@@ -67,8 +74,15 @@ for (const path of [
       !src.includes("/_bin/") &&
       !src.includes("/bin/"),
   });
-for (const path of ["sdks/typescript/dist", "plugins/vitest/dist"])
+for (const path of ["sdks/typescript/dist", "plugins/vitest/dist"]) {
   cpSync(path, join(fixture, path), { recursive: true });
+  // tsc's incremental state sits beside the build; each package's `files` keeps
+  // it out of the tarball, which the packed members below are held to.
+  assert.ok(
+    existsSync(join(fixture, path, "tsconfig.build.tsbuildinfo")),
+    `${path} has no build info; build the package before this journey`,
+  );
+}
 const platforms = JSON.parse(
   execFileSync(
     "python3",
@@ -105,13 +119,13 @@ const tools = join(work, "transport-tools");
 rmSync(tools, { recursive: true, force: true });
 mkdirSync(tools);
 const real = Object.fromEntries(
-  ["git", "uv", "pnpm", "cargo"].map((command) => [
+  ["git", "uv", "cargo"].map((command) => [
     command,
     execFileSync("bash", ["-c", `command -v ${command}`], { encoding: "utf8" }).trim(),
   ]),
 );
 const shim = `#!/usr/bin/env python3
-import json, os, pathlib, subprocess, sys
+import json, os, pathlib, shutil, sys
 command=pathlib.Path(sys.argv[0]).name
 args=sys.argv[1:]
 log=pathlib.Path(os.environ['TRANSPORT_LOG'])
@@ -143,20 +157,19 @@ if command=='curl':
         sys.exit(0 if live else 22)
     sys.exit(0 if flags & 2 else 22)
 if command=='npm' and args[0]=='view':sys.exit(0 if flags & 4 else 1)
-if command=='npm' and args[0]=='publish':record();sys.exit(0)
+if command=='npm' and args[0]=='publish':
+    packed=pathlib.Path(args[1])
+    assert packed.is_file()
+    if not packed.name.startswith('skill-test-cli-'):shutil.copy(packed,os.environ['TRANSPORT_PACKS'])
+    record();sys.exit(0)
 if command=='uv' and args[0]=='publish':
     for path in args[1:]:assert pathlib.Path(path).is_file()
     record();sys.exit(0)
 if command=='cargo' and args[0]=='publish':record();sys.exit(0)
-if command=='pnpm' and args[0]=='publish':
-    out=os.environ['TRANSPORT_PACKS']
-    result=subprocess.run([os.environ['REAL_PNPM'],'pack','--pack-destination',out],stdout=subprocess.PIPE,stderr=subprocess.PIPE)
-    if result.returncode:sys.stderr.buffer.write(result.stdout+result.stderr);sys.exit(result.returncode)
-    record();sys.exit(0)
 if command=='cargo':os.chdir(os.environ['REAL_REPO_SOURCE'])
 os.execv(os.environ['REAL_'+command.upper()],[command,*args])
 `;
-for (const command of ["git", "gh", "curl", "npm", "pnpm", "uv", "cargo"]) {
+for (const command of ["git", "gh", "curl", "npm", "uv", "cargo"]) {
   const path = join(tools, command);
   writeFileSync(path, shim);
   chmodSync(path, 0o755);
@@ -178,7 +191,6 @@ const env = {
   PATH: `${tools}:${process.env.PATH}`,
   REAL_GIT: real.git,
   REAL_UV: real.uv,
-  REAL_PNPM: real.pnpm,
   REAL_CARGO: real.cargo,
   REAL_REPO_SOURCE: root,
   TRANSPORT_PACKS: packs,
@@ -208,8 +220,11 @@ for (let flags = 0; flags < 8; flags++) {
     .map((line) => JSON.parse(line));
   assert.equal(calls.filter((c) => c.command === "cargo").length, flags & 1 ? 0 : 2);
   assert.equal(calls.filter((c) => c.command === "uv").length, flags & 2 ? 0 : 2);
-  assert.equal(calls.filter((c) => c.command === "npm").length, flags & 4 ? 0 : platforms.length);
-  assert.equal(calls.filter((c) => c.command === "pnpm").length, flags & 4 ? 0 : 2);
+  // Every platform carrier, then the SDK and the vitest plugin.
+  assert.equal(
+    calls.filter((c) => c.command === "npm").length,
+    flags & 4 ? 0 : platforms.length + 2,
+  );
   if (!(flags & 2)) {
     const wheels = readdirSync(join(fixture, "sdks/python/dist")).filter((n) => n.endsWith(".whl"));
     for (const p of platforms) assert.ok(wheels.some((n) => n.endsWith(`-${p.wheel_tag}.whl`)));
@@ -217,15 +232,34 @@ for (let flags = 0; flags < 8; flags++) {
     assert.ok(readdirSync(join(fixture, "sdks/python/dist")).some((n) => n.endsWith(".tar.gz")));
   }
 }
+// The packed SDK and plugin name this release's version for every in-workspace
+// dependency, never a `workspace:` specifier.
+const packedNames = [];
 for (const packed of readdirSync(packs)) {
   const manifest = JSON.parse(
     execFileSync("tar", ["-xOf", join(packs, packed), "package/package.json"], {
       encoding: "utf8",
     }),
   );
-  for (const pin of Object.values({ ...manifest.dependencies, ...manifest.optionalDependencies }))
-    assert.notEqual(pin, "workspace:*");
+  packedNames.push(manifest.name);
+  const members = execFileSync("tar", ["-tf", join(packs, packed)], { encoding: "utf8" })
+    .trim()
+    .split("\n");
+  assert.ok(members.includes("package/dist/index.js"), `${manifest.name}: ${members}`);
+  assert.deepEqual(
+    members.filter((member) => member.endsWith(".tsbuildinfo")),
+    [],
+    `${manifest.name} ships tsc's build info`,
+  );
+  for (const [name, pin] of Object.entries({
+    ...manifest.dependencies,
+    ...manifest.optionalDependencies,
+  })) {
+    assert.ok(!pin.startsWith("workspace:"), `${manifest.name} ${name}: ${pin}`);
+    if (name.startsWith("@skill-test/")) assert.equal(pin, version, `${manifest.name} ${name}`);
+  }
 }
+assert.deepEqual(packedNames.sort(), ["@skill-test/sdk", "@skill-test/vitest"]);
 const uploadLog = join(work, "archive-upload.jsonl");
 writeFileSync(uploadLog, "");
 const archiveIf = YAML.parse(readFileSync(".github/workflows/release.yml", "utf8")).jobs.upload.if;

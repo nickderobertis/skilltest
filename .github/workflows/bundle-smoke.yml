@@ -12,6 +12,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   smoke:
     name: ${{ matrix.target }}
@@ -45,17 +48,15 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@v5
 
-      - name: Install pnpm
-        uses: pnpm/action-setup@v4
+      - name: Install bun
+        uses: oven-sh/setup-bun@v2
         with:
-          package_json_file: package.json
+          bun-version-file: package.json
 
       - name: Install Node
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: pnpm
-          cache-dependency-path: pnpm-lock.yaml
 
       - name: Build the CLI and the fake provider
         run: |
@@ -63,8 +64,10 @@ jobs:
           cargo build --release -p skilltest-cli --bin skilltest-fake-provider \
             --features fake-provider --target ${{ matrix.target }}
 
+      - uses: extractions/setup-just@v2
+
       - name: Install workspace deps (for the npm smoke's pack/build)
-        run: pnpm install --frozen-lockfile
+        run: just bootstrap-node
 
       - name: Python bundle smoke
         run: |

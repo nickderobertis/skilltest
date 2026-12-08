@@ -15,7 +15,7 @@
  */
 import { type Dirent, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
-import { type RunOptions, type TestCaseInput, describeFailures, runSkill } from "@skill-test/sdk";
+import { describeFailures, type RunOptions, runSkill, type TestCaseInput } from "@skill-test/sdk";
 import { expect, test } from "vitest";
 
 /** Filename suffixes a case file must carry to be auto-discovered. */

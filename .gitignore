@@ -11,6 +11,10 @@ __pycache__/
 dist/
 *.egg-info/
 
+# Per-project coverage data each Python/TypeScript `test` target writes (its
+# declared Nx output); the coverage-gate projects combine them.
+coverage/
+
 # Node / TypeScript
 node_modules/
 *.tsbuildinfo

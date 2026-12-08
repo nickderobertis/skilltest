@@ -26,5 +26,6 @@
  * This module (via the helpers) imports `vitest`, so only load it inside a
  * vitest run. `@skill-test/vitest/vitest` remains as an alias for the helpers.
  */
-export { skillTest, discover, CASE_SUFFIXES } from "./vitest.js";
+
 export * from "@skill-test/sdk";
+export { CASE_SUFFIXES, discover, skillTest } from "./vitest.js";

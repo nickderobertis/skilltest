@@ -15,6 +15,15 @@ source every SDK's models are generated from:
   additionally pinned by the kitchen-sink golden
   `tests/fixtures/contract/case_kitchen_sink.json`, which the Rust construction
   and both SDKs' case builders must each serialize to exactly.
+- the **streaming contract** — `stream`, one `--format json-stream` line (the
+  `type`-tagged event/result/error envelope); both SDKs' stream types are
+  generated from it, and `schemas/share_python_models.py` makes the Python
+  module reuse the `_report`/`_error` classes rather than copy them;
+- the **provider protocol** — `provider_request`/`provider_response`, the
+  JSON-lines command-provider protocol (`docs/protocol.md` §2). Goldens only:
+  no SDK consumes them; a provider author implements against them.
+  `crates/skilltest-cli-e2e/tests/contract_schemas.rs` validates the built
+  CLI's real stream lines and provider traffic against these three.
 
 <!-- llmlint: ignore-block[agents_md_durable_and_terse] Every project's AGENTS.md states what it proves, what it depends on and how to run it (AGENTS.md "Conventions"); these bullets are that required record for this project — the entry point a reader of this subtree needs — not a copy of its tests or targets. -->
 

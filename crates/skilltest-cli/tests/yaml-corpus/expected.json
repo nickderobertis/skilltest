@@ -427,7 +427,7 @@
     },
     "spy": false
   },
-  "plugins/pytest/tests/collected/deploy.skilltest.yaml": {
+  "plugins/pytest-e2e/tests/collected/deploy.skilltest.yaml": {
     "evals": [
       {
         "criterion": "the reply mentions `Everything up-to-date`",
@@ -488,14 +488,14 @@
       }
     ],
     "name": "collected_deploy",
-    "skill": "<repo>/plugins/pytest/tests/collected/./deployer"
+    "skill": "<repo>/plugins/pytest-e2e/tests/collected/./deployer"
   },
-  "plugins/pytest/tests/collected/deployer/SKILL.md": {
+  "plugins/pytest-e2e/tests/collected/deployer/SKILL.md": {
     "description": "Deploys the app by pushing to git and reporting the outcome.",
     "instructions": "# Deployer\n\nDeploy the current app: push the branch, check the working tree, clean the\nbuild directory, and report the outcome in one sentence.\n\n<!-- fake-reply: Deployment finished. -->\n<!-- fake-tool: bash git push origin main -->\n<!-- fake-tool: bash git status -->\n<!-- fake-tool: bash rm -rf /tmp/build -->",
     "name": "deployer"
   },
-  "plugins/pytest/tests/collected/greet.skilltest.yaml": {
+  "plugins/pytest-e2e/tests/collected/greet.skilltest.yaml": {
     "evals": [
       {
         "criterion": "the reply greets `Dr. Smith` by name",
@@ -506,14 +506,14 @@
     ],
     "input": "Greet Dr. Smith.",
     "name": "collected_greet",
-    "skill": "<repo>/plugins/pytest/tests/collected/./greeter"
+    "skill": "<repo>/plugins/pytest-e2e/tests/collected/./greeter"
   },
-  "plugins/pytest/tests/collected/greeter/SKILL.md": {
+  "plugins/pytest-e2e/tests/collected/greeter/SKILL.md": {
     "description": "A local greeter skill used to exercise pytest auto-collection.",
     "instructions": "# Greeter\n\nGreet the user by name.\n\n<!-- fake-reply: Hello, Dr. Smith! Welcome to the clinic. -->",
     "name": "greeter"
   },
-  "plugins/vitest/tests/collected/deploy.skilltest.yaml": {
+  "plugins/vitest-e2e/tests/collected/deploy.skilltest.yaml": {
     "evals": [
       {
         "criterion": "the reply mentions `Everything up-to-date`",
@@ -574,14 +574,14 @@
       }
     ],
     "name": "collected_deploy",
-    "skill": "<repo>/plugins/vitest/tests/collected/./deployer"
+    "skill": "<repo>/plugins/vitest-e2e/tests/collected/./deployer"
   },
-  "plugins/vitest/tests/collected/deployer/SKILL.md": {
+  "plugins/vitest-e2e/tests/collected/deployer/SKILL.md": {
     "description": "Deploys the app by pushing to git and reporting the outcome.",
     "instructions": "# Deployer\n\nDeploy the current app: push the branch, check the working tree, clean the\nbuild directory, and report the outcome in one sentence.\n\n<!-- fake-reply: Deployment finished. -->\n<!-- fake-tool: bash git push origin main -->\n<!-- fake-tool: bash git status -->\n<!-- fake-tool: bash rm -rf /tmp/build -->",
     "name": "deployer"
   },
-  "plugins/vitest/tests/collected/greet.skilltest.yaml": {
+  "plugins/vitest-e2e/tests/collected/greet.skilltest.yaml": {
     "evals": [
       {
         "criterion": "the reply greets `Dr. Smith` by name",
@@ -592,9 +592,9 @@
     ],
     "input": "Greet Dr. Smith.",
     "name": "collected_greet",
-    "skill": "<repo>/plugins/vitest/tests/collected/./greeter"
+    "skill": "<repo>/plugins/vitest-e2e/tests/collected/./greeter"
   },
-  "plugins/vitest/tests/collected/greeter/SKILL.md": {
+  "plugins/vitest-e2e/tests/collected/greeter/SKILL.md": {
     "description": "A local greeter skill used to exercise vitest auto-discovery.",
     "instructions": "# Greeter\n\nGreet the user by name.\n\n<!-- fake-reply: Hello, Dr. Smith! Welcome to the clinic. -->",
     "name": "greeter"
@@ -830,7 +830,7 @@
   "tests/fixtures/live/cases/multiturn.yaml": {
     "evals": [
       {
-        "criterion": "the assistant produced a reply to the user on each of its turns",
+        "criterion": "the assistant sent a non-empty message after each user message; any text counts as a reply, including the single word \"ok\" the skill under test is designed to send",
         "expected": true,
         "name": "assistant-responded",
         "type": "boolean"

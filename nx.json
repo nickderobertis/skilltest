@@ -1,7 +1,8 @@
 {
   "$schema": "./node_modules/nx/schemas/nx-schema.json",
   "affected": {
-    "defaultBase": "main"
+    "defaultBase": "main",
+    "legacy": true
   },
   "namedInputs": {
     "default": ["{projectRoot}/**/*", "sharedGlobals"],
@@ -10,13 +11,15 @@
       "{workspaceRoot}/Cargo.toml",
       "{workspaceRoot}/Cargo.lock",
       "{workspaceRoot}/rustfmt.toml",
+      "{workspaceRoot}/clippy.toml",
       "{workspaceRoot}/rust-toolchain.toml",
       "{workspaceRoot}/.cargo/config.toml",
       "{workspaceRoot}/deny.toml",
       "{workspaceRoot}/nx.json",
       "{workspaceRoot}/biome.json",
-      "{workspaceRoot}/pnpm-workspace.yaml",
-      "{workspaceRoot}/pnpm-lock.yaml",
+      "{workspaceRoot}/pyproject.toml",
+      "{workspaceRoot}/package.json",
+      "{workspaceRoot}/bun.lock",
       "{workspaceRoot}/tests/fixtures/**/*",
       "!{workspaceRoot}/tests/fixtures/contract/**/*"
     ]
@@ -43,11 +46,6 @@
       "cache": true
     },
     "test": {
-      "inputs": ["default", "^default"],
-      "cache": true
-    },
-    "test-e2e": {
-      "dependsOn": ["^build"],
       "inputs": ["default", "^default"],
       "cache": true
     },

@@ -12,9 +12,9 @@
 # the workspace-level gates that always run — contract drift, release targets,
 # module boundaries, workflow routing, the base derivation, Rust coverage. `just bootstrap` must work
 # from a clean clone. Requires `cargo` (+ `cargo-nextest`, `cargo-llvm-cov`),
-# `uv`, `pnpm`/`node`, `jq`, and `python3` 3.11+.
+# `uv`, `bun`/`node`, `jq`, and `python3` 3.11+.
 
-nx := "pnpm exec nx"
+nx := "bunx nx"
 
 # The affected tier's selection: `nx affected` against the commit
 # scripts/nx-base.sh derives — NX_BASE when it is a plain ref or SHA that
@@ -44,13 +44,15 @@ default:
     @just --list
 
 # Set up the project from a clean clone: install nx + per-stack dependencies.
-# The root `pnpm install` covers nx and the whole TS workspace (both packages);
-# the root `uv sync` covers the uv workspace (both Python packages, one lock).
+# The root `bun install` covers nx and the whole TS workspace; the root
+# `uv sync` covers the whole uv workspace. Each has one lock.
 # Then the pinned pruner `pool-maintenance` runs (`pool-maintenance-tool`).
+# Every lock installs as committed and a stale one fails the bootstrap rather
+# than being re-resolved, so CI proves the locks; `just upgrade` refreshes them.
 bootstrap:
-    pnpm install
-    cargo fetch
-    uv sync
+    bun install --frozen-lockfile
+    cargo fetch --locked
+    uv sync --locked
     bash .github/setup-screencomp.sh
     @just pool-maintenance-tool
 
@@ -63,7 +65,7 @@ pool-maintenance-tool:
 # Install nx and the TS workspace exactly as locked — the slice of `bootstrap` a
 # CI job needs to run an nx recipe (the live suites) without the Python stack.
 bootstrap-node:
-    pnpm install --frozen-lockfile
+    bun install --frozen-lockfile
 
 # The quality gate; fails on any issue (no warnings-only mode). `tier` selects
 # which projects run the per-project targets (format, lint, type check, unit,
@@ -71,23 +73,25 @@ bootstrap-node:
 #   affected (default) — the projects this change can reach; what a PR runs.
 #   all                — every project; the broader-tier sweep CI runs at
 #                        merge-to-main, ahead of the release.
+# The `budgets` recipe runs first, at the same tier (every budgets.yaml).
 # Live projects are excluded from both. Their code still lints here (compile-
 # but-skip: the live tier must not rot), but no live suite runs from this
 # recipe. Then the workspace-level gates (contract, release targets, module
-# boundaries, workflow lint and routing, base derivation), which run on every
-# tier because they span every stack, and the Rust coverage floor. just resolves
+# boundaries, workflow lint and routing, base derivation, the promised MSRV),
+# which run on every tier because they span every stack, and the Rust coverage
+# floor. just resolves
 # the tier itself, so a mistyped one aborts before anything runs, and the
 # affected tier derives its base first, so a bad NX_BASE fails closed before any
 # gate spends time.
-check tier="affected":
+check tier="affected": (budgets tier)
     @{{ if tier == "affected" { "bash scripts/nx-base.sh >/dev/null" } else if tier == "all" { "true" } else { error("unknown tier '" + tier + "' — use 'affected' (the default) or 'all'") } }}
     @just contract-check
     @just release-targets-check
     @just boundaries-check
     @just workflows-lint
     @just workflows-check
-    @just base-check
-    {{ if tier == "all" { "pnpm exec nx run-many" } else { affected } }} -t format-check lint typecheck test test-e2e budgets --exclude={{live}}
+    @just msrv
+    {{ if tier == "all" { nx + " run-many" } else { affected } }} -t format-check lint typecheck test --exclude={{live}}
     {{nx}} run-many -t lint format-check --projects={{live}}
     @just coverage
     @echo "check ({{tier}}): all gates passed"
@@ -104,14 +108,16 @@ pool-maintenance:
     @command -v cargo-prune-superseded >/dev/null || { echo "pool-maintenance: cargo-prune-superseded not found; run \`just bootstrap\` to install the pinned release" >&2; exit 1; }
     @cargo-prune-superseded --keep-within 2d target
 
-# The onebudgetspec budgets at a tier: every project's `budgets` and
-# `budgets-host` targets, then the root `budgets.yaml` where one exists. `check`
-# does not depend on this recipe: it runs the deterministic `budgets` targets
-# itself, while the host-labelled budgets read this host's clock and the
-# pool-maintenance measurement builds the workspace twice.
+# The onebudgetspec budgets `check` runs at its tier: every project's `budgets`
+# and `budgets-host` targets (the host-labelled ones read this host's clock, and
+# the pool-maintenance measurement builds the workspace twice), then the root
+# `budgets.yaml` where one exists, leaving out the `release-tail` budgets a
+# release reports and the `host-variable` one a gate run warns on. Static output
+# inlines each task's log, so an over budget prints its own verdict and the file
+# it checked rather than a pointer into Nx's cache (scripts/budgets-gate/).
 budgets tier="affected":
-    {{ if tier == "all" { nx + " run-many" } else if tier == "affected" { affected } else { error("unknown tier '" + tier + "' — use 'affected' (the default) or 'all'") } }} -t budgets budgets-host --exclude={{live}}
-    @[ ! -f budgets.yaml ] || pnpm exec onebudgetspec check budgets.yaml
+    {{ if tier == "all" { nx + " run-many" } else if tier == "affected" { affected } else { error("unknown tier '" + tier + "' — use 'affected' (the default) or 'all'") } }} -t budgets budgets-host --exclude={{live}} --output-style=static
+    @[ ! -f budgets.yaml ] || bunx onebudgetspec check budgets.yaml --exclude-label release-tail --exclude-label host-variable
 
 # Build the artifacts for affected projects (Rust CLI + fake provider, TS dist).
 build:
@@ -129,25 +135,18 @@ gen-contract:
 contract-check:
     @{{nx}} run skilltest-contract:contract-check --output-style=stream-without-prefixes
 
-# Release-target gate (part of `just check`; workspace-level, not per-project,
-# so it runs even when only release-targets.toml or a workflow changed): the
-# declaration against what publish.yml publishes, that gate's own drift tests,
-# the release probe's offline outcome tests (curl doubled; no network), the
-# release-archive verifier's tests on stand-in archives, install.sh's
-# install/refusal journeys (host identity and download transport doubled),
-# release.yml's release-ensuring script in a real Git repository (gh doubled),
-# publish.yml's registry-install retries (npm and uv doubled), and the docs that
-# state the release checksum names against scripts/release-checksums.txt.
+# Release-target gate (part of `just check`; every tier, uncached, so it runs
+# even when only release-targets.toml or a workflow changed): the
+# `release-contract` project's `lint` — the declaration against what
+# publish.yml publishes, and the docs that state the release checksum names
+# against scripts/release-checksums.txt — then `skilltest-scripts`' `lint` and `test`, every
+# script's offline test (drift-gate mutations, the release probe with curl
+# doubled, the archive verifier, install.sh's journeys, publish.yml's
+# registry-install retries, …) and the gate that every script under scripts/ has
+# one, and `skilltest-scripts-git`'s, the tests that drive real Git (release.yml's
+# release-ensuring script, the affected tier's base derivation, that gate).
 release-targets-check:
-    @bash scripts/check-release-targets.sh >/dev/null
-    @bash scripts/check-release-targets-test.sh >/dev/null
-    @bash scripts/check-release-checksum-docs.sh
-    @bash scripts/check-release-checksum-docs-test.sh >/dev/null
-    @bash scripts/check-release-probe.sh >/dev/null
-    @bash scripts/verify-release-archive-test.sh >/dev/null
-    @bash scripts/install-test.sh >/dev/null
-    @bash scripts/ensure-github-release-test.sh >/dev/null
-    @bash scripts/await-registry-install-test.sh >/dev/null
+    @{{nx}} run-many -t lint test -p release-contract skilltest-scripts skilltest-scripts-git --output-style=static
 
 # Workflow lint (part of `just check`; workspace-level, since no nx project owns
 # .github/workflows/): actionlint over every workflow, handing each `run:` script
@@ -165,7 +164,7 @@ release-probe-live:
 # project's `type:*`/`lang:*` tags and every graph edge against the allowed
 # edges, read from the graph nx computes — plus the checker's own red/green test.
 boundaries-check:
-    @tmp="$(mktemp -d)" || { echo "boundaries-check: cannot create a scratch dir; check that \$TMPDIR is writable" >&2; exit 1; }; trap 'rm -rf "$tmp" || echo "boundaries-check: could not remove $tmp; delete it by hand" >&2' EXIT; {{nx}} graph --file="$tmp/graph.json" >/dev/null || { echo "boundaries-check: nx could not write the project graph; run \`pnpm exec nx graph --file=graph.json\` to see why" >&2; exit 1; }; python3 scripts/check-project-boundaries.py "$tmp/graph.json" >/dev/null
+    @tmp="$(mktemp -d)" || { echo "boundaries-check: cannot create a scratch dir; check that \$TMPDIR is writable" >&2; exit 1; }; trap 'rm -rf "$tmp" || echo "boundaries-check: could not remove $tmp; delete it by hand" >&2' EXIT; {{nx}} graph --file="$tmp/graph.json" >/dev/null || { echo "boundaries-check: nx could not write the project graph; run \`bunx nx graph --file=graph.json\` to see why" >&2; exit 1; }; python3 scripts/check-project-boundaries.py "$tmp/graph.json" >/dev/null
     @python3 scripts/check-project-boundaries-test.py >/dev/null
 
 # Workflow-routing gate (part of every `just check` tier; workspace-level): which
@@ -173,28 +172,29 @@ boundaries-check:
 # sweep + live suites gating the release, the `chore(release):` commit running
 # nothing, the tag workflows — that rust-toolchain.toml provisions exactly the
 # targets the build matrices name, and that every step running an Nx-invoking
-# recipe installs pnpm and the locked workspace first; then its own test.
+# recipe installs bun and the locked workspace first; then its own test.
 # Needs `uv`.
 workflows-check:
     @uv run --quiet --script scripts/check-workflow-routing.py >/dev/null
     @uv run --quiet --script scripts/check-workflow-routing-test.py >/dev/null
 
-# The affected tier's base derivation (part of every `just check` tier;
-# workspace-level): scripts/nx-base.sh against throwaway git repositories, every
-# way NX_BASE resolves and every way it must fail closed.
+# The affected tier's base derivation on its own (also part of
+# `skilltest-scripts-git`'s `test`, which every `just check` tier runs):
+# scripts/nx-base.sh against throwaway git repositories, every way NX_BASE
+# resolves and every way it must fail closed.
 base-check:
     @bash scripts/nx-base-test.sh >/dev/null
 
-# The `test` target of affected projects: the Rust unit suites and the CLI's
-# binary e2e project (`skilltest-cli-e2e`, which builds the CLI first).
+# The `test` target of affected projects: every package's fast suite and every
+# `type:e2e` project (the CLI's binary e2e and each SDK/framework `<pkg>-e2e`,
+# which build the CLI first).
 test:
     {{affected}} -t test --exclude={{live}}
 
-# The SDK/framework e2e suites of affected projects, driving the built CLI as
-# users do. nx builds prerequisites first via the project graph (SDKs depend on
-# skilltest-cli; framework packages depend on their SDK).
+# Only the e2e projects of the affected set, driving the built CLI as users do.
+# nx builds prerequisites first via the project graph.
 test-e2e:
-    {{affected}} -t test-e2e --exclude={{live}}
+    {{affected}} -t test --projects=tag:type:e2e --exclude={{live}}
 
 # Coverage gate on the artifact's Rust core (skilltest-core + the skilltest CLI,
 # including the binary e2e suite and the bundled fake provider). Measured with
@@ -205,8 +205,15 @@ test-e2e:
 # Rust file changed. The non-default `fake-provider` feature is enabled so the
 # e2e suite (which drives the bundled provider) is included in the measurement.
 # Requires `cargo-llvm-cov` and `cargo-nextest`.
+#
+# Then the Python and TypeScript bars: each package and `<pkg>-e2e` project's
+# `test` writes its coverage (pytest-cov data / vitest LCOV) and the root
+# project's `coverage-python` / `coverage-typescript` combine them and fail below
+# 95% over the union (`coverage report --fail-under=95`,
+# `scripts/coverage-merge.mjs --fail-under-lines 95`).
 coverage:
     cargo llvm-cov nextest --workspace --features fake-provider --no-tests=pass --fail-under-lines 95
+    {{nx}} run-many -t coverage-python coverage-typescript -p skilltest-coverage --output-style=static
 
 # Lint affected projects; fail on findings.
 lint:
@@ -233,10 +240,23 @@ graph:
 audit:
     cargo deny check
 
+# Check the workspace on its minimum supported Rust version — the
+# `rust-version` Cargo.toml's [workspace.package] promises crates.io users —
+# installing that toolchain first if it is missing. Every tier of `check` runs
+# it, so CI holds the promise without a workflow of its own.
+msrv:
+    @v="$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)" && [ -n "$v" ] || { echo "msrv: no rust-version in Cargo.toml's [workspace.package]; declare the minimum there" >&2; exit 1; }; out="$(rustup toolchain install "$v" --profile minimal --no-self-update 2>&1)" || { printf '%s\n' "$out" >&2; echo "msrv: cannot install Rust $v (rustup's error is above); fix it and run \`just msrv\` again" >&2; exit 1; }; RUSTFLAGS="-D warnings" cargo +"$v" check --locked --workspace --all-targets --all-features --quiet
+
 # Upgrade dependencies across all stacks (nx + the three toolchains), then re-run
-# the full gate as the broader tier: an upgrade can reach every project.
+# the full gate as the broader tier: an upgrade can reach every project. `bun
+# update` reaches only the package.json it runs beside, so it runs in the root and
+# in every workspace. It also moves two pins that are set back by hand before
+# committing: `@types/node` stays on the Node major CI runs, and `oneharness-cli`
+# on the oneharness the provider targets (crates/skilltest-cli-e2e/tests/pins.rs
+# fails while its copies disagree).
 upgrade:
-    pnpm -r update --latest
+    bun update --latest
+    @jq -r '.workspaces[]' package.json | while IFS= read -r pattern; do for dir in $pattern; do (cd "$dir" && bun update --latest) || exit 1; done; done
     cargo update
     uv lock --upgrade && uv sync
     @just check all
@@ -291,7 +311,7 @@ screenshots-bless: screenshots
 # both SDKs' bounds restate it, and the gate's
 # `oneharness_pin_is_lockstep_across_installer_recipe_and_both_sdks` reconciles
 # all four.
-install-oneharness version="v0.21.3":
+install-oneharness version="v0.34.0":
     @bash scripts/install-oneharness.sh {{version}}
 
 # Deep live suite against real oneharness + claude-code (needs CLAUDE_CODE_OAUTH_TOKEN
@@ -302,9 +322,11 @@ test-live:
 
 # Hermetic mock/spy suite against the REAL oneharness binary (no harness, no
 # credentials, no model — a scripted claude shim executes the installed hook).
-# Needs only `oneharness` on PATH (`just install-oneharness`); deterministic.
+# Needs only `oneharness` on PATH (`just install-oneharness`); deterministic. The
+# suite is its own nx project (crates/skilltest-oneharness-e2e); nx builds the
+# CLI first.
 test-oneharness:
-    cargo test -p skilltest-cli --test oneharness_integration -- --ignored
+    {{nx}} run skilltest-oneharness-e2e:oneharness --output-style=stream-without-prefixes
 
 # Generic per-harness live smoke against a real harness (claude-code | opencode |
 # goose | codex). Skips loudly when the harness / oneharness / secret is missing,

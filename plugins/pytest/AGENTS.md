@@ -6,11 +6,12 @@ of `*.skilltest.yaml` files as test items, built on — and re-exporting —
 
 <!-- llmlint: ignore-block[agents_md_durable_and_terse] Every project's AGENTS.md states what it proves, what it depends on and how to run it (AGENTS.md "Conventions"); these bullets are that required record for this project — the entry point a reader of this subtree needs — not a copy of its tests or targets. -->
 
-- **What it proves.** `pnpm exec nx run skilltest-pytest:test-e2e` runs pytest
-  over the plugin against the real built CLI and the fake provider: collection,
-  a failing case's report, the publish step, the uv workspace's single lock
-  (including that `scripts/set-version.sh` moves both members and the lock), and
-  the wheel's typing marker. `lint` (ruff), `format-check`, `typecheck` (ty).
+- **What it proves.** Its `test` target (`just test`) is the fast tier:
+  the publish step, the uv workspace's single lock (including that
+  `scripts/set-version.sh` moves both members and the lock). Collection, a
+  failing case's report against the built CLI and the built wheel's typing
+  marker are `skilltest-pytest-e2e` (`plugins/pytest-e2e`). `lint` (ruff),
+  `format-check`, `typecheck` (ty), `build` (uv).
 - **Depends on.** `skilltest-sdk` only; it reaches the CLI through the SDK.
 
 <!-- llmlint: ignore-end[agents_md_durable_and_terse] -->

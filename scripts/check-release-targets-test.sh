@@ -221,7 +221,7 @@ expect_red "build-python-dist.sh stopped building the Windows wheels" \
   "build-python-dist.sh's targets lacks 'x86_64-pc-windows-msvc'"
 
 stage
-edit scripts/build-python-wheel.sh '/^aarch64-pc-windows-msvc) plat=/d'
+edit scripts/build-python-wheel.sh '/^ *aarch64-pc-windows-msvc) plat=/d'
 expect_red "build-python-wheel.sh lost the win_arm64 tag" \
   "build-python-wheel.sh's tag map lacks 'aarch64-pc-windows-msvc	win_arm64'"
 
@@ -285,7 +285,7 @@ expect_red ".releaserc.json stopped being readable JSON" \
   ".releaserc.json's @semantic-release/git assets cannot be read"
 
 stage
-edit scripts/stage-npm-binary.sh 's/^x86_64-pc-windows-msvc) pkg="cli-win32-x64" ;;$/x86_64-pc-windows-msvc) pkg="cli-win32-arm64" ;;/'
+edit scripts/stage-npm-binary.sh 's/^\( *\)x86_64-pc-windows-msvc) pkg="cli-win32-x64" ;;$/\1x86_64-pc-windows-msvc) pkg="cli-win32-arm64" ;;/'
 expect_red "the stager mapped a Windows target to the wrong package" \
   "stage-npm-binary.sh's package map has 'x86_64-pc-windows-msvc	cli-win32-arm64'"
 

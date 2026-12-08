@@ -71,20 +71,18 @@ jobs:
       - name: Install just
         uses: extractions/setup-just@v2
 
-      # The live step runs through nx (`just test-*` -> `pnpm exec nx run
-      # skilltest-live-*:live`), so install the pinned pnpm and the locked
+      # The live step runs through nx (`just test-*` -> `bunx nx run
+      # skilltest-live-*:live`), so install the pinned bun and the locked
       # workspace before it.
-      - name: Install pnpm
-        uses: pnpm/action-setup@v4
+      - name: Install bun
+        uses: oven-sh/setup-bun@v2
         with:
-          package_json_file: package.json
+          bun-version-file: package.json
 
       - name: Install Node
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: pnpm
-          cache-dependency-path: pnpm-lock.yaml
 
       - name: Install workspace dependencies (nx)
         run: just bootstrap-node

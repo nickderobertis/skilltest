@@ -36,8 +36,8 @@ mkdir -p "$outdir"
 built=0
 for target in $targets; do
   case "$target" in
-  *-windows-*) binary="$bindir/skilltest-$target/skilltest.exe" ;;
-  *) binary="$bindir/skilltest-$target/skilltest" ;;
+    *-windows-*) binary="$bindir/skilltest-$target/skilltest.exe" ;;
+    *) binary="$bindir/skilltest-$target/skilltest" ;;
   esac
   if [ ! -f "$binary" ]; then
     echo "notice: no binary for $target — skipping its wheel" >&2
@@ -49,6 +49,9 @@ done
 
 # Pure wheel + sdist fallback, built with an empty _bin so they stay py3-none-any.
 rm -rf sdks/python/skilltest_sdk/_bin
-( cd sdks/python && rm -rf build && uv build --out-dir "$outdir" >/dev/null )
+(cd sdks/python && rm -rf build && uv build --out-dir "$outdir" >/dev/null) || {
+  echo "error: building the pure wheel and sdist in sdks/python failed; run \`uv build\` there to reproduce" >&2
+  exit 1
+}
 
 echo "python dist: $built platform wheel(s) + sdist + pure wheel in $outdir"

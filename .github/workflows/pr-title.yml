@@ -3,11 +3,17 @@
 # to compute the next version. A non-conforming title would silently produce no
 # release (or the wrong bump), so this gate keeps the automation honest. Add `pr-title`
 # to the branch's required status checks to make it blocking.
+#
+# Triggered on `pull_request`, never `pull_request_target`: GitHub refuses that
+# trigger on a public repository by default, so the run ends `startup_failure`
+# with no job and the required context never reports. The title check needs
+# nothing the privileged trigger grants — it reads the title with a read-only
+# token, which a fork's pull request has too. `just workflows-check` holds this.
 
 name: pr-title
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, edited, synchronize, reopened]
 
 permissions:

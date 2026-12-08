@@ -9,7 +9,7 @@ budgets:
       Mac-spending runs/change bounds; the manager approved these two scheduling
       constraints as separate budgets.
     measure: reported
-    command: [node, macos-budget.mjs, --metric, jobs-per-run, --telemetry, .telemetry/macos-policy.json]
+    command: [node, macos-budget.mjs, --metric, jobs-per-run, --telemetry, telemetry/macos-policy.json]
     unit: jobs
     direction: max
     threshold: 1
@@ -20,7 +20,7 @@ budgets:
       explicitly requests separate jobs/run and Mac-spending runs/change bounds;
       the manager approved these two scheduling constraints as separate budgets.
     measure: reported
-    command: [node, macos-budget.mjs, --metric, runs-per-change, --telemetry, .telemetry/macos-policy.json]
+    command: [node, macos-budget.mjs, --metric, runs-per-change, --telemetry, telemetry/macos-policy.json]
     unit: runs
     direction: max
     threshold: 2

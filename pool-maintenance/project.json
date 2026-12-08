@@ -8,15 +8,25 @@
         "command": "uv run --no-sync shellcheck pool-maintenance/measure.sh"
       }
     },
-    // The host tier, and the only suite here: builds the workspace twice and
-    // prunes this checkout's real target dir. Only the `budgets` recipe selects
-    // it. The script tests live in their own projects so no per-change selection
-    // of them reaches this one: `declaration/` (offline, recording stubs) and
-    // `measure-test/` (this command over a one-crate fixture).
     "budgets-host": {
+      "metadata": {
+        "description": "The host tier, and the only suite here: builds the workspace twice and prunes this checkout's real target dir. Only the `budgets` recipe selects it. The script tests live in their own projects so no per-change selection of them reaches this one: `declaration/` (offline, recording stubs) and `measure-test/` (this command over a one-crate fixture)."
+      },
       "executor": "nx:run-commands",
       "options": {
-        "command": "pnpm exec onebudgetspec check pool-maintenance/budgets.yaml --label host"
+        "command": "bunx onebudgetspec check pool-maintenance/budgets.yaml --label host"
+      }
+    },
+    "format-check": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "uv run --no-sync shfmt -d pool-maintenance/measure.sh"
+      }
+    },
+    "format": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "uv run --no-sync shfmt -w pool-maintenance/measure.sh"
       }
     }
   }

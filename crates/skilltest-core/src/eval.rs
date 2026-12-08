@@ -358,7 +358,7 @@ impl Eval {
 
 /// The raw value a judge returns: either a boolean or a number, matching the
 /// eval kind. Deserialized untagged from the provider's `value` field.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(untagged)]
 pub enum JudgeValue {
     Bool(bool),

@@ -27,15 +27,15 @@ fi
 # release-platforms.toml's npm_dir; scripts/check-release-targets.sh holds these
 # arms to it.
 case "$target" in
-x86_64-unknown-linux-gnu) pkg="cli-linux-x64" ;;
-aarch64-unknown-linux-gnu) pkg="cli-linux-arm64" ;;
-aarch64-apple-darwin) pkg="cli-darwin-arm64" ;;
-x86_64-pc-windows-msvc) pkg="cli-win32-x64" ;;
-aarch64-pc-windows-msvc) pkg="cli-win32-arm64" ;;
-*)
-  echo "error: unsupported target: $target" >&2
-  exit 2
-  ;;
+  x86_64-unknown-linux-gnu) pkg="cli-linux-x64" ;;
+  aarch64-unknown-linux-gnu) pkg="cli-linux-arm64" ;;
+  aarch64-apple-darwin) pkg="cli-darwin-arm64" ;;
+  x86_64-pc-windows-msvc) pkg="cli-win32-x64" ;;
+  aarch64-pc-windows-msvc) pkg="cli-win32-arm64" ;;
+  *)
+    echo "error: unsupported target: $target; pass a target release-platforms.toml declares (each [[platform]]'s target)" >&2
+    exit 2
+    ;;
 esac
 
 dir="sdks/typescript/platforms/$pkg"
@@ -45,8 +45,8 @@ if [ ! -f "$dir/package.json" ]; then
 fi
 
 case "$target" in
-*-windows-*) exe="skilltest.exe" ;;
-*) exe="skilltest" ;;
+  *-windows-*) exe="skilltest.exe" ;;
+  *) exe="skilltest" ;;
 esac
 
 mkdir -p "$dir/bin"

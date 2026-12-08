@@ -1,0 +1,4 @@
+# The minimum supported Rust version, so clippy flags APIs newer than it. It must
+# equal `rust-version` in Cargo.toml's [workspace.package] (clippy warns when they
+# differ); `just msrv` builds the workspace on that toolchain.
+msrv = "1.89"

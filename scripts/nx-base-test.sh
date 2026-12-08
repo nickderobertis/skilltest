@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# llmlint: ignore-file[new_code_lands_in_a_project] tests scripts/nx-base.sh, repo-level gate glue that belongs to no Nx project; run workspace-wide from `just check` (AGENTS.md: scripts/* are orchestrator-independent glue).
 # Test of scripts/nx-base.sh, the affected tier's base derivation, driven as a
 # subprocess against throwaway git repositories: every way NX_BASE can resolve,
 # and every way it must fail closed, since a base that silently resolves wrong
@@ -52,9 +51,11 @@ main_tip="$(rev main)"
 # run <NX_BASE or "-" for unset>: sets $out, $err and $code.
 run() {
   if [ "$1" = "-" ]; then
-    code=0; (cd "$repo" && env -u NX_BASE bash "$script") >"$work/out" 2>"$work/err" || code=$?
+    code=0
+    (cd "$repo" && env -u NX_BASE bash "$script") >"$work/out" 2>"$work/err" || code=$?
   else
-    code=0; (cd "$repo" && NX_BASE="$1" bash "$script") >"$work/out" 2>"$work/err" || code=$?
+    code=0
+    (cd "$repo" && NX_BASE="$1" bash "$script") >"$work/out" 2>"$work/err" || code=$?
   fi
   out="$(cat "$work/out")" || fail "cannot read the captured stdout in $work"
   err="$(cat "$work/err")" || fail "cannot read the captured stderr in $work"

@@ -31,8 +31,8 @@ fail() {
 }
 
 copy() {
-  if ! { rm -rf "$work/tree" && mkdir -p "$work/tree/scripts" &&
-    cp README.md AGENTS.md release-targets.toml "$work/tree/" &&
+  if ! { rm -rf "$work/tree" && mkdir -p "$work/tree/scripts" "$work/tree/docs" &&
+    cp README.md release-targets.toml "$work/tree/" && cp docs/releasing.md "$work/tree/docs/" &&
     cp scripts/release-checksums.txt "$work/tree/scripts/"; }; then
     fail "could not copy the docs into $work/tree; check that $work is writable"
   fi
@@ -60,10 +60,10 @@ expect_red "README.md no longer names skilltest-<target>.sha256" \
 
 # A doc names a checksum file no release carries.
 copy
-printf '\nOld name: %sskilltest-<target>.zip.sha256sum.sha256%s.\n' "$bt" "$bt" >>"$work/tree/AGENTS.md" ||
-  fail "could not edit the copied AGENTS.md"
-expect_red "AGENTS.md names an undeclared checksum" \
-  "AGENTS.md names ${bt}skilltest-<target>.zip.sha256sum.sha256${bt}, which scripts/release-checksums.txt does not declare"
+printf '\nOld name: %sskilltest-<target>.zip.sha256sum.sha256%s.\n' "$bt" "$bt" >>"$work/tree/docs/releasing.md" ||
+  fail "could not edit the copied docs/releasing.md"
+expect_red "docs/releasing.md names an undeclared checksum" \
+  "docs/releasing.md names ${bt}skilltest-<target>.zip.sha256sum.sha256${bt}, which scripts/release-checksums.txt does not declare"
 
 # The declaration changes a name and the docs do not follow.
 copy

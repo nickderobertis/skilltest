@@ -10,8 +10,8 @@
 #
 #   scripts/set-version.sh 0.4.1
 #
-# Needs cargo, uv, and pnpm on PATH (it refreshes Cargo.lock, the root uv.lock —
-# one lock for the whole uv workspace — and pnpm-lock.yaml). Touches: Cargo.toml
+# Needs cargo, uv, and bun on PATH (it refreshes Cargo.lock, the root uv.lock —
+# one lock for the whole uv workspace — and bun.lock). Touches: Cargo.toml
 # (+ the internal skilltest-core pin), both pyproject.toml (+ pytest's exact
 # skilltest-sdk pin), both package.json, every @skill-test/cli-* platform
 # package.json (one per release-platforms.toml platform, by the glob below), and
@@ -36,7 +36,8 @@ cd "$(dirname "$0")/.."
 # Run a lockfile refresh, swallowing output on success and surfacing the full output
 # plus a hint only when it fails.
 run() { # <description> <command...>
-  local desc="$1"; shift
+  local desc="$1"
+  shift
   local out
   if ! out="$("$@" 2>&1)"; then
     {
@@ -64,13 +65,35 @@ run "refresh uv.lock" uv lock --quiet
 # take the version, then the lock refreshes. The platform packages
 # (@skill-test/cli-<os>-<arch>) carry the binary; the SDK pins them via
 # `workspace:*`, so they must stay on the same version. The SDK's `workspace:*`
-# optional deps and vitest's `workspace:*` dep are left alone (pnpm rewrites
-# them to the version on publish).
+# optional deps and vitest's `workspace:*` dep are left alone (`bun pm pack`
+# rewrites them to the version on publish).
 perl -i -pe 's/"version": "[^"]*"/"version": "'"$VERSION"'"/' sdks/typescript/package.json
 perl -i -pe 's/"version": "[^"]*"/"version": "'"$VERSION"'"/' plugins/vitest/package.json
 for pkg in sdks/typescript/platforms/*/package.json; do
   perl -i -pe 's/"version": "[^"]*"/"version": "'"$VERSION"'"/' "$pkg"
 done
-run "refresh pnpm-lock.yaml" pnpm install --lockfile-only --reporter=silent
+# bun.lock records each workspace package's version but neither refreshes nor
+# checks it, so it is set here too; those lockstep workspace entries are the only
+# `"version":` keys the lockfile has (resolved packages are arrays).
+# perl -i only warns on a file it cannot rewrite, so the result is checked: every
+# workspace version line read back must carry $VERSION.
+perl -i -pe 's/^(\s*)"version": "[^"]*"/$1"version": "'"$VERSION"'"/' bun.lock || {
+  echo "error: could not rewrite the workspace versions in bun.lock; check that bun.lock is writable, then rerun set-version.sh $VERSION" >&2
+  exit 1
+}
+versions="$(grep -E '^[[:space:]]*"version": "' bun.lock)" || {
+  echo "error: could not read a workspace version back from bun.lock; check that bun.lock exists and is readable, then rerun set-version.sh $VERSION" >&2
+  exit 1
+}
+while IFS= read -r line; do
+  case "$line" in
+    *"\"$VERSION\""*) ;;
+    *)
+      echo "error: bun.lock still records a workspace version other than $VERSION ($line); check that bun.lock is writable, then rerun set-version.sh $VERSION" >&2
+      exit 1
+      ;;
+  esac
+done <<<"$versions"
+run "refresh bun.lock" bun install --lockfile-only --silent
 
 echo "set-version: all packages pinned to $VERSION"

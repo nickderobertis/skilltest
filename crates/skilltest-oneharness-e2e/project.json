@@ -1,0 +1,40 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "skilltest-oneharness-e2e",
+  "projectType": "application",
+  "tags": ["type:e2e", "lang:rust"],
+  "implicitDependencies": ["skilltest-cli", "skilltest-core", "skilltest-scripts"],
+  "metadata": {
+    "description": "llmlint: ignore-file[expensive_tests_stay_behind_their_own_edge] The edge to skilltest-scripts names the owner of the scripts/e2e-lib.sh this suite sources. It cannot select the expensive run: every test here is #[ignore]d for the host oneharness binary and runs only from `just test-oneharness`, so an unrelated script edit only recompiles this crate."
+  },
+  "targets": {
+    "test": {
+      "command": "cargo nextest run -p skilltest-oneharness-e2e --no-tests=pass",
+      "dependsOn": [
+        {
+          "projects": ["skilltest-cli"],
+          "target": "build"
+        }
+      ]
+    },
+    "oneharness": {
+      "command": "cargo test -p skilltest-oneharness-e2e --test oneharness_integration -- --ignored",
+      "cache": false,
+      "dependsOn": [
+        {
+          "projects": ["skilltest-cli"],
+          "target": "build"
+        }
+      ]
+    },
+    "lint": {
+      "command": "cargo clippy -p skilltest-oneharness-e2e --all-targets -- -D warnings && uv run --no-sync shellcheck tests/fixtures/oneharness/*.sh"
+    },
+    "format-check": {
+      "command": "cargo fmt -p skilltest-oneharness-e2e --check && uv run --no-sync shfmt -d tests/fixtures/oneharness/*.sh"
+    },
+    "format": {
+      "command": "cargo fmt -p skilltest-oneharness-e2e && uv run --no-sync shfmt -w tests/fixtures/oneharness/*.sh"
+    }
+  }
+}

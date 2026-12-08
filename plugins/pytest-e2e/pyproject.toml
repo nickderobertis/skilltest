@@ -1,0 +1,33 @@
+# The pytest plugin's binary-driving e2e tier: a uv workspace member that publishes
+# nothing (`package = false`) and depends on the plugin it drives, so the suite runs
+# against the installed workspace package from the one root `uv.lock`.
+[project]
+name = "skilltest-pytest-e2e"
+version = "0.0.0"
+requires-python = ">=3.12"
+dependencies = ["skilltest-pytest"]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "pytest-cov>=7",
+    "ruff>=0.6",
+    "ty>=0.0.1a1",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+skilltest-pytest = { workspace = true }
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+
+[tool.pytest.ini_options]
+addopts = "-q"
+testpaths = ["tests"]

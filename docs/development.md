@@ -4,13 +4,16 @@
 
 `skilltest` is a Rust workspace plus, per language, an SDK package and a
 test-framework package (Python: `sdks/python` + `plugins/pytest`; TypeScript:
-`sdks/typescript` + `plugins/vitest` in a pnpm workspace rooted at the repo), so
+`sdks/typescript` + `plugins/vitest` in a bun workspace rooted at the repo), so
 `just` needs three toolchains on `PATH`:
 
 - **Rust** via `rustup`, which installs the toolchain `rust-toolchain.toml` pins
   (run `rustup toolchain install` once), plus [`cargo-nextest`](https://nexte.st).
-- [**uv**](https://docs.astral.sh/uv/) for the Python packages.
-- **Node** 22+ and [**pnpm**](https://pnpm.io) for the TypeScript packages.
+- [**uv**](https://docs.astral.sh/uv/) for the Python packages. `.python-version`
+  pins the interpreter uv builds `.venv` on, so a runner's newer system Python (one
+  the pinned `datamodel-code-generator` cannot import on) never becomes the gate's.
+- **Node** 22+ and [**bun**](https://bun.sh) (the version `package.json`'s
+  `packageManager` pins) for the TypeScript packages.
 
 The release-target gate in `just check` also reads manifests with
 [`jq`](https://jqlang.org) and Python 3.11+'s `tomllib`, both of which GitHub's
@@ -24,12 +27,12 @@ and the default recipes run only the projects **affected** by your change
 ## The loop
 
 ```bash
-just bootstrap   # pnpm install (nx + TS workspace) + cargo fetch + uv sync — works from a clean clone
+just bootstrap   # bun install (nx + TS workspace) + cargo fetch + uv sync, each as locked — works from a clean clone
 just check       # the affected tier: format, lint, types, unit + e2e over the projects your change reaches, plus the workspace gates
 just check all   # the broader tier: the same over every project (what CI runs at merge-to-main)
 just format      # auto-format all three stacks
 just test        # fast Rust unit tests only
-just test-e2e    # the cross-language e2e suites (nx builds prerequisites first)
+just test-e2e    # only the type:e2e projects (nx builds prerequisites first)
 just release-targets-check # release-targets.toml vs publish.yml + the release probe's offline tests
 just gen-contract # regenerate schemas/ + the generated SDK models from the Rust types
 just graph       # open the interactive nx project graph
@@ -49,7 +52,9 @@ runs, naming `NX_BASE`. Set `NX_BASE=<ref>` to diff against something else.
 contract drift (`just contract-check`), release targets (`just
 release-targets-check`), module boundaries (`just boundaries-check`), workflow
 routing and toolchain targets (`just workflows-check`), the base derivation's
-own test (`just base-check`), and the Rust coverage floor (`just coverage`).
+own test (`just base-check`), the promised minimum Rust version (`just msrv`,
+`cargo check` on Cargo.toml's `rust-version`), and the Rust coverage floor
+(`just coverage`).
 Each is also a recipe of its own for iterating.
 It is strict: `clippy`, `ruff`, `ty`, `biome`, and `tsc` all fail the build on
 findings.
@@ -97,31 +102,30 @@ hand. Merge a Conventional-Commits PR to `main` and
 [`semantic-release.yml`](../.github/workflows/semantic-release.yml) computes the next
 0.x version from the commit history, writes it into every manifest + lockfile +
 `CHANGELOG.md` via [`scripts/set-version.sh`](../scripts/set-version.sh), commits
-`chore(release): X.Y.Z`, and pushes tag `vX.Y.Z`. That tag then fires
-[`release.yml`](../.github/workflows/release.yml) (binaries) and
-[`publish.yml`](../.github/workflows/publish.yml) (registries). See the "Publishing"
-section of [`AGENTS.md`](../AGENTS.md) for the version policy and the PAT.
+`chore(release): X.Y.Z`, and pushes tag `vX.Y.Z`. That tag fires
+[`publish.yml`](../.github/workflows/publish.yml) (binaries → registries), whose
+completion triggers [`release.yml`](../.github/workflows/release.yml) (archives).
 
 - Since PRs are squash-merged, the **PR title** is the commit subject semantic-release
   parses; `pr-title.yml` enforces a conventional title.
 - `just audit` (`cargo deny`, advisories + licenses) and the live suite above are
   worth running on a release-bearing PR before merge.
-- A manual `vX.Y.Z` tag remains a re-publish escape hatch (fires `release.yml` /
-  `publish.yml` directly; `publish.yml` skips anything already live).
+- A manual `vX.Y.Z` tag remains a re-publish escape hatch (fires `publish.yml` and
+  its downstream `release.yml`; `publish.yml` skips anything already live).
 - One-time rollout: sync `RELEASE_PAT`, push a `v0.0.0` seed tag (guarded so it never
   publishes) to anchor the first release at `0.1.0`, and add `pr-title` to the branch's
   required checks.
 
 ### Bundled binaries (the SDKs ship the CLI)
 
-`pip install skilltest-sdk` and `pnpm add @skill-test/sdk` need no separate binary
+`pip install skilltest-sdk` and `npm install @skill-test/sdk` need no separate binary
 install: each SDK bundles the CLI and the package manager picks the right build for
 the host automatically.
 
 - **npm.** The CLI ships in six `os`/`cpu`-scoped packages,
   `@skill-test/cli-{linux,darwin,win32}-{x64,arm64}` (the win32 ones carry
   `bin/skilltest.exe`), declared as the SDK's
-  `optionalDependencies`; npm/pnpm install only the one matching the host. Each lives
+  `optionalDependencies`; npm, pnpm and bun install only the one matching the host. Each lives
   under [`sdks/typescript/platforms`](../sdks/typescript/platforms) as a workspace
   package whose `bin/` is git-ignored and filled at publish time.
 - **PyPI.** `skilltest-sdk` publishes a platform wheel per target with the binary at
@@ -140,7 +144,8 @@ job assembles the wheels (`scripts/build-python-dist.sh`). The platform packages
 publish **before** the SDK, because its `optionalDependencies` pin their exact
 versions; `set-version.sh` keeps every version in lockstep. The platform packages
 publish via `npm` (which preserves the binary's executable bit) while the SDK + vitest
-publish via `pnpm` (which rewrites their `workspace:*` deps).
+pack with `bun pm pack` (which rewrites their `workspace:*` deps) and publish that
+tarball with `npm`.
 
 This path has its own gate. The normal `just check` points the SDKs at
 `$SKILLTEST_BIN`, so it never runs the bundled binary;

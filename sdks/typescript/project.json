@@ -8,39 +8,40 @@
     "build": {
       "executor": "nx:run-commands",
       "options": {
-        "command": "pnpm exec tsc -p tsconfig.build.json",
+        "command": "bunx tsc -p tsconfig.build.json",
         "cwd": "{projectRoot}"
       }
     },
     "lint": {
       "executor": "nx:run-commands",
       "options": {
-        "command": "pnpm exec biome check {projectRoot}"
+        "command": "bunx biome check {projectRoot}"
       }
     },
     "format-check": {
       "executor": "nx:run-commands",
       "options": {
-        "command": "pnpm exec biome format {projectRoot}"
+        "command": "bunx biome format {projectRoot}"
       }
     },
     "format": {
       "executor": "nx:run-commands",
       "options": {
-        "command": "pnpm exec biome check --write {projectRoot}"
+        "command": "bunx biome check --write {projectRoot}"
       }
     },
     "typecheck": {
       "executor": "nx:run-commands",
       "options": {
-        "command": "pnpm exec tsc -p tsconfig.json",
+        "command": "bunx tsc -p tsconfig.json",
         "cwd": "{projectRoot}"
       }
     },
-    "test-e2e": {
+    "test": {
       "executor": "nx:run-commands",
+      "outputs": ["{projectRoot}/coverage"],
       "options": {
-        "command": "SKILLTEST_BIN=\"$PWD/../../target/debug/skilltest\" SKILLTEST_PROVIDER=\"$PWD/../../target/debug/skilltest-fake-provider\" pnpm exec vitest run",
+        "command": "rm -rf coverage && bunx vitest run --coverage",
         "cwd": "{projectRoot}"
       }
     }

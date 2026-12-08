@@ -140,7 +140,10 @@ missing_pypi() {
   found="$(find "$dir" -path "*/skilltest_sdk-$version.dist-info/WHEEL")" ||
     err "could not search $dir for the installed skilltest-sdk (reason above); check the venv's permissions"
   wheel="${found%%$'\n'*}"
-  [ -n "$wheel" ] || { echo "skilltest-sdk==$version"; return; }
+  [ -n "$wheel" ] || {
+    echo "skilltest-sdk==$version"
+    return
+  }
   tags="$(tr -d '\r' <"$wheel" | sed -n 's/^Tag: //p')" ||
     err "could not read $wheel (reason above); check the venv's permissions"
   grep -Fxq "py3-none-$want" <<<"$tags" ||

@@ -14,9 +14,10 @@ use crate::report::{CaseRun, Report};
 use crate::skill::{load_skill, SkillDefinition};
 use crate::testcase::TestCase;
 
-/// One streamed tool event, tagged with the run it belongs to, delivered live to
-/// a [`Runner::run_all_streaming`] sink so a consumer can watch what a skill does
-/// and short-circuit.
+/// One streamed tool event, tagged with the run it belongs to: the payload of a
+/// `--format json-stream` `event` line. The runner delivers each one live to its
+/// streaming sink, so a consumer can watch what a skill does and short-circuit.
+#[derive(Debug, Clone, Copy, serde::Serialize, schemars::JsonSchema)]
 pub struct StreamEvent<'a> {
     /// The test case's name.
     pub case: &'a str,

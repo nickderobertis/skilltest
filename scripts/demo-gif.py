@@ -24,10 +24,11 @@ import json
 import os
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFont
+# Pillow is this on-demand script's own requirement (`just screenshots-gif` checks
+# for it), deliberately outside the workspace lock that the gate's venv installs.
+from PIL import Image, ImageDraw, ImageFont  # ty: ignore[import-not-found]
 
 # GitHub-dark palette, matching the SVG screenshots' window (bg #0d1117).
 BG = (13, 17, 23)
@@ -44,20 +45,37 @@ DOTS = [(255, 95, 86), (255, 189, 46), (39, 201, 63)]  # traffic-light window do
 # four *distinct* glyphs (unlike braille or quadrant circles, which collapse to a
 # single fallback glyph at this size — making the animation freeze).
 SPINNER = "▖▘▝▗"
-MIN_COLS = 56       # a floor so the window never looks cramped
+MIN_COLS = 56  # a floor so the window never looks cramped
 FONT_SIZE = 20
 PAD = 24
 BAR_H = 40
-FRAME_MS = 130      # per animation frame
-HOLD_MS = 2800      # hold on the final report
+FRAME_MS = 130  # per animation frame
+HOLD_MS = 2800  # hold on the final report
 
 
-def _run(binp: str, fake: str, fixture: str, extra: list[str]) -> subprocess.CompletedProcess:
+def _run(
+    binp: str, fake: str, fixture: str, extra: list[str]
+) -> subprocess.CompletedProcess:
     """Drive the real binary against the fixture cases with the fake provider."""
     return subprocess.run(
-        [binp, "run", "cases", "--provider", fake,
-         "--platform", "demo", "--model", "fake", *extra],
-        cwd=fixture, env=dict(os.environ), capture_output=True, text=True,
+        [
+            binp,
+            "run",
+            "cases",
+            "--provider",
+            fake,
+            "--platform",
+            "demo",
+            "--model",
+            "fake",
+            *extra,
+        ],
+        cwd=fixture,
+        env=dict(os.environ),
+        capture_output=True,
+        text=True,
+        # The demo cases include a failing one, so a non-zero exit is expected.
+        check=False,
     )
 
 
@@ -129,10 +147,10 @@ def build_frames(report: dict, human: list[str]) -> list[tuple[list, int]]:
 
 def colorize_report(line: str) -> list:
     """Colorize a plain report line the way a colorized human report would."""
-    if line.startswith("FAIL") or line.startswith("ERROR"):
+    if line.startswith(("FAIL", "ERROR")):
         head, _, rest = line.partition(" ")
         return [(head, RED), (" " + rest, FG)]
-    if line.startswith("PASS") or line.startswith("OK"):
+    if line.startswith(("PASS", "OK")):
         head, _, rest = line.partition(" ")
         return [(head, GREEN), (" " + rest, FG)]
     if line.lstrip().startswith("-"):
@@ -152,7 +170,9 @@ def render_gif(frames: list[tuple[list, int]], font_path: str, out: str) -> None
     # itemized failing eval), so nothing is ever clipped — with a floor.
     cols = max(
         MIN_COLS,
-        max(sum(len(text) for text, _ in line) for lines, _ in frames for line in lines),
+        max(
+            sum(len(text) for text, _ in line) for lines, _ in frames for line in lines
+        ),
     )
     width = PAD * 2 + cols * cw
     height = BAR_H + PAD + rows * lh + PAD
@@ -178,8 +198,13 @@ def render_gif(frames: list[tuple[list, int]], font_path: str, out: str) -> None
     imgs = [draw_frame(lines) for lines, _ in frames]
     durations = [ms for _, ms in frames]
     imgs[0].save(
-        out, save_all=True, append_images=imgs[1:], duration=durations,
-        loop=0, optimize=True, disposal=2,
+        out,
+        save_all=True,
+        append_images=imgs[1:],
+        duration=durations,
+        loop=0,
+        optimize=True,
+        disposal=2,
     )
 
 

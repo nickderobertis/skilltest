@@ -61,7 +61,7 @@ Only two kinds of suite may be `#[ignore]` (never to speed up the gate — split
 genuinely slow journeys into a target CI still runs instead): the live projects'
 suites under `live/` (`live/claude/tests/live.rs`, `just test-live`;
 `live/judge-api/tests/live_api_judge.rs`, `just test-judge-api` — real harness,
-model or API), and `crates/skilltest-cli/tests/oneharness_integration.rs`
+model or API), and `crates/skilltest-oneharness-e2e/tests/oneharness_integration.rs`
 (deterministic and credential-free, but it needs the `oneharness` binary on
 PATH — the `fake-claude.sh` shim executes the installed mock hook; `just
 test-oneharness`).

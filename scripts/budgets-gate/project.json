@@ -1,0 +1,35 @@
+{
+  "name": "budgets-gate",
+  "tags": ["type:e2e", "lang:bash"],
+  "implicitDependencies": ["github-workflows"],
+  "targets": {
+    "lint": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "uv run --no-sync shellcheck scripts/budgets-gate/budgets-gate-test.sh"
+      }
+    },
+    "format-check": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "uv run --no-sync shfmt -d scripts/budgets-gate/budgets-gate-test.sh && bunx biome format scripts/budgets-gate/project.json"
+      }
+    },
+    "test": {
+      "metadata": {
+        "description": "Drives the gate's own budget entry point, `just budgets all`, in a scratch copy of the tree once per budgets file, each over a fixture threshold, and asserts a non-zero exit naming that file, then a pass with every file restored. Runs the real github-workflows test and budgets measurement; pool-maintenance's measure.sh is stubbed in the copy because it builds the workspace twice (pool-maintenance-measure-test proves that command). Uncached: it reads the root justfile and every budgets file, which no input here can key."
+      },
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": {
+        "command": "bash scripts/budgets-gate/budgets-gate-test.sh"
+      }
+    },
+    "format": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "uv run --no-sync shfmt -w scripts/budgets-gate/budgets-gate-test.sh && bunx biome format --write scripts/budgets-gate/project.json"
+      }
+    }
+  }
+}

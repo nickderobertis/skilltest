@@ -25,11 +25,9 @@ import json
 from collections.abc import AsyncIterator, Sequence
 from pathlib import Path
 
-from pydantic import BaseModel
-
 from ._config_overrides import ConfigOverrides
 from ._error import ReportError
-from ._report import ToolEvent
+from ._stream import StreamErrorLine, StreamEvent, StreamResultLine
 from .case import TestCase
 from .errors import SkilltestProviderError
 from .mock import ToolSpy, bind_mocks
@@ -43,16 +41,10 @@ from .runner import (
     raise_for_code,
 )
 
-
-class StreamEvent(BaseModel):
-    """One streamed tool event, tagged with the run it belongs to."""
-
-    case: str
-    platform: str
-    model: str
-    #: 1-based assistant-turn index within the run.
-    turn: int
-    event: ToolEvent
+# `StreamEvent` (one streamed tool event, tagged with the run it belongs to) and
+# the line envelopes are generated from schemas/stream.schema.json; re-exported
+# here so `skilltest_sdk.stream.StreamEvent` stays the public name.
+__all__ = ["SkillStream", "StreamEvent", "stream_skill"]
 
 
 class SkillStream:
@@ -101,17 +93,21 @@ class SkillStream:
                 if not line:
                     continue
                 obj = json.loads(line)
-                kind = obj.get("type")
-                if kind == "event":
-                    yield StreamEvent.model_validate(obj)
-                elif kind == "result":
-                    self.report = Report.model_validate(obj["report"])
-                    if self._mocks:
-                        bind_mocks(self._mocks, self.report.runs)
-                elif kind == "error":
-                    # The terminal error line for a failed streamed run — carries
-                    # the same structured `kind`/`context` as the buffered output.
-                    structured = ReportError.model_validate(obj["error"])
+                # Each line validates into its generated envelope model; a line
+                # type this SDK does not know is skipped.
+                match obj.get("type"):
+                    case "event":
+                        yield StreamEvent.model_validate(obj)
+                    case "result":
+                        self.report = StreamResultLine.model_validate(obj).report
+                        if self._mocks:
+                            bind_mocks(self._mocks, self.report.runs)
+                    case "error":
+                        # The terminal error line for a failed streamed run — carries
+                        # the same structured `kind`/`context` as the buffered output.
+                        structured = StreamErrorLine.model_validate(obj).error
+                    case _:
+                        pass
             await proc.wait()
             # A hard failure (bad input / provider error) once the stream ends.
             detail = ""

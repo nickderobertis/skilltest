@@ -1,0 +1,28 @@
+{
+  "$schema": "../node_modules/nx/schemas/project-schema.json",
+  "name": "release-contract",
+  "tags": ["type:contract", "lang:bash"],
+  "metadata": {
+    "description": "The cross-repository release contracts release-platforms.toml and release-targets.toml (at the root, where other repositories read them): `lint` holds them against what publish.yml publishes and the docs that restate the release checksum names."
+  },
+  "namedInputs": {
+    "default": [
+      "{projectRoot}/**/*",
+      "{workspaceRoot}/release-platforms.toml",
+      "{workspaceRoot}/release-targets.toml"
+    ]
+  },
+  "targets": {
+    "lint": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": {
+        "commands": [
+          "bash scripts/check-release-targets.sh >/dev/null",
+          "bash scripts/check-release-checksum-docs.sh"
+        ],
+        "parallel": false
+      }
+    }
+  }
+}

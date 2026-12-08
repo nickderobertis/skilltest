@@ -59,7 +59,9 @@ ALLOWED: dict[Kind, frozenset[Kind]] = {
     Kind.SDK: frozenset({Kind.APP, Kind.CONTRACT, Kind.CARRIER}),
     Kind.PLUGIN: frozenset({Kind.SDK}),
     Kind.CARRIER: frozenset(),
-    Kind.E2E: frozenset({Kind.APP, Kind.LIB, Kind.CONTRACT}),
+    # An e2e project drives the package it proves (`<pkg>-e2e` over an SDK or a
+    # framework plugin), so it may depend on any producing kind.
+    Kind.E2E: frozenset({Kind.APP, Kind.LIB, Kind.CONTRACT, Kind.SDK, Kind.PLUGIN}),
     Kind.LIVE: frozenset({Kind.APP, Kind.LIB, Kind.CONTRACT}),
 }
 
@@ -98,7 +100,9 @@ def _project(name: str, node: object) -> Project:
         case {"data": dict(data)} if "tags" not in data:
             return Project(ProjectId(name), ())
         case _:
-            raise GraphError(f"node `{name}` needs a `data` object whose `tags` is a list of strings")
+            raise GraphError(
+                f"node `{name}` needs a `data` object whose `tags` is a list of strings"
+            )
 
 
 def parse_graph(raw: object) -> Graph:
@@ -107,20 +111,28 @@ def parse_graph(raw: object) -> Graph:
         case {"graph": {"nodes": dict(nodes), "dependencies": dict(deps)}}:
             pass
         case _:
-            raise GraphError("top level must be an object with `graph.nodes` and `graph.dependencies` objects")
+            raise GraphError(
+                "top level must be an object with `graph.nodes` and `graph.dependencies` objects"
+            )
     projects = {ProjectId(name): _project(name, node) for name, node in nodes.items()}
     edges: list[Edge] = []
     for source, out in deps.items():
         if source not in projects:
-            raise GraphError(f"`dependencies` has edges from `{source}`, which is not a node of the graph")
+            raise GraphError(
+                f"`dependencies` has edges from `{source}`, which is not a node of the graph"
+            )
         if not isinstance(out, list):
             raise GraphError(f"`dependencies.{source}` must be a list")
         for edge in out:
             match edge:
-                case {"target": str(target)} if target in projects or target.startswith("npm:"):
+                case {"target": str(target)} if target in projects or target.startswith(
+                    "npm:"
+                ):
                     edges.append(Edge(ProjectId(source), ProjectId(target)))
                 case {"target": str(target)}:
-                    raise GraphError(f"an edge of `{source}` targets `{target}`, which is neither a node nor npm:*")
+                    raise GraphError(
+                        f"an edge of `{source}` targets `{target}`, which is neither a node nor npm:*"
+                    )
                 case _:
                     raise GraphError(f"an edge of `{source}` has no string `target`")
     return Graph(projects, tuple(edges))
@@ -129,21 +141,27 @@ def parse_graph(raw: object) -> Graph:
 E = TypeVar("E", Kind, Lang)
 
 
-def _one_tag(project: Project, prefix: str, known: type[E]) -> tuple[E | None, list[str]]:
+def _one_tag(
+    project: Project, prefix: str, known: type[E]
+) -> tuple[E | None, list[str]]:
     values = [t.removeprefix(prefix) for t in project.tags if t.startswith(prefix)]
     choices = ", ".join(prefix + k.value for k in known)
     if len(values) != 1:
         found = ", ".join(values) or "none"
         return None, [
-            f"{project.name}: needs exactly one `{prefix}*` tag, has {len(values)} ({found}); "
-            f"set `tags` in its project.json to one of: {choices}"
+            (
+                f"{project.name}: needs exactly one `{prefix}*` tag, has {len(values)} ({found}); "
+                f"set `tags` in its project.json to one of: {choices}"
+            )
         ]
     try:
         return known(values[0]), []
     except ValueError:
         return None, [
-            f"{project.name}: unknown tag `{prefix}{values[0]}`; use one of: {choices}"
-            " (or add it to scripts/check-project-boundaries.py)"
+            (
+                f"{project.name}: unknown tag `{prefix}{values[0]}`; use one of: {choices}"
+                " (or add it to scripts/check-project-boundaries.py)"
+            )
         ]
 
 
@@ -163,7 +181,9 @@ def violations(graph: Graph) -> list[str]:
         if src is None or dst is None:
             continue  # already reported as a tag problem
         if dst not in ALLOWED[src]:
-            allowed = ", ".join(f"type:{k.value}" for k in sorted(ALLOWED[src])) or "nothing"
+            allowed = (
+                ", ".join(f"type:{k.value}" for k in sorted(ALLOWED[src])) or "nothing"
+            )
             problems.append(
                 f"{edge.source} (type:{src.value}) -> {edge.target} (type:{dst.value}): a type:{src.value} "
                 f"project may depend only on {allowed}; remove the edge (implicitDependencies / the "
@@ -174,24 +194,32 @@ def violations(graph: Graph) -> list[str]:
 
 def main(argv: list[str]) -> int:
     if len(argv) != 2:
-        print("usage: check-project-boundaries.py <nx-graph.json>  (from `nx graph --file=...`)", file=sys.stderr)
+        print(
+            "usage: check-project-boundaries.py <nx-graph.json>  (from `nx graph --file=...`)",
+            file=sys.stderr,
+        )
         return 2
     try:
         graph = parse_graph(json.loads(Path(argv[1]).read_text()))
     except (OSError, ValueError) as exc:
         print(
             f"check-project-boundaries: cannot read the nx graph from {argv[1]}: {exc}; "
-            "regenerate it with `pnpm exec nx graph --file=<path>.json`",
+            "regenerate it with `bunx nx graph --file=<path>.json`",
             file=sys.stderr,
         )
         return 2
     problems = violations(graph)
     if problems:
-        print(f"check-project-boundaries: {len(problems)} module-boundary violation(s):", file=sys.stderr)
+        print(
+            f"check-project-boundaries: {len(problems)} module-boundary violation(s):",
+            file=sys.stderr,
+        )
         for p in problems:
             print(f"  - {p}", file=sys.stderr)
         return 1
-    print(f"check-project-boundaries: {len(graph.projects)} projects within their boundaries")
+    print(
+        f"check-project-boundaries: {len(graph.projects)} projects within their boundaries"
+    )
     return 0
 
 
