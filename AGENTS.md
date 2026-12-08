@@ -204,8 +204,7 @@ fails on drift).
 
 **Releases cut themselves:** a releasable commit on `main` opens the release pull
 request, which merges once its checks pass and publishes. Versions are never
-hand-edited, and a change to the SDKs or plugins alone proposes no release
-([`docs/releasing.md`](docs/releasing.md)).
+hand-edited ([`docs/releasing.md`](docs/releasing.md)).
 
 ## Conventions
 

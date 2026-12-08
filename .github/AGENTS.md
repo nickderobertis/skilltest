@@ -25,8 +25,8 @@ What `just workflows-check` holds, and why:
 not restructure them by hand: re-run the composer and keep only the local
 edits — the `setup-uv` step in each Nx and release job, the screenshot-renderer
 step in `lint`, the `llmlint: ignore` markers, `release-plz.yml`'s `just
-release-version` step with the three tools it needs, and `release.yml`'s
-`UV_PUBLISH_TOKEN`. `actionlint.yaml` ignores the two
+release-version` and `just release-pr` steps with the tools and workspace
+install they need, and `release.yml`'s `UV_PUBLISH_TOKEN`. `actionlint.yaml` ignores the two
 findings actionlint reports on the composed workflows' background steps,
 nothing else.
 
@@ -37,8 +37,8 @@ Its `test` holds the release workflows, which no pull request exercises:
 run for an event, and the tests drive the release scripts those jobs call.
 Unknown workflow fields, calls, runners and expressions are errors, never
 dropped. `tests/release-version.test.mjs` runs `just release-version` with the
-pinned release-plz in a copy of the tree, and holds every manifest, pin and
-lockfile to the version it proposes; it needs `just bootstrap`'s release-plz.
+pinned release-plz and the real Nx graph in a copy of the tree, and holds every
+manifest, pin and lockfile to the version proposed; it needs `just bootstrap`.
 
 The native packaging journey (`tests/release-journey.mjs`) belongs to
 release-packaging's explicit packaging edge.

@@ -8,6 +8,7 @@
   "namedInputs": {
     "default": [
       "{workspaceRoot}/scripts/nx-base*",
+      "{workspaceRoot}/scripts/open-release-pr*",
       "{workspaceRoot}/scripts/check-script-tests*",
       "{workspaceRoot}/scripts/coverage-unit*",
       "{workspaceRoot}/scripts/gate-time*",
@@ -16,6 +17,7 @@
     "testInputs": [
       "cargoTestInputs",
       "{workspaceRoot}/scripts/nx-base*",
+      "{workspaceRoot}/scripts/open-release-pr*",
       "{workspaceRoot}/scripts/check-script-tests*",
       "{workspaceRoot}/scripts/coverage-unit*",
       "{workspaceRoot}/scripts/gate-time*",
@@ -51,6 +53,7 @@
       "options": {
         "commands": [
           "bash scripts/nx-base-test.sh >/dev/null",
+          "bash scripts/open-release-pr-test.sh >/dev/null",
           "bash scripts/check-script-tests-test.sh >/dev/null",
           "bash scripts/coverage-unit-test.sh >/dev/null",
           "bash scripts/gate-time-test.sh >/dev/null"

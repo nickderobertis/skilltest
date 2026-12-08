@@ -90,8 +90,10 @@ test("release-plz tags, moves every manifest, then opens the release pull reques
   const steps = graph["release-plz.yml"].jobs["release-plz"].steps;
   const releasing = [
     "release-plz release --git-token",
+    "just bootstrap-node",
     "just release-version",
     "release-plz release-pr --git-token",
+    "just release-pr",
     'gh pr merge "$pr" --auto --squash',
   ].map((command) => {
     const index = steps.findIndex((s) => (s.run ?? "").includes(command));

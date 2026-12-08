@@ -160,6 +160,12 @@ release job phase *args:
 release-version:
     @RELEASE_PLZ="$(bash scripts/install-release-plz.sh)" bash scripts/prepare-release-version.sh
 
+# What release-plz.yml runs after `release-plz release-pr`: opens the release pull
+# request of a release Nx selected and release-plz did not, or closes a stale one
+# (scripts/open-release-pr.sh). Needs GH_TOKEN and a checkout that can push.
+release-pr:
+    @bash scripts/open-release-pr.sh
+
 # The pool maintenance onevcs runs in each idle warm-pool slot of this repository
 # (onevcs.toml): prune each unit's superseded cargo builds older than 2 days from
 # every target dir this repository's builds write to — `target`, the one

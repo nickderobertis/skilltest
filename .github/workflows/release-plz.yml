@@ -96,8 +96,8 @@ jobs:
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.guard.outputs.enabled == 'true'
         with:
           tool: release-plz@${{ steps.pins.outputs.release-plz }}
-      # just, bun and uv, for `just release-version`: scripts/set-version.sh refreshes
-      # Cargo.lock, uv.lock and bun.lock.
+      # just, bun and uv, for `just release-version`: it asks Nx which published projects a
+      # commit affects, and scripts/set-version.sh refreshes Cargo.lock, uv.lock and bun.lock.
       - uses: extractions/setup-just@v2
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.guard.outputs.enabled == 'true'
         with:
@@ -116,10 +116,14 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.RELEASE_PLZ_TOKEN }}
         run: release-plz release --git-token "$GITHUB_TOKEN"
+      - name: Install the workspace Nx reads its project graph from
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.guard.outputs.enabled == 'true'
+        run: just bootstrap-node
       # release-plz writes the Cargo manifests and CHANGELOG.md only; this moves every other
       # manifest and lockfile to the version it proposes, and release-plz.toml's `allow_dirty`
-      # carries them into the pull request the next step opens.
-      - name: Move every manifest to the version release-plz proposes
+      # carries them into the pull request the next step opens. When release-plz proposes
+      # nothing and a commit affects a published SDK or plugin, it proposes the version itself.
+      - name: Move every manifest to the next release's version
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.guard.outputs.enabled == 'true'
         run: just release-version
       - name: Open or update the release pull request
@@ -127,6 +131,12 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.RELEASE_PLZ_TOKEN }}
         run: release-plz release-pr --git-token "$GITHUB_TOKEN"
+      # release-plz opens a pull request only for a version it proposed itself.
+      - name: Open the release pull request of a release only an SDK or plugin change started
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.guard.outputs.enabled == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_PLZ_TOKEN }}
+        run: just release-pr
       - name: Arm auto-merge on the release pull request
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.guard.outputs.enabled == 'true'
         env:

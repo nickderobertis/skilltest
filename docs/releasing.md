@@ -33,10 +33,14 @@ Nothing is started by hand. Every push to `main` runs `release-plz.yml`:
   and the `skilltest-<target>.sha256` older releases carry).
 - **Windows arm64 is cross-compiled** by `build-windows` on the x64 runner, so
   its archive is held to its contents and nothing runs it before it ships.
-- **A change to the SDKs or plugins alone proposes no release.** release-plz
-  decides from the commits that touch the two published crates, so a `fix:` or
-  `feat:` confined to `sdks/` or `plugins/` waits for the next release a crate
-  change starts.
+- **A change to the SDKs or plugins alone releases too.** release-plz decides
+  from the commits that touch the two crates. When it proposes nothing, `just
+  release-version` asks Nx: a releasing commit since the last tag that affects a
+  project `release-targets.toml` publishes (`nx show projects --affected`, one
+  commit at a time) starts the same lockstep release, and `just release-pr` opens
+  its pull request from the branch `release-plz-lockstep`. Nx's graph decides what
+  a commit affects, so a change to a root file every project reads counts. When
+  crates changed as well, release-plz's version stands.
 
 ## Version policy (pre-1.0)
 

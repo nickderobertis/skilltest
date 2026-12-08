@@ -12,7 +12,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import test from "node:test";
 
 // The version step of release-plz.yml (`just release-version`), run for real in a
@@ -24,6 +24,8 @@ const scratch = process.env.ONEPIPELINE_NODE_SCRATCH_DIR ?? process.env.TMPDIR ?
 const releasePlz = execFileSync("bash", ["scripts/install-release-plz.sh"], {
   encoding: "utf8",
 }).trim();
+
+const realBunx = execFileSync("bash", ["-c", "command -v bunx"], { encoding: "utf8" }).trim();
 
 /** @param {string} path */
 const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
@@ -67,16 +69,25 @@ function releasedCopy(t) {
   git("commit", "--quiet", "-m", "chore: the released tree");
   const version = capture(join(dir, "Cargo.toml"), /^version = "(\d+\.\d+\.\d+)"$/m);
   git("tag", `v${version}`);
-  /** @param {string} subject */
-  const change = (subject) => {
-    appendFileSync(join(dir, "crates/skilltest-core/src/lib.rs"), "\n// a change\n");
+  // Nx needs the installed workspace, and release-plz copies the checkout and refuses a
+  // link out of it: this `bunx` links node_modules only while the command it runs lasts.
+  const bin = join(dir, "target", "tools", "bin");
+  mkdirSync(bin);
+  writeFileSync(
+    join(bin, "bunx"),
+    `#!/bin/sh\nln -s "${resolve("node_modules")}" "${dir}/node_modules" || exit 70\n"${realBunx}" "$@"\nstatus=$?\nrm "${dir}/node_modules" || exit 70\nexit $status\n`,
+    { mode: 0o755 },
+  );
+  /** @param {string} subject @param {string} file */
+  const change = (subject, file = "crates/skilltest-core/src/lib.rs") => {
+    appendFileSync(join(dir, file), file.endsWith(".md") ? "\nA change.\n" : "\n// a change\n");
     git("commit", "--quiet", "--all", "-m", subject);
   };
   const prepare = (env = {}) =>
     spawnSync("just", ["release-version"], {
       cwd: dir,
       encoding: "utf8",
-      env: { ...process.env, ...env },
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, ...env },
     });
   return { dir, git, version, change, prepare };
 }
@@ -213,9 +224,68 @@ test("a change that warrants no release leaves every manifest alone", (t) => {
   assert.equal(result.status, 0, result.stderr);
   assert.equal(
     result.stdout,
-    `prepare-release-version: release-plz proposes no release; every manifest stays at ${copy.version}\n`,
+    `prepare-release-version: nothing proposes a release; every manifest stays at ${copy.version}\n`,
   );
   assert.equal(copy.git("status", "--porcelain", "--untracked-files=no"), "");
+  assert.equal(readFileSync(join(copy.dir, "target/release-proposal"), "utf8"), "none\n");
+});
+
+// release-plz reads only the crates' commits; Nx's project graph decides for the rest.
+test("a release-worthy change to a published SDK or plugin alone starts the same lockstep release", (t) => {
+  const copy = releasedCopy(t);
+  // Neither moves a version: a type that releases nothing, and a file no published project owns.
+  copy.change("docs(sdk): a clearer docstring", "sdks/typescript/src/index.ts");
+  copy.change("fix(docs): a corrected sentence (#7)", "docs/e2e.md");
+  let result = copy.prepare();
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /nothing proposes a release/);
+  assert.equal(copy.git("status", "--porcelain", "--untracked-files=no"), "");
+
+  copy.change(
+    "fix(sdk): resolve the bundled binary on a read-only install (#8)",
+    "sdks/python/skilltest_sdk/__init__.py",
+  );
+  const next = bumped(copy.version, "patch");
+  result = copy.prepare();
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(
+    result.stdout,
+    `prepare-release-version: every manifest moved from ${copy.version} to ${next}, for a release Nx selected (no crate changed)\n`,
+  );
+  for (const [where, version] of Object.entries(versions(copy.dir)))
+    assert.equal(version, next, where);
+  assert.equal(readFileSync(join(copy.dir, "target/release-proposal"), "utf8"), `nx ${next}\n`);
+  // The changelog section release-plz would have written, from its own grouping.
+  const changelog = readFileSync(join(copy.dir, "CHANGELOG.md"), "utf8");
+  const repo = "https://github.com/nickderobertis/skilltest";
+  assert.ok(
+    changelog.startsWith(
+      `# Changelog\n\n## [${next}](${repo}/compare/v${copy.version}...v${next}) - `,
+    ),
+    changelog.slice(0, 200),
+  );
+  assert.ok(
+    changelog.includes(
+      `\n### Bug Fixes\n\n- *(docs)* a corrected sentence ([#7](${repo}/pull/7))\n- *(sdk)* resolve the bundled binary on a read-only install ([#8](${repo}/pull/8))\n\n### Documentation\n\n- *(sdk)* a clearer docstring\n\n## [${copy.version}]`,
+    ),
+    changelog.slice(0, 600),
+  );
+});
+
+test("a feature or a breaking change in a plugin alone bumps the minor version", (t) => {
+  for (const subject of ["feat(vitest): a new helper", "fix(vitest)!: a renamed option"]) {
+    const copy = releasedCopy(t);
+    copy.change(subject, "plugins/vitest/src/index.ts");
+    const result = copy.prepare();
+    assert.equal(result.status, 0, result.stderr);
+    const next = bumped(copy.version, "minor");
+    assert.match(
+      result.stdout,
+      new RegExp(` to ${next.replaceAll(".", "\\.")}, for a release Nx selected`),
+      subject,
+    );
+    assert.equal(capture(join(copy.dir, "Cargo.toml"), /^version = "([^"]+)"$/m), next, subject);
+  }
 });
 
 test("a failed step names itself and moves nothing it has not finished", (t) => {
