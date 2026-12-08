@@ -444,7 +444,15 @@ def _as_action(action: MockAction | Mapping[str, Any]) -> MockAction:
             case StubAction() | DenyAction() | RewriteAction():
                 return action
             case {"stub": spec, **rest} if not rest:
-                return StubAction(_STUB_SPEC.validate_python(spec, strict=True))
+                checked = _STUB_SPEC.validate_python(spec, strict=True)
+                match checked:
+                    case StubOutput():
+                        _check_exit_code(checked, "a mock's stub")
+                    case StubSpec1(root=responses):
+                        for i, response in enumerate(responses):
+                            if isinstance(response, StubOutput):
+                                _check_exit_code(response, f"stub response {i}")
+                return StubAction(checked)
             case {"deny": message, **rest} if not rest:
                 return DenyAction(_DENY_SPEC.validate_python(message, strict=True))
             case {"rewrite": substituted, **rest} if not rest:
@@ -580,8 +588,10 @@ def stub(
         raise SkilltestUsageError(
             "stub() needs `output` (one canned result) or `responses` (one per successive call)"
         )
+    single = StubOutput(output=output, exit_code=0 if exit_code is None else exit_code)
+    _check_exit_code(single, "stub()")
     return ToolMock(
-        StubAction(StubOutput(output=output, exit_code=0 if exit_code is None else exit_code)),
+        StubAction(single),
         tool=tool,
         contains=contains,
         pattern=pattern,
@@ -591,8 +601,20 @@ def stub(
 
 
 # The range of the case schema's `exit_code` (`format: int32`, a Rust `i32`);
-# tests/test_stub_sequence.py reconciles it with schemas/case.schema.json.
+# tests/test_stub_builders.py reconciles it with schemas/case.schema.json.
 EXIT_CODE_MIN, EXIT_CODE_MAX = -(2**31), 2**31 - 1
+
+
+def _check_exit_code(response: StubOutput, what: str) -> None:
+    """Refuse the exit codes the generated model lets through and the CLI does
+    not. The field is optional only because it has a default: the CLI refuses
+    an explicit null, which `exclude_none` would otherwise turn into exit code 0."""
+    if response.exit_code is None:
+        raise SkilltestUsageError(f"{what} has a null exit code")
+    if not EXIT_CODE_MIN <= response.exit_code <= EXIT_CODE_MAX:
+        raise SkilltestUsageError(
+            f"{what} has exit code {response.exit_code}, outside the 32-bit range the CLI takes"
+        )
 
 
 def _compile_responses(
@@ -625,16 +647,7 @@ def _compile_responses(
                         f'stub response {i} is not a valid {{"output": ..., "exit_code": ...}}: '
                         f"{err}"
                     ) from err
-                # The generated field is optional only because it has a
-                # default; the CLI refuses an explicit null, so refuse it here
-                # rather than let `exclude_none` turn it into exit code 0.
-                if response.exit_code is None:
-                    raise SkilltestUsageError(f"stub response {i} has a null exit code")
-                if not EXIT_CODE_MIN <= response.exit_code <= EXIT_CODE_MAX:
-                    raise SkilltestUsageError(
-                        f"stub response {i} has exit code {response.exit_code}, outside the "
-                        "32-bit range the CLI takes"
-                    )
+                _check_exit_code(response, f"stub response {i}")
                 compiled.append(response)
             case _:
                 raise SkilltestUsageError(

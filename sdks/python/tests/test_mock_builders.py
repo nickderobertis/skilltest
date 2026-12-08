@@ -74,6 +74,20 @@ def test_a_mock_built_from_an_unrecognised_action_is_refused_at_construction() -
         ToolMock({"stub": {"output": "ok", "exit_code": "2"}}, tool="bash")
 
 
+def test_a_stub_mapping_with_an_exit_code_the_cli_refuses_is_refused_at_construction() -> None:
+    # The generated model allows a null and any integer; the CLI takes an i32.
+    with pytest.raises(SkilltestUsageError, match="a mock's stub has a null exit code"):
+        ToolMock({"stub": {"output": "ok", "exit_code": None}}, tool="bash")
+    with pytest.raises(SkilltestUsageError, match="exit code 2147483648, outside the 32-bit"):
+        ToolMock({"stub": {"output": "ok", "exit_code": 2**31}}, tool="bash")
+    with pytest.raises(SkilltestUsageError, match=r"stub\(\) has exit code 2147483648"):
+        stub("git push", output="ok", exit_code=2**31)
+    with pytest.raises(SkilltestUsageError, match="stub response 1 has a null exit code"):
+        ToolMock({"stub": ["first", {"output": "ok", "exit_code": None}]}, tool="bash")
+    with pytest.raises(SkilltestUsageError, match="stub response 0 has exit code -2147483649"):
+        ToolMock({"stub": [{"output": "ok", "exit_code": -(2**31) - 1}]}, tool="bash")
+
+
 def test_a_mock_built_from_an_action_mapping_compiles_as_the_builders_do() -> None:
     by_mapping = ToolMock({"deny": "not allowed"}, contains="git push")
     assert compile_decls([by_mapping]) == compile_decls([deny("git push", message="not allowed")])
