@@ -72,9 +72,12 @@ for pkg in sdks/typescript plugins/vitest; do
       echo "error: cannot enter $pkg; run the smoke from a complete checkout" >&2
       exit 1
     }
-    bun pm pack --quiet --destination "$work" >/dev/null
+    packed="$(bun pm pack --quiet --destination "$work" 2>&1)" || {
+      printf '%s\n' "$packed" >&2
+      exit 1
+    }
   ) || {
-    echo "error: packing $pkg failed; run \`bun pm pack\` in $pkg to reproduce (a stale bun.lock workspace version fails it: run scripts/set-version.sh)" >&2
+    echo "error: packing $pkg failed (bun's output is above); run \`bun pm pack\` in $pkg to reproduce (a stale bun.lock workspace version fails it: run scripts/set-version.sh)" >&2
     exit 1
   }
 done

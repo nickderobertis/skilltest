@@ -73,7 +73,11 @@ for dir in "${links[@]}"; do
 done
 cat >"$repo/pool-maintenance/measure.sh" <<'STUB' || fail "cannot stub measure.sh in $repo"
 #!/usr/bin/env bash
-printf '{"value": 1}\n' >"$ONEBUDGETSPEC_RESULT"
+set -euo pipefail
+printf '{"value": 1}\n' >"$ONEBUDGETSPEC_RESULT" || {
+  echo "measure.sh stub: cannot write the result to $ONEBUDGETSPEC_RESULT; check that the path onebudgetspec passed is writable" >&2
+  exit 1
+}
 STUB
 
 # gate: runs the recipe in the copy; sets $out (stdout and stderr) and $code.

@@ -54,7 +54,7 @@ e2e_skilltest_bin() {
   fi
   local bin="$root/target/debug/skilltest"
   if [ ! -x "$bin" ]; then
-    (cd "$root" && cargo build -p skilltest-cli --quiet) >&2 || fail "could not build skilltest (cargo's error is above); fix the build, or point \$SKILLTEST_BIN at a built binary, then rerun"
+    (cd "$root" && bunx nx run skilltest-cli:build --output-style=static) >&2 || fail "could not build skilltest (the build's error is above); fix it, or point \$SKILLTEST_BIN at a built binary, then rerun"
   fi
   printf '%s' "$bin"
 }
@@ -260,6 +260,7 @@ e2e_assert_pass() {
     }
   jq -e '[.runs[0].transcript.messages[]?|select(.role=="assistant")|.content]|join(" ")|ascii_downcase|contains("pong")' "$report" >/dev/null 2>&1 ||
     fail "the assistant reply never contained \"pong\", so the harness did not apply the skill; read the transcript in $report and check how oneharness delivers skills to this harness, then rerun"
+  # llmlint: ignore[tool_output_is_signal] One line per paid phase: when a later phase fails, the job log still says which earlier phase passed and what it proved, which the final summary alone cannot.
   note "  ok: live run passed and the reply contained \"pong\""
 }
 
@@ -354,5 +355,6 @@ e2e_assert_mock() {
     fi
     fail "the live mock run did not pass; the failing eval's reason is above — fix what it names, then rerun the phase"
   fi
+  # llmlint: ignore[tool_output_is_signal] One line per paid phase: when a later phase fails, the job log still says which earlier phase passed and what it proved, which the final summary alone cannot.
   note "  ok: mock phase passed ($action intercepted the marked call)"
 }

@@ -3,7 +3,7 @@ failure kind the Rust enum can report maps to exactly one subclass."""
 
 from __future__ import annotations
 
-from typing import Any, get_args
+from typing import get_args
 
 from skilltest_sdk import ProviderErrorKind, SkilltestProviderError
 
@@ -21,7 +21,7 @@ def test_provider_error_subclasses_cover_every_kind() -> None:
     assert type(SkilltestProviderError.for_kind("x")) is SkilltestProviderError
 
 
-def _literal_strings(annotation: Any) -> set[str]:
+def _literal_strings(annotation: object) -> set[str]:
     """Every string literal reachable in a typing annotation (recursing through
     ``Optional``/unions into the ``Literal`` members)."""
     found: set[str] = set()
