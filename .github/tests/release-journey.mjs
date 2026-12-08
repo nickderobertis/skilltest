@@ -62,6 +62,8 @@ for (const path of [
   "scripts/stage-and-verify-release-product.py",
   "scripts/check-release-identity.sh",
   "scripts/release.sh",
+  // release.sh installs the workspace through `just bootstrap-node`.
+  "justfile",
 ])
   cpSync(path, join(fixture, path), {
     recursive: true,

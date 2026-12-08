@@ -149,7 +149,10 @@ publish_npm() { # <package dir>
 }
 
 scratch="$(mktemp -d)" || fail "could not create a scratch directory" "check that \$TMPDIR is writable and has space"
-trap 'rm -rf "$scratch"' EXIT
+cleanup() {
+  rm -rf "$scratch" || echo "release: could not remove $scratch; remove it by hand" >&2
+}
+trap cleanup EXIT
 consumer_python() { # <venv>: its interpreter, wherever the platform puts it
   if [ -e "$1/Scripts/python.exe" ]; then echo "$1/Scripts/python.exe"; else echo "$1/bin/python"; fi
 }
@@ -161,7 +164,10 @@ verify_sdks() { # <target>
   [ "$job" = publish ] || return 0
   { mkdir -p "$scratch/npm" && (cd "$scratch/npm" && npm init -y >/dev/null); } || fail "could not create an npm consumer in $scratch/npm" "check that npm is on PATH"
   run "install @skill-test/sdk@$version from npm" bash scripts/await-registry-install.sh npm "$1" "$version" "$scratch/npm"
-  (cd "$scratch/npm" && run "run the CLI the published npm package bundles" node "$OLDPWD/sdks/typescript/scripts/verify-bundled.mjs" "$version" "$OLDPWD/tests/fixtures/smoke/greeter")
+  (
+    cd "$scratch/npm" || fail "cannot enter the npm consumer $scratch/npm" "check that \$TMPDIR is writable"
+    run "run the CLI the published npm package bundles" node "$OLDPWD/sdks/typescript/scripts/verify-bundled.mjs" "$version" "$OLDPWD/tests/fixtures/smoke/greeter"
+  )
 }
 
 if [ "$job" != publish ]; then
@@ -169,7 +175,7 @@ if [ "$job" != publish ]; then
   while IFS=$'\t' read -r _ target _; do targets+=("$target"); done <<<"$mine"
   case "$phase" in
     build)
-      run "install the workspace's npm dependencies" bun install --frozen-lockfile
+      run "install the workspace's npm dependencies" just bootstrap-node
       while IFS=$'\t' read -r _ target bin _; do
         binary="target/$target/release/$bin"
         run "build the CLI for $target" cargo build --release --locked -p skilltest-cli --bin skilltest --target "$target"
@@ -238,21 +244,27 @@ case "$phase" in
     done <<<"$platforms"
     ;;
   build)
-    run "install the workspace's npm dependencies" bun install --frozen-lockfile
+    run "install the workspace's npm dependencies" just bootstrap-node
     for dir in sdks/typescript plugins/vitest; do
       name="$(jq -er '.name | strings' "$dir/package.json")" || fail "$dir/package.json has no string name" "restore it from git"
       out="$PWD/$packages/npm/$(basename "$dir")"
       { rm -rf "$out" && mkdir -p "$out"; } || fail "could not reset $out" "check its permissions"
       run "build $name" bunx nx run "$name:build" --exclude-task-dependencies
       # `bun pm pack` rewrites each workspace:* dependency to this release's version.
-      (cd "$dir" && run "pack $name" bun pm pack --quiet --destination "$out")
+      (
+        cd "$dir" || fail "cannot enter $dir" "run it from a complete checkout"
+        run "pack $name" bun pm pack --quiet --destination "$out"
+      )
     done
     # No bundled CLI: this is the pure wheel and sdist every unsupported platform falls back to.
     rm -rf sdks/python/skilltest_sdk/_bin || fail "could not clear sdks/python/skilltest_sdk/_bin" "check its permissions"
     for dir in sdks/python plugins/pytest; do
       out="$PWD/$packages/python/$(basename "$dir")"
       rm -rf "$out" || fail "could not reset $out" "check its permissions"
-      (cd "$dir" && run "build $dir's wheel and sdist" uv build --out-dir "$out")
+      (
+        cd "$dir" || fail "cannot enter $dir" "run it from a complete checkout"
+        run "build $dir's wheel and sdist" uv build --out-dir "$out"
+      )
     done
     ;;
   publish)

@@ -59,6 +59,7 @@ tag="v$version"
 # The helper scripts, each recording its call; $FAILS names one to refuse.
 cat >"$work/helper" <<'EOF' || fail "could not write the helper double; check that $work is writable"
 #!/usr/bin/env bash
+set -euo pipefail
 name="$(basename "$0")"
 echo "$name $*" >>"$CALLS" || exit 70
 if [ "${FAILS:-}" = "$name" ]; then
@@ -117,7 +118,8 @@ case "$name ${1:-}" in
         serves pypi || exit 22
         printf '{"urls": ['
         sep=""
-        for wheel in $WHEELS; do printf '%s{"filename": "%s"}' "$sep" "$wheel" && sep=", "; done
+        read -r -a served_wheels <<<"$WHEELS"
+        for wheel in "${served_wheels[@]}"; do printf '%s{"filename": "%s"}' "$sep" "$wheel" && sep=", "; done
         printf ']}\n'
         ;;
       *)
@@ -141,7 +143,7 @@ case "$name ${1:-}" in
 esac
 EOF
 chmod +x "$work/bin/tool" || fail "could not make the tool double executable; check that $work is writable"
-for name in rustc uv npm curl cargo bun bunx gh node python; do
+for name in rustc uv npm curl cargo bun bunx gh node python just; do
   ln -s tool "$work/bin/$name" || fail "could not link the $name double; check that $work is writable"
 done
 real_uv="$(command -v uv)" || fail "uv is not on PATH; run just bootstrap"
@@ -217,7 +219,7 @@ extra_env=()
 release "$linux" -- build-linux build --tag "$tag" || fail "build-linux build failed on its own runner"
 passes "build-linux build" "release: build-linux build passed for $tag ($linux)"
 binary="target/$linux/release/skilltest" provider="target/$linux/release/skilltest-fake-provider"
-expected="bun install --frozen-lockfile
+expected="just bootstrap-node
 cargo build --release --locked -p skilltest-cli --bin skilltest --target $linux
 stage-release-product.sh $linux $binary products/$linux
 verify-release-archive.sh products/$linux $linux skilltest $version

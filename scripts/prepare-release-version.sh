@@ -101,7 +101,15 @@ affects_published() { # <base> <head>
     printf '%s\n' "$affected" >&2
     fail "nx could not name the projects affected between $1 and $2" "fix what it reports above (just bootstrap installs the workspace)"
   }
-  jq -e --arg published "$published" '($published | split("\n")) as $p | any(.[]; . as $name | $p | index($name))' <<<"$affected" >/dev/null
+  local verdict
+  verdict="$(jq -r --arg published "$published" '
+    if type == "array" and all(.[]; type == "string")
+    then ($published | split("\n")) as $p | any(.[]; . as $name | $p | index($name))
+    else error("not an array of project names") end' <<<"$affected" 2>&1)" || {
+    printf '%s\n' "$affected" >&2
+    fail "nx's answer for the projects affected between $1 and $2 is not a JSON array of project names (it is above)" "run \`NX_DAEMON=false bunx nx show projects --affected --base=$1 --head=$2 --json\` and fix what it prints beside the array"
+  }
+  [ "$verdict" = true ]
 }
 
 tag="v$before"

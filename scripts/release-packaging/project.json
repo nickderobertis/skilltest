@@ -18,6 +18,7 @@
       "{workspaceRoot}/scripts/release-checksums.txt",
       "{workspaceRoot}/scripts/check-release-checksum-docs*",
       "{workspaceRoot}/scripts/release.sh",
+      "{workspaceRoot}/justfile",
       "{workspaceRoot}/scripts/await-registry-install*",
       "{workspaceRoot}/scripts/install.sh",
       "{workspaceRoot}/scripts/install-test.sh",

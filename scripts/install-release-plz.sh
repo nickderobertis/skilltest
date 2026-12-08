@@ -59,7 +59,7 @@ if ! installed; then
     fail "could not download $url" "check the network and that release-plz $version publishes that asset, then rerun"
   tar -xzf "$archive" -C "$dir" release-plz ||
     fail "$url is not a tar.gz holding release-plz" "check the pinned version's release assets, then rerun"
-  rm -f "$archive"
+  rm -f "$archive" || fail "could not remove $archive" "check the clone's permissions, then rerun"
   installed ||
     fail "the binary from $url does not report 'release-plz $version'" "check the pin in $pins against that release"
 fi

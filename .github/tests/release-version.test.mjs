@@ -20,6 +20,7 @@ import test from "node:test";
 // a scratch history, and scripts/set-version.sh moves every other manifest to it.
 const scratch = process.env.ONEPIPELINE_NODE_SCRATCH_DIR ?? process.env.TMPDIR ?? "/tmp";
 
+// llmlint: ignore[shell_test_tiers_stay_split] The version every manifest takes is the one the pinned release-plz proposes, observable only by running it over a scratch history, and this project's test target is where the release workflows' contract is held; the runs are deterministic and reach no service or model.
 // The pinned release-plz, installed once into this clone; each copy reuses it.
 const releasePlz = execFileSync("bash", ["scripts/install-release-plz.sh"], {
   encoding: "utf8",
@@ -245,6 +246,18 @@ test("a release-worthy change to a published SDK or plugin alone starts the same
     "fix(sdk): resolve the bundled binary on a read-only install (#8)",
     "sdks/python/skilltest_sdk/__init__.py",
   );
+  // An answer from Nx that is not a list of project names is refused, not read as "none".
+  const bin = join(copy.dir, "garbled-bin");
+  mkdirSync(bin);
+  writeFileSync(join(bin, "bunx"), '#!/bin/sh\necho \'{"projects": "@skill-test/sdk"}\'\n', {
+    mode: 0o755,
+  });
+  result = copy.prepare({ PATH: `${bin}:${process.env.PATH}` });
+  assert.equal(result.status, 1, result.stdout);
+  assert.match(result.stderr, /is not a JSON array of project names/);
+  assert.match(result.stderr, /bunx nx show projects --affected/);
+  rmSync(bin, { recursive: true });
+  assert.equal(copy.git("status", "--porcelain", "--untracked-files=no"), "");
   const next = bumped(copy.version, "patch");
   result = copy.prepare();
   assert.equal(result.status, 0, result.stderr);
@@ -273,7 +286,11 @@ test("a release-worthy change to a published SDK or plugin alone starts the same
 });
 
 test("a feature or a breaking change in a plugin alone bumps the minor version", (t) => {
-  for (const subject of ["feat(vitest): a new helper", "fix(vitest)!: a renamed option"]) {
+  for (const subject of [
+    "feat(vitest): a new helper",
+    "fix(vitest)!: a renamed option",
+    "fix(vitest): a renamed option\n\nBREAKING CHANGE: the old name is gone",
+  ]) {
     const copy = releasedCopy(t);
     copy.change(subject, "plugins/vitest/src/index.ts");
     const result = copy.prepare();
