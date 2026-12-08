@@ -156,12 +156,14 @@ trap cleanup EXIT
 consumer_python() { # <venv>: its interpreter, wherever the platform puts it
   if [ -e "$1/Scripts/python.exe" ]; then echo "$1/Scripts/python.exe"; else echo "$1/bin/python"; fi
 }
-# The SDK installed from PyPI and from npm on this host, each running the CLI it bundles.
-verify_sdks() { # <target>
+# The Python SDK installed from PyPI on this host, running the CLI it bundles.
+verify_python_sdk() { # <target>
   run "create a consumer environment" uv venv --python 3.12 "$scratch/venv"
   run "install skilltest-sdk==$version from PyPI" bash scripts/await-registry-install.sh pypi "$1" "$version" "$scratch/venv"
   run "run the CLI the published wheel bundles" "$(consumer_python "$scratch/venv")" sdks/python/scripts/verify_bundled.py "$version" tests/fixtures/smoke/greeter
-  [ "$job" = publish ] || return 0
+}
+# The npm SDK likewise; only `publish` can, since it is the job that publishes @skill-test/sdk.
+verify_npm_sdk() { # <target>
   { mkdir -p "$scratch/npm" && (cd "$scratch/npm" && npm init -y >/dev/null); } || fail "could not create an npm consumer in $scratch/npm" "check that npm is on PATH"
   run "install @skill-test/sdk@$version from npm" bash scripts/await-registry-install.sh npm "$1" "$version" "$scratch/npm"
   (
@@ -223,7 +225,7 @@ if [ "$job" != publish ]; then
       done <<<"$(asset_of "$target" "$bin")"$'\n'"$names"
       run "run the archive the $tag Release serves" bash scripts/verify-release-archive.sh "$scratch/archive" "$target" "$bin" "$version"
       until_served "$npm_package@$version on npm" published_npm "$npm_package"
-      verify_sdks "$target"
+      verify_python_sdk "$target"
       ;;
   esac
   echo "release: $job $phase passed for $tag (${targets[*]})"
@@ -281,7 +283,8 @@ case "$phase" in
   verify)
     until_served "skilltest-core@$version on crates.io" on_crates_io skilltest-core
     until_served "skilltest-cli@$version on crates.io" on_crates_io skilltest-cli
-    verify_sdks "$host"
+    verify_python_sdk "$host"
+    verify_npm_sdk "$host"
     until_served "skilltest-pytest==$version on PyPI" uv pip install --python "$(consumer_python "$scratch/venv")" --refresh "skilltest-pytest==$version"
     until_served "@skill-test/vitest@$version on npm" published_npm @skill-test/vitest
     ;;

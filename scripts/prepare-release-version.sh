@@ -106,8 +106,8 @@ affects_published() { # <base> <head>
     if type == "array" and all(.[]; type == "string")
     then ($published | split("\n")) as $p | any(.[]; . as $name | $p | index($name))
     else error("not an array of project names") end' <<<"$affected" 2>&1)" || {
-    printf '%s\n' "$affected" >&2
-    fail "nx's answer for the projects affected between $1 and $2 is not a JSON array of project names (it is above)" "run \`NX_DAEMON=false bunx nx show projects --affected --base=$1 --head=$2 --json\` and fix what it prints beside the array"
+    printf '%s\n' "$affected" "$verdict" >&2
+    fail "nx's answer for the projects affected between $1 and $2 is not a JSON array of project names (it and jq's reason are above)" "run \`NX_DAEMON=false bunx nx show projects --affected --base=$1 --head=$2 --json\` and fix what it prints beside the array"
   }
   [ "$verdict" = true ]
 }
@@ -148,23 +148,27 @@ with open("release-plz.toml", "rb") as f:
     config = tomllib.load(f)
 repo = config["workspace"]["repo_url"]
 parsers = config["changelog"]["commit_parsers"]
-subjects = subprocess.run(
-    ["git", "log", "--reverse", "--no-merges", "--format=%s", f"{tag}..HEAD"],
+# release-plz's own reading: commits newest first, a group per parser in name order,
+# and a breaking change (a `!` or a BREAKING CHANGE footer) marked.
+log = subprocess.run(
+    ["git", "log", "--no-merges", "--format=%s%x1f%b%x1e", f"{tag}..HEAD"],
     check=True, capture_output=True, text=True,
-).stdout.splitlines()
+).stdout
 groups: dict[str, list[str]] = {}
-for subject in subjects:
+for entry in filter(None, (e.strip("\n") for e in log.split("\x1e"))):
+    subject, _, body = entry.partition("\x1f")
     parser = next((p for p in parsers if re.search(p["message"], subject)), None)
-    parsed = re.fullmatch(r"[a-z]+(?:\(([^)]*)\))?!?: (.*)", subject)
+    parsed = re.fullmatch(r"[a-z]+(?:\(([^)]*)\))?(!)?: (.*)", subject)
     if parser is None or parser.get("skip") or parsed is None:
         continue
-    scope, text = parsed.groups()
+    scope, bang, text = parsed.groups()
     text = re.sub(r"\(#(\d+)\)$", rf"([#\1]({repo}/pull/\1))", text)
+    if bang or re.search(r"^BREAKING CHANGE:", body, re.M):
+        text = f"[**breaking**] {text}"
     groups.setdefault(parser["group"], []).append(f"- *({scope})* {text}" if scope else f"- {text}")
 section = f"## [{version}]({repo}/compare/{tag}...v{version}) - {datetime.date.today().isoformat()}\n"
-for parser in parsers:
-    if parser.get("group") in groups:
-        section += f"\n### {parser['group']}\n\n" + "\n".join(groups.pop(parser["group"])) + "\n"
+for group in sorted(groups):
+    section += f"\n### {group}\n\n" + "\n".join(groups[group]) + "\n"
 path = Path("CHANGELOG.md")
 head, sep, rest = path.read_text().partition("\n## ")
 if not sep:

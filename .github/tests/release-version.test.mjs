@@ -79,10 +79,16 @@ function releasedCopy(t) {
     `#!/bin/sh\nln -s "${resolve("node_modules")}" "${dir}/node_modules" || exit 70\n"${realBunx}" "$@"\nstatus=$?\nrm "${dir}/node_modules" || exit 70\nexit $status\n`,
     { mode: 0o755 },
   );
+  let changes = 0;
   /** @param {string} subject @param {string} file */
   const change = (subject, file = "crates/skilltest-core/src/lib.rs") => {
     appendFileSync(join(dir, file), file.endsWith(".md") ? "\nA change.\n" : "\n// a change\n");
-    git("commit", "--quiet", "--all", "-m", subject);
+    // A second apart, so an order read from commit times is the history's order.
+    const at = `${1_800_000_000 + ++changes} +0000`;
+    execFileSync("git", ["commit", "--quiet", "--all", "-m", subject], {
+      cwd: dir,
+      env: { ...process.env, GIT_AUTHOR_DATE: at, GIT_COMMITTER_DATE: at },
+    });
   };
   const prepare = (env = {}) =>
     spawnSync("just", ["release-version"], {
@@ -100,7 +106,7 @@ function bumped(version, part) {
 }
 
 /** Every version a release carries, by where it is written. @param {string} dir */
-function versions(dir) {
+function versions(dir, packed = true) {
   /** @type {Record<string, string>} */
   const found = {};
   const at = (...parts) => join(dir, ...parts);
@@ -151,6 +157,7 @@ function versions(dir) {
       new RegExp(`"${path}": \\{\\n\\s*"name": "[^"]+",\\n\\s*"version": "([^"]+)"`),
     );
   }
+  if (!packed) return found;
   // What the release publishes: `bun pm pack` rewrites each `workspace:*` pin
   // from bun.lock, so the packed manifests are where those pins are read.
   const packs = at("packs");
@@ -279,7 +286,7 @@ test("a release-worthy change to a published SDK or plugin alone starts the same
   );
   assert.ok(
     changelog.includes(
-      `\n### Bug Fixes\n\n- *(docs)* a corrected sentence ([#7](${repo}/pull/7))\n- *(sdk)* resolve the bundled binary on a read-only install ([#8](${repo}/pull/8))\n\n### Documentation\n\n- *(sdk)* a clearer docstring\n\n## [${copy.version}]`,
+      `\n### Bug Fixes\n\n- *(sdk)* resolve the bundled binary on a read-only install ([#8](${repo}/pull/8))\n- *(docs)* a corrected sentence ([#7](${repo}/pull/7))\n\n### Documentation\n\n- *(sdk)* a clearer docstring\n\n## [${copy.version}]`,
     ),
     changelog.slice(0, 600),
   );
@@ -303,6 +310,49 @@ test("a feature or a breaking change in a plugin alone bumps the minor version",
     );
     assert.equal(capture(join(copy.dir, "Cargo.toml"), /^version = "([^"]+)"$/m), next, subject);
   }
+});
+
+// The selector restates two of release-plz's rules (which commit types raise the minor
+// version, and how a changelog section reads), so both are held to release-plz's own
+// output: one history, landed once on a crate and once on an SDK.
+test("a release Nx selects is versioned and described exactly as release-plz would", (t) => {
+  const subjects = [
+    "fix(sdk): a first fix (#3)",
+    "feat: a new capability",
+    "docs(readme): a clearer sentence",
+    "perf(core): a faster path (#4)",
+    "fix(api)!: a renamed option",
+  ];
+  const [byReleasePlz, byNx] = [
+    "crates/skilltest-core/src/lib.rs",
+    "sdks/typescript/src/index.ts",
+  ].map((file) => {
+    const copy = releasedCopy(t);
+    for (const subject of subjects) copy.change(subject, file);
+    const result = copy.prepare();
+    assert.equal(result.status, 0, result.stderr);
+    const changelog = readFileSync(join(copy.dir, "CHANGELOG.md"), "utf8");
+    const end = changelog.indexOf(`\n## [${copy.version}]`);
+    assert.ok(end > 0, changelog.slice(0, 200));
+    return {
+      said: result.stdout,
+      version: capture(join(copy.dir, "Cargo.toml"), /^version = "([^"]+)"$/m),
+      section: changelog.slice(0, end),
+    };
+  });
+  assert.doesNotMatch(byReleasePlz.said, /Nx selected/);
+  assert.match(byNx.said, /Nx selected/);
+  assert.equal(byNx.version, byReleasePlz.version);
+  assert.equal(byNx.section, byReleasePlz.section);
+});
+
+// What a release pull request's own CI run holds: a pull request that moved one manifest
+// and left another behind fails here, before it can merge.
+test("every manifest, pin and lockfile of this tree carries one version", () => {
+  const found = versions(".", false);
+  const [first] = Object.values(found);
+  for (const [where, version] of Object.entries(found))
+    assert.equal(version, first, `${where}; run scripts/set-version.sh ${first}`);
 });
 
 test("a failed step names itself and moves nothing it has not finished", (t) => {

@@ -3,10 +3,12 @@
 # GitHub Release, which fires release.yml. The release pull request merges itself once its
 # required checks pass: this job arms auto-merge on it, and on nothing else.
 #
+# llmlint: ignore-block[comments_earn_their_place] Composer-rendered header, kept as composed: the steps it calls skipped are the ones that use the token; the checkout, the cache promotion and the pin read run without it.
 # It authenticates with a PAT (RELEASE_PLZ_TOKEN) precisely so that the Release it cuts fires
 # release.yml and the pull request it opens runs ci.yml: a tag, release or pull request
 # created by the default GITHUB_TOKEN triggers no workflow. Without the token (a fork, or a
 # clone not yet configured) every step after the guard is skipped.
+# llmlint: ignore-end[comments_earn_their_place]
 
 name: Release-plz
 
@@ -130,6 +132,7 @@ jobs:
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.guard.outputs.enabled == 'true'
         env:
           GITHUB_TOKEN: ${{ secrets.RELEASE_PLZ_TOKEN }}
+        # llmlint: ignore[changed_behavior_has_e2e] release-plz reaches GitHub's REST and GraphQL APIs and pushes a branch here, so running it needs a forge double costlier to keep than this line; what it must carry is held on both sides of it: github-workflows:test runs the version step for real, and fails a release pull request whose manifests disagree.
         run: release-plz release-pr --git-token "$GITHUB_TOKEN"
       # release-plz opens a pull request only for a version it proposed itself.
       - name: Open the release pull request of a release only an SDK or plugin change started

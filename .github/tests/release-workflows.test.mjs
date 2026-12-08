@@ -118,6 +118,62 @@ test("release-plz tags, moves every manifest, then opens the release pull reques
   }
 });
 
+// llmlint: ignore[shell_test_tiers_stay_split] The step is shell written inside the workflow, so what it arms is observable only by running it, here against a gh double that answers from a fixed list; no network, service or model is reached.
+test("the auto-merge step arms the release pull request and no other", (t) => {
+  const step = graph["release-plz.yml"].jobs["release-plz"].steps.find((s) =>
+    (s.run ?? "").includes("gh pr merge"),
+  );
+  assert.ok(step, "release-plz.yml has no step that arms auto-merge");
+  const dir = mkdtempSync(join(scratch, "auto-merge-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const calls = join(dir, "calls");
+  // gh: `pr list` answers $OPEN_PRS through the step's own --jq; anything else is recorded.
+  writeFileSync(
+    join(dir, "gh"),
+    `#!/usr/bin/env bash
+set -euo pipefail
+if [ "$1 $2" = "pr list" ]; then
+  while [ "$#" -gt 1 ]; do
+    if [ "$1" = --jq ]; then jq -r "$2" <<<"$OPEN_PRS"; exit; fi
+    shift
+  done
+  exit 64
+fi
+echo "$*" >>"$CALLS"
+[ -z "\${GH_REFUSES:-}" ] || { echo "gh: HTTP 422" >&2; exit 1; }
+`,
+    { mode: 0o755 },
+  );
+  /** @param {object[]} open @param {Record<string, string>} env */
+  const arm = (open, env = {}) => {
+    writeFileSync(calls, "");
+    // The shell a `run:` step gets on a Linux runner.
+    const result = spawnSync("bash", ["-e", "-c", step.run], {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        PATH: `${dir}:${process.env.PATH}`,
+        CALLS: calls,
+        OPEN_PRS: JSON.stringify(open),
+        ...env,
+      },
+    });
+    return { status: result.status, stderr: result.stderr, calls: readFileSync(calls, "utf8") };
+  };
+  const feature = { number: 5, headRefName: "feature/release-plz-notes" };
+  for (const headRefName of ["release-plz-2026-12-08T10-00-00Z", "release-plz-lockstep"]) {
+    const armed = arm([feature, { number: 7, headRefName }]);
+    assert.equal(armed.status, 0, armed.stderr);
+    assert.equal(armed.calls, "pr merge 7 --auto --squash\n", headRefName);
+  }
+  const none = arm([feature]);
+  assert.equal(none.status, 0, none.stderr);
+  assert.equal(none.calls, "", "it armed a pull request that is not the release's");
+  const refused = arm([{ number: 7, headRefName: "release-plz-lockstep" }], { GH_REFUSES: "1" });
+  assert.notEqual(refused.status, 0, "a refused auto-merge left the step green");
+  assert.match(refused.stderr, /HTTP 422/);
+});
+
 test("routing resolver rejects unsupported calls, runners, needs and matrix inputs", () => {
   for (const mutation of [
     (g) => {

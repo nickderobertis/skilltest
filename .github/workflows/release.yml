@@ -7,6 +7,9 @@
 # registries on its own OS and runs them. The build jobs need nothing from one another.
 # `publish` waits for all of them, confirms the registries serve every platform's artifacts,
 # publishes the platform-independent ones and confirms those resolve too.
+# Local to this repository: build-windows cross-compiles aarch64-pc-windows-msvc, which its
+# x64 runner cannot run, and a build job reads its npm carrier back as served rather than
+# installing it: the SDK that loads it is `publish`'s to publish and install (docs/releasing.md).
 #
 # There is no test re-run here and no separate published-smoke workflow: the tree a Release
 # names is the one ci.yml's jobs proved on its pull request, and what this workflow proves is
@@ -35,6 +38,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # llmlint: ignore[comments_earn_their_place] Composer-rendered banner, kept as composed.
   # Linux x86_64.
   build-linux:
     runs-on: ubuntu-latest
@@ -189,6 +193,7 @@ jobs:
         run: just release build-macos verify --tag "$TAG"
 
   # Windows x86_64.
+  # Local to this repository: and Windows arm64, cross-compiled here (release-platforms.toml).
   build-windows:
     runs-on: windows-latest
     timeout-minutes: 30
