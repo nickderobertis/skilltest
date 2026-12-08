@@ -127,17 +127,25 @@ test("the auto-merge step arms the release pull request and no other", (t) => {
   const dir = mkdtempSync(join(scratch, "auto-merge-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const calls = join(dir, "calls");
-  // gh: `pr list` answers $OPEN_PRS through the step's own --jq; anything else is recorded.
+  // gh: `pr list` answers $OPEN_PRS, cut to the step's own --json fields, through its --jq;
+  // anything else is recorded.
   writeFileSync(
     join(dir, "gh"),
     `#!/usr/bin/env bash
 set -euo pipefail
 if [ "$1 $2" = "pr list" ]; then
+  fields="" filter=""
   while [ "$#" -gt 1 ]; do
-    if [ "$1" = --jq ]; then jq -r "$2" <<<"$OPEN_PRS"; exit; fi
+    case "$1" in
+      --json) fields="$2" ;;
+      --jq) filter="$2" ;;
+    esac
     shift
   done
-  exit 64
+  [ -n "$fields" ] && [ -n "$filter" ] || exit 64
+  jq --arg fields "$fields" 'map(with_entries(select(.key as $k | $fields | split(",") | index($k))))' <<<"$OPEN_PRS" |
+    jq -r "$filter"
+  exit
 fi
 echo "$*" >>"$CALLS"
 [ -z "\${GH_REFUSES:-}" ] || { echo "gh: HTTP 422" >&2; exit 1; }
@@ -160,16 +168,26 @@ echo "$*" >>"$CALLS"
     });
     return { status: result.status, stderr: result.stderr, calls: readFileSync(calls, "utf8") };
   };
-  const feature = { number: 5, headRefName: "feature/release-plz-notes" };
+  const feature = { number: 5, headRefName: "feature/release-plz-notes", isCrossRepository: false };
+  // A fork's pull request names its own branch, so the prefix alone says nothing of who opened it.
+  const outside = { number: 3, headRefName: "release-plz-lockstep", isCrossRepository: true };
   for (const headRefName of ["release-plz-2026-12-08T10-00-00Z", "release-plz-lockstep"]) {
-    const armed = arm([feature, { number: 7, headRefName }]);
+    const armed = arm([outside, feature, { number: 7, headRefName, isCrossRepository: false }]);
     assert.equal(armed.status, 0, armed.stderr);
     assert.equal(armed.calls, "pr merge 7 --auto --squash\n", headRefName);
   }
   const none = arm([feature]);
   assert.equal(none.status, 0, none.stderr);
   assert.equal(none.calls, "", "it armed a pull request that is not the release's");
-  const refused = arm([{ number: 7, headRefName: "release-plz-lockstep" }], { GH_REFUSES: "1" });
+  for (const stranger of [outside, { number: 4, headRefName: "release-plz-lockstep" }]) {
+    const unarmed = arm([stranger]);
+    assert.equal(unarmed.status, 0, unarmed.stderr);
+    assert.equal(unarmed.calls, "", "it armed a pull request not known to be this repository's");
+  }
+  const refused = arm(
+    [{ number: 7, headRefName: "release-plz-lockstep", isCrossRepository: false }],
+    { GH_REFUSES: "1" },
+  );
   assert.notEqual(refused.status, 0, "a refused auto-merge left the step green");
   assert.match(refused.stderr, /HTTP 422/);
 });

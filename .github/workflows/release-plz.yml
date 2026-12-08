@@ -145,7 +145,9 @@ jobs:
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.guard.outputs.enabled == 'true'
         env:
           GH_TOKEN: ${{ secrets.RELEASE_PLZ_TOKEN }}
+        # Local to this repository, where the composer selects by branch name alone: a fork's
+        # pull request can carry a `release-plz-` branch, and arming it would merge it unreviewed.
         run: |
-          pr="$(gh pr list --state open --json number,headRefName \
-            --jq 'map(select(.headRefName | startswith("release-plz-"))) | .[0].number // empty')"
+          pr="$(gh pr list --state open --json number,headRefName,isCrossRepository \
+            --jq 'map(select(.isCrossRepository == false and (.headRefName | startswith("release-plz-")))) | .[0].number // empty')"
           [ -z "$pr" ] || gh pr merge "$pr" --auto --squash
