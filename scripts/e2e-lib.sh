@@ -41,13 +41,18 @@ E2E_JUDGE_PLATFORM="claude-code"
 E2E_JUDGE_MODEL="${SKILLTEST_E2E_JUDGE_MODEL:-haiku}"
 
 # Repo root (this file lives in scripts/).
-e2e_repo_root() { cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd; }
+e2e_repo_root() {
+  local dir
+  dir="$(dirname "${BASH_SOURCE[0]}")" || fail "cannot take the directory of ${BASH_SOURCE[0]}; run the harness check from a complete checkout"
+  cd "$dir/.." || fail "cannot enter the repository root above $dir; run the harness check from a complete checkout"
+  pwd || fail "cannot read the repository root above $dir; run the harness check from a complete checkout"
+}
 
 # Resolve (building if needed) the skilltest binary. Honor SKILLTEST_BIN like the
 # plugin suites do, so CI can point at a prebuilt one and skip the rebuild.
 e2e_skilltest_bin() {
   local root
-  root="$(e2e_repo_root)"
+  root="$(e2e_repo_root)" || exit 1
   if [ -n "${SKILLTEST_BIN:-}" ]; then
     printf '%s' "$SKILLTEST_BIN"
     return
@@ -219,7 +224,7 @@ e2e_preflight() {
 e2e_run_smoke() {
   local id="$1"
   local root
-  root="$(e2e_repo_root)"
+  root="$(e2e_repo_root)" || exit 1
   local case_file="${2:-$root/tests/fixtures/live/cases/smoke.yaml}"
   local bin
   bin="$(e2e_skilltest_bin)"
@@ -276,7 +281,7 @@ e2e_assert_pass() {
 e2e_mock_phase() {
   local id="$1"
   local root
-  root="$(e2e_repo_root)"
+  root="$(e2e_repo_root)" || exit 1
   local case_file action
   case "$H_MOCK" in
     rewrite)

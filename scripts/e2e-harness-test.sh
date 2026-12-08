@@ -32,6 +32,7 @@ setup_failed() {
 # base: the coreutils the script reaches before a live call; tools: the doubles.
 mkdir -p "$work/base" "$work/tools" "$work/claude" || setup_failed "the PATH directories"
 ln -s "$(command -v dirname)" "$work/base/dirname" || setup_failed "the dirname link"
+# llmlint: ignore[e2e_not_mocked] These three are presence markers, not behavior doubles: the cases below stop at e2e-harness.sh's `command -v` preflight and its credential check, so none of them is ever executed, and the real subprocess under test (the script itself) runs unmodified. Putting the real oneharness and claude on PATH would turn the last case into a paid model call the gate must not make.
 for tool in oneharness jq; do
   printf '#!/bin/sh\nexit 0\n' >"$work/tools/$tool" || setup_failed "the $tool double"
 done
