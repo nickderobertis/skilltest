@@ -140,7 +140,10 @@ python3 schemas/share_python_models.py "$py_sdk/_stream.py" "$py_sdk/_report.py"
   exit 1
 }
 (enter_python_sdk && uv run --quiet ruff check --select I,F401 --fix --quiet "$py_sdk/_stream.py" &&
-  uv run --quiet ruff format --quiet "$py_sdk/_stream.py")
+  uv run --quiet ruff format --quiet "$py_sdk/_stream.py") || {
+  echo "gen-contract: tidying the imports of, or formatting, $py_sdk/_stream.py failed (ruff's error is above); fix what it names and run just gen-contract again" >&2
+  exit 1
+}
 
 # TypeScript: type declarations via json-schema-to-typescript (pinned in
 # bun.lock). Types only by design — the drift gate is what guarantees
