@@ -12,6 +12,7 @@ crates/skilltest-core/build.rs
 crates/skilltest-core/src/**
 package-lock.json
 plugins/pytest/pyproject.toml
+plugins/pytest/skilltest_pytest/**
 plugins/pytest/src/**
 plugins/vitest/!dist/tsconfig.build.tsbuildinfo
 plugins/vitest/dist
@@ -20,6 +21,7 @@ plugins/vitest/src/**
 pnpm-lock.yaml
 rust-toolchain.toml
 sdks/python/pyproject.toml
+sdks/python/skilltest_sdk/**
 sdks/python/src/**
 sdks/typescript/!dist/tsconfig.build.tsbuildinfo
 sdks/typescript/dist
