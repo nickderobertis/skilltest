@@ -7,7 +7,7 @@ contract into Pydantic models. No framework code — pytest support lives in
 
 <!-- llmlint: ignore-block[agents_md_durable_and_terse] Every project's AGENTS.md states what it proves, what it depends on and how to run it (AGENTS.md "Conventions"); these bullets are that required record for this project — the entry point a reader of this subtree needs — not a copy of its tests or targets. -->
 
-- **What it proves.** `bunx nx run skilltest-sdk:test` is the fast tier, no
+- **What it proves.** Its `test` target (`just test`) is the fast tier, no
   CLI: the case and mock builders (against the kitchen-sink golden), the error
   hierarchy against the contract and binary resolution. Its journeys through
   the built CLI and the host tools live in `skilltest-sdk-e2e`

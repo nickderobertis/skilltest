@@ -6,7 +6,7 @@ from the contract. No framework code — vitest support lives in `plugins/vitest
 
 <!-- llmlint: ignore-block[agents_md_durable_and_terse] Every project's AGENTS.md states what it proves, what it depends on and how to run it (AGENTS.md "Conventions"); these bullets are that required record for this project — the entry point a reader of this subtree needs — not a copy of its tests or targets. -->
 
-- **What it proves.** `bunx nx run @skill-test/sdk:test` is the fast tier, no
+- **What it proves.** Its `test` target (`just test`) is the fast tier, no
   CLI: the case and mock builders (against the kitchen-sink golden), error
   mapping, binary resolution and the carrier manifests. Its journeys through the
   built CLI live in `@skill-test/sdk-e2e` (`sdks/typescript-e2e`). `build`/`typecheck`

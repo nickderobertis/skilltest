@@ -12,7 +12,13 @@
 # Quiet on success, one line. On failure it names each untested script and the fix.
 set -euo pipefail
 
-repo="${1:-$(cd "$(dirname "$0")/.." && pwd)}"
+repo="${1:-}"
+if [ -z "$repo" ]; then
+  repo="$(cd "$(dirname "$0")/.." && pwd)" || {
+    echo "check-script-tests: cannot resolve the repository holding $0; pass the repository root as the first argument" >&2
+    exit 2
+  }
+fi
 git -C "$repo" rev-parse --git-dir >/dev/null 2>&1 || {
   echo "check-script-tests: $repo is not a git checkout; pass the repository root" >&2
   exit 2

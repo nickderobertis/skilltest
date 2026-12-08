@@ -6,7 +6,7 @@ of `*.skilltest.yaml` files as test items, built on — and re-exporting —
 
 <!-- llmlint: ignore-block[agents_md_durable_and_terse] Every project's AGENTS.md states what it proves, what it depends on and how to run it (AGENTS.md "Conventions"); these bullets are that required record for this project — the entry point a reader of this subtree needs — not a copy of its tests or targets. -->
 
-- **What it proves.** `bunx nx run skilltest-pytest:test` is the fast tier:
+- **What it proves.** Its `test` target (`just test`) is the fast tier:
   the publish step, the uv workspace's single lock (including that
   `scripts/set-version.sh` moves both members and the lock). Collection, a
   failing case's report against the built CLI and the built wheel's typing

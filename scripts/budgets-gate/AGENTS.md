@@ -8,5 +8,5 @@
 - Only `pool-maintenance/measure.sh` is stubbed (it builds the workspace twice;
   `pool-maintenance-measure-test` proves it). Stub any other measurement only
   for the same reason, and name the test that proves it instead.
-- Run it with `bunx nx run budgets-gate:test` (about a minute); it needs a
+- Run it with `just test-e2e` (its `test` target, about a minute); it needs a
   bootstrapped checkout, whose `node_modules` and `.venv` the copy links.
