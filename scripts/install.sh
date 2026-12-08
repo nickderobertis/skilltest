@@ -94,8 +94,9 @@ is_number() {
 }
 
 # The version becomes a path component of every download URL, so only the tag
-# grammar releases carry passes: `v`, three dot-separated numbers, then an
-# optional `-pre` or `+build` suffix of letters, digits, dots and hyphens.
+# grammar releases carry passes: `v`, three dot-separated numbers, then one
+# optional `-pre` or `+build` suffix of letters, digits, dots and hyphens
+# (.github/tests/release-workflows.test.mjs holds it to the release scripts').
 # $1 = the value, $2 = where it came from.
 require_release_tag() {
   tag_version="${1#v}"
@@ -107,9 +108,9 @@ require_release_tag() {
   tag_patch="${tag_after_major#*.}"
   if [ "$1" != "$tag_version" ] && [ "$tag_core" = "$tag_major.$tag_minor.$tag_patch" ] &&
     is_number "$tag_major" && is_number "$tag_minor" && is_number "$tag_patch"; then
-    case "$tag_suffix" in
-      '') return 0 ;;
-      [-+] | *[!0-9A-Za-z.+-]*) ;;
+    [ -n "$tag_suffix" ] || return 0
+    case "${tag_suffix#[-+]}" in
+      '' | *[!0-9A-Za-z.-]*) ;;
       *) return 0 ;;
     esac
   fi

@@ -214,7 +214,7 @@ grep -Fq "failed to download https://github.com/nickderobertis/skilltest/release
 
 # The version is a URL path component: anything that is not a release tag is
 # refused before a single fetch, whether the caller set it or the API returned it.
-for tag in ../../../evil/v1.2.3 1.2.3 'v1.2.3/../x' latest v1abc.2def.3ghi v1.2 v1.2.3.4 v1..3 v1.2.3- 'v1.2.3+a b'; do
+for tag in ../../../evil/v1.2.3 1.2.3 'v1.2.3/../x' latest v1abc.2def.3ghi v1.2 v1.2.3.4 v1..3 v1.2.3- v1.2.3++ v1.2.3-rc+b 'v1.2.3+a b'; do
   if install_on; then fail "the installer accepted SKILLTEST_VERSION=$tag, which is not a release tag; validate it in resolve_version"; fi
   grep -Fq "SKILLTEST_VERSION is \`$tag\`, which is not a release tag" "$work/out" ||
     fail "the installer refused SKILLTEST_VERSION=$tag without naming it as not a release tag; restore that message in scripts/install.sh"
