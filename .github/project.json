@@ -68,7 +68,7 @@
     "format": {
       "executor": "nx:run-commands",
       "options": {
-        "command": "uv run --no-sync shfmt -w .github/setup-screencomp.sh && uv run --no-sync ruff format .github/*.py"
+        "command": "uv run --no-sync shfmt -w .github/setup-screencomp.sh && uv run --no-sync ruff format .github/*.py && bunx biome format --write .github/*.mjs .github/tests/*.mjs .github/package.json .github/reusable-workflows.json .github/project.json"
       }
     }
   }

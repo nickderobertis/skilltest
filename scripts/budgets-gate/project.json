@@ -28,7 +28,7 @@
     "format": {
       "executor": "nx:run-commands",
       "options": {
-        "command": "uv run --no-sync shfmt -w scripts/budgets-gate/budgets-gate-test.sh"
+        "command": "uv run --no-sync shfmt -w scripts/budgets-gate/budgets-gate-test.sh && bunx biome format --write scripts/budgets-gate/project.json"
       }
     }
   }

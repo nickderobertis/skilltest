@@ -15,7 +15,7 @@
     "format": {
       "executor": "nx:run-commands",
       "options": {
-        "command": "uv run --no-sync shfmt -w scripts/*.sh && uv run --no-sync ruff format scripts/*.py"
+        "command": "uv run --no-sync shfmt -w scripts/*.sh && uv run --no-sync ruff format scripts/*.py && bunx biome format --write scripts/project.json"
       }
     },
     "lint": {
