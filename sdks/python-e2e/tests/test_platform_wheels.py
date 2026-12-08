@@ -29,7 +29,6 @@ from typing import NamedTuple
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-# The SDK whose packaging scripts and install proof these tests drive.
 PROJECT = REPO_ROOT / "sdks" / "python"
 # Every uv workspace member, so a scratch copy of the workspace resolves.
 MEMBERS = tuple(
