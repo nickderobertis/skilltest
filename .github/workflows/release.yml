@@ -1,12 +1,14 @@
 # Build, verify and publish everything a published GitHub Release ships. The Release that
 # fires this is the one release-plz.yml cut; creating one by hand is the supported fallback.
 #
+# llmlint: ignore-block[comments_earn_their_place] Composer-rendered header, kept as composed so a recompose stays a clean diff.
 # One build job per platform this repository releases, each natively on that platform's
 # runner and held to 30 minutes: it builds every artifact for its targets once, installs and
 # runs those exact files, publishes its platform's artifacts, then installs them back from the
 # registries on its own OS and runs them. The build jobs need nothing from one another.
 # `publish` waits for all of them, confirms the registries serve every platform's artifacts,
 # publishes the platform-independent ones and confirms those resolve too.
+# llmlint: ignore-end[comments_earn_their_place]
 # Local to this repository: build-windows cross-compiles aarch64-pc-windows-msvc, which its
 # x64 runner cannot run, and a build job reads its npm carrier back as served rather than
 # installing it: the SDK that loads it is `publish`'s to publish and install (docs/releasing.md).

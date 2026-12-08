@@ -1,4 +1,4 @@
-// llmlint: ignore-file[shell_test_tiers_stay_split, expensive_tests_stay_behind_their_own_edge] The version every manifest takes is the one the pinned release-plz proposes, observable only by running it over a scratch history, and this project's test target is where the release workflows' contract is held; the runs are deterministic and reach no service or model; this run's acceptance criterion places the version journey in this project's `test` target, and a pull request that touches none of its inputs replays it from the Nx cache.
+// llmlint: ignore-file[shell_test_tiers_stay_split, expensive_tests_stay_behind_their_own_edge] The version every manifest takes is the one the pinned release-plz proposes, observable only by running it over a scratch history, and this project's test target is where the release workflows' contract is held; the runs are deterministic and reach no service or model; a pull request that touches none of its inputs replays it from the Nx cache.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
@@ -419,6 +419,18 @@ test("a failed step names itself and moves nothing it has not finished", (t) => 
   assert.match(readOnly.stderr, /plugins\/vitest\/package\.json is missing or not writable/);
   assert.match(readOnly.stderr, /set-version\.sh could not move every manifest to /);
   copy.git("checkout", "--", ".");
+
+  // A pin set-version.sh's substitution no longer matches is named, though the file's own version moved.
+  const pytest = join(copy.dir, "plugins", "pytest", "pyproject.toml");
+  writeFileSync(pytest, readFileSync(pytest, "utf8").replace(/"(skilltest-sdk==[^"]*)"/, "'$1'"));
+  copy.git("commit", "--quiet", "--all", "-m", "chore: quote the pin another way");
+  const unpinned = copy.prepare();
+  assert.equal(unpinned.status, 1);
+  assert.match(
+    unpinned.stderr,
+    /plugins\/pytest\/pyproject\.toml does not carry a line matching '"skilltest-sdk==/,
+  );
+  copy.git("reset", "--quiet", "--hard", "HEAD~1");
 
   rmSync(join(copy.dir, "release-plz.toml"));
   copy.git("commit", "--quiet", "--all", "-m", "chore: drop the release configuration");

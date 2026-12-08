@@ -53,8 +53,8 @@ run() { # <description> <command...>
 
 # Set a manifest's version in place. perl -i only warns on a file it cannot
 # rewrite, so the file is checked before and the version read back after.
-rewrite() { # <file> <perl-substitution>
-  local file="$1" expr="$2"
+rewrite() { # <file> <perl-substitution> <the line it must leave, as a grep -E pattern>
+  local file="$1" expr="$2" left="$3"
   [ -w "$file" ] || {
     echo "error: $file is missing or not writable, so its version cannot be set; restore it with \`git checkout -- $file\`, then rerun set-version.sh $VERSION" >&2
     exit 1
@@ -63,34 +63,39 @@ rewrite() { # <file> <perl-substitution>
     echo "error: could not rewrite the version in $file; check that its directory is writable, then rerun set-version.sh $VERSION" >&2
     exit 1
   }
-  grep -Fq "\"$VERSION\"" "$file" || grep -Fq "==$VERSION\"" "$file" || {
-    echo "error: $file does not carry $VERSION after the rewrite; check that it still has the version line set-version.sh edits, then rerun set-version.sh $VERSION" >&2
+  grep -Eq -- "$left" "$file" || {
+    echo "error: $file does not carry a line matching '$left' after the rewrite; check that it still has the line set-version.sh edits, then rerun set-version.sh $VERSION" >&2
     exit 1
   }
 }
+# $VERSION as a grep -E literal: its dots, and a build suffix's plus, match only themselves.
+literal="${VERSION//./\\.}"
+literal="${literal//+/\\+}"
+toml_version="^version = \"$literal\""
+json_version="\"version\": \"$literal\""
 set_version='s/^version = "[^"]*"/version = "'"$VERSION"'"/'
 set_json_version='s/"version": "[^"]*"/"version": "'"$VERSION"'"/'
 
 # The internal skilltest-core pin moves with [workspace.package].version.
-rewrite Cargo.toml "$set_version"
-rewrite Cargo.toml 's{skilltest-core = \{ path = "crates/skilltest-core", version = "\K[^"]*}{'"$VERSION"'}'
+rewrite Cargo.toml "$set_version" "$toml_version"
+rewrite Cargo.toml 's{skilltest-core = \{ path = "crates/skilltest-core", version = "\K[^"]*}{'"$VERSION"'}' "skilltest-core = \{ path = \"crates/skilltest-core\", version = \"$literal\""
 run "refresh Cargo.lock" cargo update --quiet -p skilltest-core -p skilltest-cli
 
 # pytest's pin must move with the versions, or the published plugin resolves the
 # previous SDK. One workspace, so a single lock refresh covers both.
-rewrite sdks/python/pyproject.toml "$set_version"
-rewrite plugins/pytest/pyproject.toml "$set_version"
-rewrite plugins/pytest/pyproject.toml 's/"skilltest-sdk[^"]*"/"skilltest-sdk=='"$VERSION"'"/'
+rewrite sdks/python/pyproject.toml "$set_version" "$toml_version"
+rewrite plugins/pytest/pyproject.toml "$set_version" "$toml_version"
+rewrite plugins/pytest/pyproject.toml 's/"skilltest-sdk[^"]*"/"skilltest-sdk=='"$VERSION"'"/' "\"skilltest-sdk==$literal\""
 run "refresh uv.lock" uv lock --quiet
 
 # The platform packages (@skill-test/cli-<os>-<arch>) carry the binary; the SDK
 # pins them via `workspace:*`, so they must stay on the same version. The SDK's
 # `workspace:*` optional deps and vitest's `workspace:*` dep are left alone
 # (`bun pm pack` rewrites them to the version on publish).
-rewrite sdks/typescript/package.json "$set_json_version"
-rewrite plugins/vitest/package.json "$set_json_version"
+rewrite sdks/typescript/package.json "$set_json_version" "$json_version"
+rewrite plugins/vitest/package.json "$set_json_version" "$json_version"
 for pkg in sdks/typescript/platforms/*/package.json; do
-  rewrite "$pkg" "$set_json_version"
+  rewrite "$pkg" "$set_json_version" "$json_version"
 done
 
 # bun.lock records each workspace package's version but neither refreshes nor
