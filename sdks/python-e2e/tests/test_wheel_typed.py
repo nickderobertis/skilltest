@@ -10,8 +10,8 @@ dist.sh`` / ``build-python-wheel.sh`` do for ``publish.yml``) and read the zip:
 The pure ``py3-none-any`` wheel is the one built here (an empty ``_bin``); the
 platform wheels are that wheel retagged, so its marker is every wheel's marker.
 
-``skilltest_sdk/`` is partly generated (``scripts/gen-contract.sh`` owns the
-four ``_*.py`` models), so a second journey runs the real generator and shows
+``skilltest_sdk/`` is partly generated (``scripts/gen-contract.sh`` owns its
+generated ``_*.py`` models), so a second journey runs the real generator and shows
 it leaves the marker — and everything else it does not own — untouched.
 """
 
@@ -96,7 +96,7 @@ def _package_digest() -> dict[str, str]:
 
 
 def test_contract_regeneration_keeps_marker() -> None:
-    """Running the real generator (write mode) rewrites only the four models it
+    """Running the real generator (write mode) rewrites only the models it
     owns; the marker is outside that set and survives with the rest of the
     package byte-for-byte. Needs ``cargo``/``uv``/``bun`` like ``just
     bootstrap`` does; a missing toolchain fails loudly rather than skipping."""

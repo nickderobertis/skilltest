@@ -6,8 +6,8 @@ discovery, code-defined cases, a failing case's report (a child vitest run over
 `tests/failing`), mocks, stub sequences and the SDK re-export. A private bun
 workspace package depending on `@skill-test/vitest` (`workspace:*`).
 
-- Run: `bunx nx run @skill-test/vitest-e2e:test` (builds `skilltest-cli`, the
-  SDK and the plugin first).
+- Run: `just test-e2e` (the affected e2e projects; nx builds `skilltest-cli`,
+  the SDK and the plugin first).
 - Tests import the public `@skill-test/vitest` only; `vitest.config.ts`
   aliases both packages to source so its LCOV joins the plugin's own in the
   root project's `coverage-typescript` (95% over the union). The child run in

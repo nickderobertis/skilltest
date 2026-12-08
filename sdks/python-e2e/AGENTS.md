@@ -8,7 +8,7 @@ built wheel's typing marker, and that contract regeneration keeps it. A uv works
 publishes nothing (`package = false`) and depends on `skilltest-sdk`, so it
 runs against the installed workspace package.
 
-- Run: `bunx nx run skilltest-sdk-e2e:test` (builds `skilltest-cli` first;
+- Run: `just test-e2e` (the affected e2e projects; nx builds `skilltest-cli` first;
   `SKILLTEST_BIN`/`SKILLTEST_PROVIDER` point at `target/debug`).
 - Its `pytest --cov=skilltest_sdk` data joins the SDK's own in the root
   project's `coverage-python`, which holds the 95% bar over the union; never add

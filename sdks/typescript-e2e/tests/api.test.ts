@@ -121,7 +121,7 @@ describe("runSkill", () => {
     let seen = 0;
     for await (const _ev of stream) {
       seen++;
-      break; // abort after the first event
+      break;
     }
     expect(seen).toBe(1);
   });

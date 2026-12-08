@@ -1,3 +1,4 @@
+// llmlint: ignore-file[invalid_states_unrepresentable] These are the provider protocol's wire shapes, not domain types: each field is the JSON key docs/protocol.md fixes for third-party providers (`done` and `stop` are JSON booleans, ids and paths JSON strings), the requests are borrowed serialize-only views of values the core already validated, and the protocol may only change additively, so an enum or a newtype here would either change the wire or wrap a string the provider owns. The closed sets the wire does have (`op`, the judge `kind`) are enums.
 //! The wire types of the [`CommandProvider`](crate::CommandProvider) JSON-lines
 //! protocol — the public plug-in interface a custom provider implements
 //! (`docs/protocol.md` §2).

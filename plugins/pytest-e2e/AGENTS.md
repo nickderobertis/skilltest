@@ -7,7 +7,8 @@ wheel's typing marker (a real `uv build`). A uv workspace
 member that publishes nothing (`package = false`) and depends on
 `skilltest-pytest`.
 
-- Run: `bunx nx run skilltest-pytest-e2e:test` (builds `skilltest-cli` first).
+- Run: `just test-e2e` (the affected e2e projects; nx builds `skilltest-cli`
+  first).
 - Its `pytest --cov=skilltest_pytest` data (child pytest runs included, via
   `[tool.coverage.run] patch`) joins the plugin's own in the root project's
   `coverage-python`, which holds the 95% bar over the union.

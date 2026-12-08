@@ -193,7 +193,7 @@ describe("code-defined cases", () => {
       evals: [boolean("the reply reports `Everything up-to-date`"), called(push, { times: 1 })],
     });
     for await (const _ of stream) {
-      // drain
+      // `stream.report` is only set once the stream has been read to its end.
     }
     expect(stream.report?.passed).toBe(true);
     expect(push.callCount).toBe(1);
