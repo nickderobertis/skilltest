@@ -88,6 +88,30 @@ describe("binding", () => {
     expect(jobs.where({ retries: true }).callCount).toBe(0);
   });
 
+  it("gives a where() view none of its parent's name or declared criteria", () => {
+    const jobs = spy({ tool: "bash", name: "jobs" });
+    const call = { tool: "bash", action: "allow", input: { command: "jobctl run", retries: 3 } };
+    bindMocks([jobs], [run([call])]);
+    const view = jobs.where({ retries: 3 });
+    expect(jobs.mockName).toBe("jobs");
+    expect(view.mockName).toBeUndefined();
+    expect(view.matchSpec()).toEqual({});
+    expect(view.caseDecl("view")).toEqual({ name: "view", match: {} });
+    // A view rebinds to whatever calls it is handed, as it holds no criteria.
+    view.bind([
+      {
+        ...call,
+        tool: "read",
+        mock: null,
+        platform: "fake",
+        model: "m",
+        mocked: false,
+        command: null,
+      },
+    ]);
+    expect(view.callCount).toBe(1);
+  });
+
   it("refuses a run that reported no mock channel", () => {
     expect(() => bindMocks([spy({ tool: "bash" })], [run(null)])).toThrow(
       "reported no mock/spy observations",

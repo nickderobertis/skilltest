@@ -323,12 +323,26 @@ export class ToolSpy {
 }
 
 /** A `where()` view: already bound to the calls its parent's filter kept. It
- * carries the parent's criteria because a spy cannot be built without any. */
+ * is built from the parent's criteria, because a spy cannot be built without
+ * any, but declares none of them: a view is a filter over observed calls, not a
+ * spy a case can name or declare. */
 class ToolSpyView extends ToolSpy {
   constructor(criteria: MatchOptions, calls: ToolCall[], pool: ToolCall[]) {
     super(criteria);
     this.bound = calls;
     this.pool = pool;
+  }
+
+  override get mockName(): undefined {
+    return undefined;
+  }
+
+  override matchSpec(): MockMatch {
+    return {};
+  }
+
+  protected override matches(): boolean {
+    return true;
   }
 }
 
