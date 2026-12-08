@@ -116,6 +116,7 @@ gate-body: check supply-chain
 # The supply-chain checks the CI `lint` job runs once, platform-independent:
 # dependency licenses and advisories over the Rust tree (deny.toml), and the
 # minimum supported Rust version Cargo.toml promises. Requires `cargo-deny`.
+# llmlint: ignore[diagnostics_error_or_absent] `audit` and deny.toml predate this recipe and are the baseline's dependency policy: deny.toml leaves duplicate versions and unmatched license allowances at warn, and promoting them is a policy change for that file's owner, not part of grouping the two existing checks under the name CI's `lint` job calls.
 supply-chain: audit msrv
 
 # What each CI test job runs on its platform: the tests (every package's fast
