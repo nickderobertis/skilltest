@@ -30,9 +30,10 @@ branch=release-plz-lockstep
 
 open="$(gh pr list --state open --head "$branch" --json number --jq '.[0].number // empty')" ||
   fail "gh could not list the open pull requests of $branch (reason above)" "check GH_TOKEN and rerun"
-[ -z "$open" ] || grep -Eq '^[1-9][0-9]*$' <<<"$open" ||
+# `[[ =~ ]]` anchors the whole value, where grep would pass a value with one good line.
+[ -z "$open" ] || [[ "$open" =~ ^[1-9][0-9]*$ ]] ||
   fail "gh named '$open' as $branch's open pull request, not a number" "run \`gh pr list --head $branch\` and rerun once it answers"
-is_version() { grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' <<<"$1"; }
+is_version() { [[ "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; }
 
 case "$proposal" in
   "nx "*) version="${proposal#nx }" ;;

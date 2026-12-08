@@ -130,6 +130,16 @@ refuses "a release-plz proposal that is not a version" 2 "proposes 'latest', not
 clone "nx 0.1.1"
 refuses "a pull request gh does not number" 1 "gh named 'twelve' as release-plz-lockstep's open pull request, not a number" OPEN_PR=twelve
 [ -z "$(tip refs/heads/release-plz-lockstep)" ] || fail "it pushed a branch after gh named no pull-request number"
+# One good line does not make a value: each is held whole.
+clone "nx 0.1.1"
+refuses "a pull request gh numbers on one line of two" 1 "as release-plz-lockstep's open pull request, not a number" OPEN_PR=$'12\ninvalid'
+[ -z "$(tip refs/heads/release-plz-lockstep)" ] || fail "it pushed a branch after gh answered with two lines"
+clone $'nx 0.1.1\nlatest'
+refuses "a proposal with a version on one line of two" 2 "not X.Y.Z"
+[ -z "$(tip refs/heads/release-plz-lockstep)" ] || fail "it pushed a branch for a two-line proposal"
+clone $'release-plz 0.1.1\nlatest'
+refuses "a release-plz proposal with a version on one line of two" 2 "not X.Y.Z" OPEN_PR=12
+[ ! -s "$calls" ] || fail "it closed a pull request for a two-line proposal"
 clone "nx 0.1.2"
 refuses "a version CHANGELOG.md has no section for" 1 "CHANGELOG.md has no section for 0.1.2"
 [ ! -s "$calls" ] || fail "it opened a pull request with nothing to describe it"
