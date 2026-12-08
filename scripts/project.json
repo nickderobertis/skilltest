@@ -57,6 +57,7 @@
           "bash scripts/demo-gif-test.sh >/dev/null",
           "bash scripts/await-registry-install-test.sh >/dev/null",
           "bash scripts/setup-llmlint-test.sh >/dev/null",
+          "bash scripts/session-setup-test.sh >/dev/null",
           "bash scripts/screenshots-test.sh >/dev/null",
           "bash scripts/e2e-harness-test.sh >/dev/null",
           "bash scripts/actions-budget-figures-test.sh >/dev/null"
