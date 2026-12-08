@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Test of scripts/screenshots.sh's precondition, run as a subprocess: without the
+# Test of scripts/screenshots.sh's refusals, run as a subprocess: without the
 # pinned `freeze` renderer on PATH it refuses before building or writing
-# anything, and names the recipe that installs it. The capture itself renders
-# through Docker into the tracked baseline and is informational, never a gate
-# (screenshots/AGENTS.md), so it is not driven here.
+# anything, and names the recipe that installs it; and a scene whose command
+# exits with a status other than the one it captures is a failure showing that
+# command's error, never a screenshot. The real capture is informational, never
+# a gate (screenshots/AGENTS.md), so it is not driven here.
 #
 # Quiet on success, one line. On failure it names what the script did.
 set -euo pipefail
@@ -44,4 +45,20 @@ case "$out" in *"'freeze' not on PATH"*"just screenshots-tools"*) ;; *) fail "th
 [ ! -e "$work/cargo-ran" ] || fail "it built the CLI before refusing"
 [ ! -e "$work/out" ] || fail "it wrote $work/out before refusing"
 
-echo "screenshots-test: refuses without freeze before building or writing, naming just screenshots-tools"
+# A scratch checkout whose CLI double fails every command with status 7, behind a
+# `freeze` double that would render anything it is handed.
+repo="$work/repo"
+mkdir -p "$repo/scripts" "$repo/target/release" "$repo/screenshots/fixture" "$work/tools" || setup_failed "the scratch checkout"
+cp "$script" "$repo/scripts/screenshots.sh" || setup_failed "the script copy"
+printf '#!/bin/sh\necho "boom: the CLI broke" >&2\nexit 7\n' >"$repo/target/release/skilltest" || setup_failed "the CLI double"
+printf '#!/bin/sh\nexit 0\n' >"$repo/target/release/skilltest-fake-provider" || setup_failed "the provider double"
+printf '#!/bin/sh\ntouch "%s/freeze-ran"\n' "$work" >"$work/tools/freeze" || setup_failed "the freeze double"
+chmod +x "$repo/target/release/skilltest" "$repo/target/release/skilltest-fake-provider" "$work/tools/freeze" || setup_failed "the doubles"
+
+status=0
+out="$(SCREENSHOTS_NO_BUILD=1 SHOTS_OUT="$work/shots" PATH="$work/tools:$PATH" bash "$repo/scripts/screenshots.sh" 2>&1)" || status=$?
+[ "$status" -eq 1 ] || fail "with a CLI that exits 7 it exited $status, not 1: $out"
+case "$out" in *"scene 'run-human' exited 7, not the 1 it captures"*"boom: the CLI broke"*) ;; *) fail "the failure does not name the scene, its status and the command's error: $out" ;; esac
+[ ! -e "$work/freeze-ran" ] || fail "it rendered a screenshot of a broken capture"
+
+echo "screenshots-test: refuses without freeze before building or writing, and refuses a scene whose command exits unexpectedly"

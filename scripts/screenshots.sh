@@ -38,8 +38,14 @@
 # Requires `freeze` on PATH (install the pinned version with `just screenshots-tools`).
 set -euo pipefail
 
-repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-cd "$repo_root"
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)" || {
+  echo "screenshots: cannot resolve the repository root from ${BASH_SOURCE[0]}; run it from a complete checkout" >&2
+  exit 1
+}
+cd "$repo_root" || {
+  echo "screenshots: cannot enter $repo_root; check its permissions" >&2
+  exit 1
+}
 
 arch="$(uname -m)"
 case "$arch" in
@@ -108,10 +114,15 @@ freeze_flags=(
   --wrap 92
 )
 
-rm -rf "$SHOTS_OUT"
-mkdir -p "$SHOTS_OUT" "$docs_dir"
-tmp_state="$(mktemp -d)"
-trap 'rm -rf "$tmp_state"' EXIT
+if ! rm -rf "$SHOTS_OUT" || ! mkdir -p "$SHOTS_OUT" "$docs_dir"; then
+  echo "screenshots: cannot replace $SHOTS_OUT or create $docs_dir; check their permissions" >&2
+  exit 1
+fi
+tmp_state="$(mktemp -d)" || {
+  echo "screenshots: cannot create a temporary directory; check that \$TMPDIR is writable" >&2
+  exit 1
+}
+trap 'rm -rf "$tmp_state" || echo "screenshots: could not remove $tmp_state; delete it by hand" >&2' EXIT
 
 # captures.json identity is `name + JSON.stringify(toggles)`; entries collect one
 # "name|toggles|hash|image" record per rendered scene, sorted at the end.
@@ -123,19 +134,49 @@ entries=()
 render_scene() {
   local name="$1" toggles="$2" image="$3" src="$4"
   if [ ! -s "$src" ]; then
-    echo "screenshots: scene '$name' produced no output — cannot render." >&2
+    echo "screenshots: scene '$name' produced no output, so there is nothing to render; run its command from the '--- $name' section of scripts/screenshots.sh by hand to see why" >&2
     exit 1
   fi
   # `< /dev/null`: freeze reads stdin whenever it is not a character device (its
   # IsPipe check), so under CI's piped stdin it would ignore the file argument and
   # render empty input ("No input"). Pointing stdin at /dev/null (a char device)
   # forces it down the read-the-file path on every runner.
-  freeze "$src" "${freeze_flags[@]}" -o "$SHOTS_OUT/$image" </dev/null >&2
+  freeze "$src" "${freeze_flags[@]}" -o "$SHOTS_OUT/$image" </dev/null >&2 || {
+    echo "screenshots: freeze could not render scene '$name'; its error is above — check the pinned version with just screenshots-tools" >&2
+    exit 1
+  }
   local hash
-  hash="$(sha256 "$SHOTS_OUT/$image")"
+  if ! hash="$(sha256 "$SHOTS_OUT/$image")" || [ -z "$hash" ]; then
+    echo "screenshots: could not hash $SHOTS_OUT/$image; check that sha256sum or shasum is on PATH" >&2
+    exit 1
+  fi
   entries+=("$name|$toggles|$hash|$image")
   # The committed copies: same bytes, just outside the gitignored shots/ tree.
-  cp "$SHOTS_OUT/$image" "$docs_dir/$image"
+  cp "$SHOTS_OUT/$image" "$docs_dir/$image" || {
+    echo "screenshots: could not copy $image into $docs_dir; check its permissions" >&2
+    exit 1
+  }
+}
+
+# Run one scene's command from a directory, keeping the stream the scene shows.
+# $1 = scene, $2 = the exit status that scene is meant to show, $3 = out|err (the
+# stream to keep), $4 = the file to keep it in, $5 = the directory to run from.
+# Any other status is a broken capture, never a screenshot: it prints the other
+# stream, which holds the cause.
+capture() {
+  local scene="$1" want="$2" stream="$3" kept="$4" dir="$5" got=0
+  shift 5
+  local other="$tmp_state/$scene.other"
+  if [ "$stream" = out ]; then
+    (cd "$dir" && "$@") >"$kept" 2>"$other" || got=$?
+  else
+    (cd "$dir" && "$@") >"$other" 2>"$kept" || got=$?
+  fi
+  if [ "$got" -ne "$want" ]; then
+    echo "screenshots: scene '$scene' exited $got, not the $want it captures; the command's other stream follows — fix the fixture or the CLI, then rerun just screenshots" >&2
+    cat "$other" "$kept" >&2
+    exit 1
+  fi
 }
 
 # The fake provider stands in for the harness; `--platform`/`--model` are just
@@ -147,32 +188,35 @@ run_cmd=(
 )
 
 # --- run: the report, human (default) and json (the SDK contract) -------------
+# The directory run holds a failing case, so its report exits 1.
 out="$tmp_state/run-human.txt"
-(cd "$fixture" && "${run_cmd[@]}" cases) >"$out" 2>/dev/null || true
+capture run-human 1 out "$out" "$fixture" "${run_cmd[@]}" cases
 render_scene "run" '{"format":"human"}' "run-human.svg" "$out"
 
 out="$tmp_state/run-json.txt"
-(cd "$fixture" && "${run_cmd[@]}" cases/greets_by_name.yaml --format json) \
-  >"$out" 2>/dev/null || true
+capture run-json 0 out "$out" "$fixture" "${run_cmd[@]}" cases/greets_by_name.yaml --format json
 render_scene "run" '{"format":"json"}' "run-json.svg" "$out"
 
 # --- mocks: a stub + deny + spy run whose not_called eval catches a violation -
 out="$tmp_state/mocks.txt"
-(cd "$fixture" && "${run_cmd[@]}" mocks/guardrail.yaml) >"$out" 2>/dev/null || true
+capture mocks 1 out "$out" "$fixture" "${run_cmd[@]}" mocks/guardrail.yaml
 render_scene "mocks" "{}" "mocks.svg" "$out"
 
 # --- validate: a folder of skills, one missing its `description` --------------
 # Findings print to stderr; run from the fixture dir so the finding's skill path
 # is the stable relative `skills/broken`, not a per-checkout absolute path.
 out="$tmp_state/validate.txt"
-(cd "$fixture" && "$skilltest_bin" validate skills) >/dev/null 2>"$out" || true
+capture validate 1 err "$out" "$fixture" "$skilltest_bin" validate skills
 render_scene "validate" "{}" "validate.svg" "$out"
 
 # --- init: scaffold a starter project (in a clean dir so the paths are stable) -
 init_dir="$tmp_state/init"
-mkdir -p "$init_dir"
+mkdir -p "$init_dir" || {
+  echo "screenshots: cannot create $init_dir; check that \$TMPDIR is writable" >&2
+  exit 1
+}
 out="$tmp_state/init.txt"
-(cd "$init_dir" && "$skilltest_bin" init) >"$out" 2>/dev/null || true
+capture init 0 out "$out" "$init_dir" "$skilltest_bin" init
 render_scene "init" "{}" "init.svg" "$out"
 
 # Write captures.json, shots sorted by identity, schema 1, trailing newline — the
@@ -195,6 +239,9 @@ render_scene "init" "{}" "init.svg" "$out"
       "$name" "$toggles" "$hash" "$image" "$comma"
   done
   printf '  ]\n}\n'
-} >"$SHOTS_OUT/captures.json"
+} >"$SHOTS_OUT/captures.json" || {
+  echo "screenshots: could not write $SHOTS_OUT/captures.json; check its permissions" >&2
+  exit 1
+}
 
 echo "screenshots: wrote ${#entries[@]} shots to $SHOTS_OUT and docs/screenshots/" >&2

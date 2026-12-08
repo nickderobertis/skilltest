@@ -174,4 +174,4 @@ The `--format json` output of `run` and `validate` is a stable contract the
 SDKs parse; the SDK models are generated from the Rust types, so changing the
 shape means changing the types, running `just gen-contract`, and committing the
 regenerated artifacts behind a `feat!:`/`BREAKING CHANGE` commit so the lockstep
-version moves (see "Output contract" in [schema.md](schema.md)).
+version moves.

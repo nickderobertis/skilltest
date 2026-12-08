@@ -14,27 +14,12 @@ built CLI — so the captured text is genuine CLI output; only the model is fake
 (no harness, no network, no cost). Each scene is rendered to an SVG by
 [`freeze`](https://github.com/charmbracelet/freeze).
 
-One shot per command, so the gallery documents the whole CLI surface:
-
-- `run` — the report, with a `format` toggle the gallery flips between the two
-  output formats:
-  - `human` — the default report: a directory run of `fixture/cases/` (`skilltest
-    run cases`), with two passing cases, one failing case whose failing eval is
-    itemized, and the `N/M runs passed` summary.
-  - `json` — the `--format json` machine report for a single case: the stable
-    contract the SDKs are generated from (summary, per-run evals with their
-    `detail`/`reason`, and the transcript).
-- `mocks` — a `run` of `fixture/mocks/guardrail.yaml`, which `stub`s the skill's
-  real `git push`, `deny`s any `rm -rf`, and asserts on the calls with the
-  deterministic `called`/`not_called` evals. The deployer skill really attempts
-  `rm -rf`, so `not_called` catches it — the scene shows a violated call
-  expectation reported (with the observed calls), never a vacuous pass.
-- `validate` — `skilltest validate skills` over `fixture/skills/`, one of which
-  (`broken`) is missing its frontmatter `description`, so the scene shows a real
-  `INVALID` finding + the `FAIL  N validation finding(s)` tally (captured from
-  stderr, where findings print).
-- `init` — `skilltest init` scaffolding a starter project (the `created …` lines
-  and the next-step hints).
+One shot per command (`run`, with a `format` toggle between the human and JSON
+reports, then `mocks`, `validate` and `init`), so the gallery documents the whole
+CLI surface. Every scene shows a real outcome, never a vacuous pass: the `run`
+fixture holds a failing case, the `mocks` skill really attempts the denied call,
+and one `validate` skill is broken. The script therefore expects each scene's
+exit status and refuses any other.
 
 skilltest's human output is **plain text** (no ANSI colour, no `--color` flag),
 so every scene renders the same way (`freeze --language ansi` on plain text). The
@@ -93,24 +78,11 @@ the SVGs it is **not** hash-gated (a GIF isn't byte-reproducible across Pillow
 versions), so it is regenerated on demand (`just screenshots-gif`) and committed.
 Regenerate it when the run/report format changes (`crates/skilltest-core/src/report.rs`).
 
-## Commands
-
-- `just screenshots-tools` — install the pinned `freeze` (needs Go). screencomp
-  is installed separately (see its README); CI installs both itself.
-- `just screenshots` — capture (builds the release binaries, writes the shots +
-  the README copies). Quiet on success.
-- `just screenshots-gif` — regenerate the animated demo GIF (needs Python 3 +
-  Pillow). Builds the release binaries, then writes `docs/screenshots/demo.gif`.
-- `just screenshots-bless` — after an **intended** output change, recapture and
-  refresh `shots/baseline/<arch>.json`. Commit it alongside `docs/screenshots/`.
-
 ## The strict gate
 
-CI (`fail-on-drift: true`) fails when a capture diverges from the committed
-baseline. Ordinary Git pushes do not capture or classify screenshots. For local
-visual review, run
-`screencomp gallery --input shots/current --output shots/review` and open
-`shots/review/index.html`.
+CI (`fail-on-drift: true`) fails when a capture diverges from the canonical
+gallery; ordinary Git pushes capture nothing. screencomp is installed
+separately from `just screenshots-tools` (see its README); CI installs both.
 
 ## Changing the screenshots
 
