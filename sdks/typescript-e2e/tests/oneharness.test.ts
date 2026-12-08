@@ -6,10 +6,10 @@
  * proven against the real seam — rules compile, `--mocks` delivery, the real
  * `oneharness mock` responder, the spy JSONL, and binding.
  *
- * oneharness now ships as the SDK's `oneharness-cli` dependency, so under an
- * installed workspace these run against the bundled launcher (resolved by
- * {@link bundledOneharness}). Still skipped (not failed) when it is not
- * resolvable, e.g. a checkout without `bun install`.
+ * oneharness ships as the SDK's `oneharness-cli` dependency, so under an
+ * installed workspace these run against its native binary for this host
+ * (resolved by {@link bundledOneharness}). Still skipped (not failed) when it
+ * is not resolvable, e.g. a checkout without `bun install`.
  */
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

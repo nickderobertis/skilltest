@@ -6,6 +6,8 @@
 # installs from a release offering either checksum name scripts/release-checksums.txt
 # declares on its own (v0.1.0-v0.13.0 carry only skilltest-<target>.sha256),
 # refuses one offering neither, and refuses a wrong checksum under either name.
+# It also stops, naming the fix, on an archive tar cannot unpack and on an
+# install directory it cannot create or write the binary into.
 #
 # Quiet on success, one line. On failure it prints what the installer said.
 set -euo pipefail
@@ -100,10 +102,11 @@ EOF
   chmod +x "$bin/uname" "$bin/sysctl" "$bin/curl" || fail "could not make the host doubles in $bin executable; check that $work is on a filesystem that honors chmod, or run this test from a POSIX checkout"
 }
 
-# Runs the installer on the host host() last set up, into a fresh directory.
+# Runs the installer on the host host() last set up, into a fresh directory
+# (or into $into, as the caller prepared it).
 install_on() {
   { : >"$work/out" && : >"$work/fetched" && rm -rf "$work/dest"; } || fail "could not reset $work; check that it is writable"
-  PATH="$bin:$PATH" SKILLTEST_VERSION="${tag:-v1.2.3}" SKILLTEST_INSTALL_DIR="$work/dest" sh scripts/install.sh >"$work/out" 2>&1
+  PATH="$bin:$PATH" SKILLTEST_VERSION="${tag:-v1.2.3}" SKILLTEST_INSTALL_DIR="${into:-$work/dest}" sh scripts/install.sh >"$work/out" 2>&1
 }
 
 # $1 = what the host is, $2 = the target it must install, $3.. = host().
@@ -172,6 +175,38 @@ if install_on; then fail "the installer installed from a release offering no che
 grep -Fq "neither checksum ${names[0]} nor ${names[1]}" "$work/out" ||
   fail "the installer refused a release with no checksum without naming the checksum it looked for; restore that message in scripts/install.sh"
 [ ! -e "$work/dest/skilltest" ] || fail "the installer placed an unverified binary from a release offering no checksum"
+
+# An archive its checksum matches but tar cannot unpack: a truncated upload
+# the release checksummed as it was.
+tag=v0.3.0
+mkdir -p "$work/release/$tag" || fail "could not create $work/release/$tag; check that $work is writable"
+(cd "$work/release/$tag" && printf 'not a gzip stream\n' >"skilltest-$target.tar.gz" &&
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum "skilltest-$target.tar.gz"; else shasum -a 256 "skilltest-$target.tar.gz"; fi >"${names[0]}") ||
+  fail "could not publish an unextractable archive with its checksum; check that $work is writable"
+if install_on; then fail "the installer succeeded on an archive tar cannot unpack; stop on a failed extraction in scripts/install.sh"; fi
+grep -Fq "could not unpack skilltest-$target.tar.gz from release $tag" "$work/out" ||
+  fail "the installer failed on an unextractable archive without naming it; restore the unpack message in scripts/install.sh"
+[ ! -e "$work/dest/skilltest" ] || fail "the installer placed a binary from an archive it could not unpack"
 unset tag
 
-echo "install-test: install.sh installs on Linux and Apple Silicon macOS from either checksum name, refuses a missing or wrong checksum, and refuses Intel macOS before downloading"
+# An install directory that cannot be created: a regular file is in its way.
+: >"$work/blocker" || fail "could not write $work/blocker; check that $work is writable"
+into="$work/blocker/bin"
+if install_on; then fail "the installer succeeded into $into, under a regular file; stop when the install directory cannot be created"; fi
+grep -Fq "could not create $into; set SKILLTEST_INSTALL_DIR to a writable directory" "$work/out" ||
+  fail "the installer could not create its install directory without naming SKILLTEST_INSTALL_DIR; restore that message in scripts/install.sh"
+
+# An install directory the binary cannot be written into: read-only, or, for
+# a user modes do not bind (root), a directory standing where the binary goes.
+into="$work/readonly"
+{ mkdir -p "$into" && chmod 0555 "$into"; } || fail "could not prepare a read-only $into; check that $work honors chmod"
+if (: >"$into/probe") 2>/dev/null; then
+  { rm -f "$into/probe" && mkdir -p "$into/skilltest/skilltest"; } || fail "could not block $into/skilltest with a directory; check that $work is writable"
+fi
+if install_on; then fail "the installer succeeded into $into, which it cannot write the binary into; stop when both install and its cp fallback fail"; fi
+grep -Fq "could not write $into/skilltest; set SKILLTEST_INSTALL_DIR to a writable directory" "$work/out" ||
+  fail "the installer could not write its binary without naming SKILLTEST_INSTALL_DIR; restore that message in scripts/install.sh"
+chmod 0755 "$into" || fail "could not make $into writable again; delete $work by hand"
+unset into
+
+echo "install-test: install.sh installs on Linux and Apple Silicon macOS from either checksum name, refuses a missing or wrong checksum or an archive or install directory it cannot use, and refuses Intel macOS before downloading"

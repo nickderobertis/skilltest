@@ -37,6 +37,7 @@ cat >"$work/bin/gh" <<DOUBLE || setup_failed "the gh double"
 #!/usr/bin/env bash
 # Any copy, checksum or write that fails here fails the download, as gh would.
 set -euo pipefail
+refuse() { echo "gh double: could not \$1; check that $work and the download directory are writable" >&2; exit 1; }
 dir=""; patterns=()
 while [ \$# -gt 0 ]; do
   case "\$1" in
@@ -47,11 +48,11 @@ while [ \$# -gt 0 ]; do
 done
 for pattern in "\${patterns[@]}"; do
   case "\$pattern" in
-    *.tar.gz) cp "$work/asset.tar.gz" "\$dir/\$pattern" ;;
+    *.tar.gz) cp "$work/asset.tar.gz" "\$dir/\$pattern" || refuse "copy the archive to \$dir/\$pattern" ;;
     *.sha256)
-      sum="\$(sha256sum "$work/asset.tar.gz" 2>/dev/null || shasum -a 256 "$work/asset.tar.gz")"
+      sum="\$(sha256sum "$work/asset.tar.gz" 2>/dev/null || shasum -a 256 "$work/asset.tar.gz")" || refuse "checksum $work/asset.tar.gz"
       [ -z "\${CORRUPT:-}" ] || sum="0000\${sum#????}"
-      echo "\$sum" >"\$dir/\$pattern" ;;
+      echo "\$sum" >"\$dir/\$pattern" || refuse "write \$dir/\$pattern" ;;
   esac
 done
 DOUBLE

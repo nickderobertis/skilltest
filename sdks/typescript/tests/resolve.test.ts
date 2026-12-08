@@ -103,7 +103,7 @@ describe("oneharness resolution", () => {
     expect(bin).toContain("@oneharness");
   });
 
-  it("points SKILLTEST_ONEHARNESS_BIN at the bundled launcher when unset", () => {
+  it("points SKILLTEST_ONEHARNESS_BIN at the bundled native binary when unset", () => {
     delete process.env[ENV_ONEHARNESS_BIN];
     expect(childEnv()[ENV_ONEHARNESS_BIN]).toBe(bundledOneharness());
   });
