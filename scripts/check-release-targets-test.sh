@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# llmlint: ignore-file[new_code_lands_in_a_project] tests scripts/check-release-targets.sh, repo-level release glue that belongs to no Nx package; run workspace-wide from `just check` (AGENTS.md: scripts/*.sh are orchestrator-independent glue).
 # Test of scripts/check-release-targets.sh on a staged copy of what it reads: it
 # must be green unmodified, or no red means anything, and red naming the drift
 # on each way the declaration and scripts/release.sh can disagree, since a gate nobody

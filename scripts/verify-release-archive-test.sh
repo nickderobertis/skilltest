@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# llmlint: ignore-file[new_code_lands_in_a_project] tests scripts/verify-release-archive.sh, repo-level release glue that belongs to no Nx package; run workspace-wide from `just check` (AGENTS.md: scripts/*.sh are orchestrator-independent glue).
 # Test of scripts/verify-release-archive.sh on archives packed here the way
 # the stager packs them (binary at the root, every checksum name
 # scripts/release-checksums.txt declares beside it), from a stand-in binary:

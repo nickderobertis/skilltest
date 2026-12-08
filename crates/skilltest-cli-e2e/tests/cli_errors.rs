@@ -54,7 +54,7 @@ fn script(dir: &std::path::Path, name: &str, body: &str) -> PathBuf {
     path
 }
 
-// llmlint: ignore-block[e2e_not_mocked] A wire-format stub of `oneharness`, a separately published CLI, not a reproduction of it: it tests skilltest's own handling of its output (each classified `failure_kind`). The real binary is proven by crates/skilltest-oneharness-e2e/tests/oneharness_integration.rs (`just test-oneharness`, e2e-claude.yml) and ci.yml's `live-*` jobs.
+// llmlint: ignore-block[e2e_not_mocked] A wire-format stub of `oneharness`, a separately published CLI, not a reproduction of it: it tests skilltest's own handling of its output (each classified `failure_kind`). The real binary is proven by crates/skilltest-oneharness-e2e/tests/oneharness_integration.rs (`just test-oneharness`, e2e-claude.yml) and the `e2e-*` workflows.
 /// A fake `oneharness` that emits a single result with the given `failure_kind`,
 /// so the CLI's classified-error hint for that kind is exercised end to end.
 fn fake_oneharness(dir: &std::path::Path, failure_kind: &str) -> PathBuf {
@@ -69,7 +69,7 @@ fn fake_oneharness(dir: &std::path::Path, failure_kind: &str) -> PathBuf {
 }
 // llmlint: ignore-end[e2e_not_mocked]
 
-// llmlint: ignore-block[e2e_not_mocked] A wire-format stub of `oneharness`, a separately published CLI, not a reproduction of it: it tests skilltest's own handling of its output (a failed `--stream` result). The real binary is proven by crates/skilltest-oneharness-e2e/tests/oneharness_integration.rs (`just test-oneharness`, e2e-claude.yml) and ci.yml's `live-*` jobs.
+// llmlint: ignore-block[e2e_not_mocked] A wire-format stub of `oneharness`, a separately published CLI, not a reproduction of it: it tests skilltest's own handling of its output (a failed `--stream` result). The real binary is proven by crates/skilltest-oneharness-e2e/tests/oneharness_integration.rs (`just test-oneharness`, e2e-claude.yml) and the `e2e-*` workflows.
 /// A fake `oneharness` speaking the `run --stream` NDJSON protocol: a single
 /// terminal `{"type":"result","report":{…}}` line whose result has the given
 /// `status` (no `failure_kind`), so the streaming pipeline's failure path is
@@ -86,7 +86,7 @@ fn fake_oneharness_stream(dir: &std::path::Path, status: &str) -> PathBuf {
 }
 // llmlint: ignore-end[e2e_not_mocked]
 
-// llmlint: ignore-block[e2e_not_mocked] Fakes only the paid model boundary: `skilltest-fake-provider` speaks the real `CommandProvider` protocol in place of a model. ci.yml's `live-*` jobs (live/claude, live/harness/<id>) drive the real one; see docs/e2e.md.
+// llmlint: ignore-block[e2e_not_mocked] Fakes only the paid model boundary: `skilltest-fake-provider` speaks the real `CommandProvider` protocol in place of a model. The `e2e-*` workflows (live/claude, live/harness/<id>) drive the real one; see docs/e2e.md.
 fn run_passing_case(extra: &[&str]) -> Output {
     let mut cmd = Command::new(skilltest());
     cmd.arg("run")
@@ -276,7 +276,7 @@ fn json_stream_provider_error_emits_a_classified_terminal_line() {
     assert_eq!(obj["error"]["kind"], "timeout");
 }
 
-// llmlint: ignore-block[e2e_not_mocked] A replay of `oneharness`, a separately published CLI, not a reproduction of it: each skill turn is a result the real binary wrote (tests/fixtures/oneharness/results), so the subject is skilltest's own reading of that output. The real binary is proven by crates/skilltest-oneharness-e2e/tests/oneharness_integration.rs (`just test-oneharness`, e2e-claude.yml) and ci.yml's `live-*` jobs.
+// llmlint: ignore-block[e2e_not_mocked] A replay of `oneharness`, a separately published CLI, not a reproduction of it: each skill turn is a result the real binary wrote (tests/fixtures/oneharness/results), so the subject is skilltest's own reading of that output. The real binary is proven by crates/skilltest-oneharness-e2e/tests/oneharness_integration.rs (`just test-oneharness`, e2e-claude.yml) and the `e2e-*` workflows.
 /// Run the greeter case against an `oneharness` that answers the skill turn
 /// with `report` (a whole run report) and exits `exit`, and any judge call
 /// with a passing verdict.
@@ -604,7 +604,7 @@ fn api_judge_reads_text_blocks_and_refuses_one_without_text() {
     );
 }
 
-// llmlint: ignore-block[e2e_not_mocked] A wire-format stub of `oneharness`, a separately published CLI, not a reproduction of it: it tests skilltest's own reading of the spy log oneharness appends to `--spy-file`. The real hook and log are proven by crates/skilltest-oneharness-e2e/tests/oneharness_integration.rs (`just test-oneharness`, e2e-claude.yml) and ci.yml's `live-*` jobs.
+// llmlint: ignore-block[e2e_not_mocked] A wire-format stub of `oneharness`, a separately published CLI, not a reproduction of it: it tests skilltest's own reading of the spy log oneharness appends to `--spy-file`. The real hook and log are proven by crates/skilltest-oneharness-e2e/tests/oneharness_integration.rs (`just test-oneharness`, e2e-claude.yml) and the `e2e-*` workflows.
 /// Run a spied case against an `oneharness` that logs one tool call with the
 /// given verdict to its `--spy-file`.
 fn run_with_spy_log_verdict(action: &str) -> Output {

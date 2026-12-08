@@ -364,9 +364,8 @@ function raiseForStatus(result: Captured): void {
 }
 
 // The cast is sound by construction: the SDK's types are generated from the
-// CLI's own JSON Schemas and the contract drift gate (`just gen-contract
-// --check` in CI) fails when they diverge, so the shape is not re-validated
-// here at runtime.
+// CLI's own JSON Schemas and the contract drift gate (`just contract-check`)
+// fails when they diverge, so the shape is not re-validated here at runtime.
 function parse<T>(stdout: string): T {
   try {
     return JSON.parse(stdout) as T;

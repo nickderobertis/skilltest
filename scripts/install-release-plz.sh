@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# llmlint: ignore-file[new_code_lands_in_a_project] repo-level setup glue that belongs to no Nx package; `just bootstrap` runs it (AGENTS.md: scripts/*.sh are orchestrator-independent glue).
 # Prints the path of the release-plz .github/ci-tool-versions pins, installing
 # it into this clone unless PATH already has that version (as in
 # release-plz.yml), so `just release-version` and its test drive the pinned

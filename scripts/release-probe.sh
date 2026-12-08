@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# llmlint: ignore-file[new_code_lands_in_a_project] the probe onevcs runs by the path release-targets.toml declares, from the repository root, standalone under env -i; it is repo-level release glue that belongs to no Nx package (AGENTS.md: scripts/*.sh are orchestrator-independent glue).
 # What a registry currently serves for one artifact this repository releases.
 #
 # A consumer sequencing work across repositories needs to know when a change has

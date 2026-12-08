@@ -91,7 +91,7 @@ it("re-exports the kind-specific provider error and throws it", async () => {
   // without importing the SDK: the error surface rides the one-dependency
   // re-export, and a provider failure through the plugin's runSkill throws it.
   const dir = mkdtempSync(join(tmpdir(), "skilltest-vitest-err-"));
-  // llmlint: ignore-block[e2e_not_mocked] A wire-format stub of `oneharness`, a separately published CLI, not a reproduction of it: it tests the SDK's own handling of that output through the real built CLI. The real binary is proven by crates/skilltest-oneharness-e2e (`just test-oneharness`) and ci.yml's `live-*` jobs.
+  // llmlint: ignore-block[e2e_not_mocked] A wire-format stub of `oneharness`, a separately published CLI, not a reproduction of it: it tests the SDK's own handling of that output through the real built CLI. The real binary is proven by crates/skilltest-oneharness-e2e (`just test-oneharness`) and the `e2e-*` workflows.
   const oh = join(dir, "oneharness");
   writeFileSync(
     oh,

@@ -41,7 +41,7 @@ fn journey_with_environment(
         json!({"results": if result.is_array() {result} else {json!([result])}}).to_string(),
     )
     .unwrap();
-    // llmlint: ignore-block[e2e_not_mocked] A wire-format stub of `oneharness`, a separately published CLI, not a reproduction of it: it tests skilltest's own handling of its output (the judge's structured verdict and the schema file it was handed). The real binary is proven by crates/skilltest-oneharness-e2e/tests/oneharness_integration.rs (`just test-oneharness`, e2e-claude.yml) and ci.yml's `live-*` jobs.
+    // llmlint: ignore-block[e2e_not_mocked] A wire-format stub of `oneharness`, a separately published CLI, not a reproduction of it: it tests skilltest's own handling of its output (the judge's structured verdict and the schema file it was handed). The real binary is proven by crates/skilltest-oneharness-e2e/tests/oneharness_integration.rs (`just test-oneharness`, e2e-claude.yml) and the `e2e-*` workflows.
     let boundary = scratch.0.join("oneharness");
     std::fs::write(
         &boundary,
@@ -172,7 +172,7 @@ fn malformed_wrong_type_and_failed_status_remain_provider_errors() {
 #[test]
 fn ordered_layers_and_role_defaults_reach_the_provider_boundary() {
     let scratch = Scratch::new();
-    // llmlint: ignore-block[e2e_not_mocked] A wire-format stub of `oneharness`, a separately published CLI, not a reproduction of it: it tests skilltest's own argv (which config layer reaches the provider boundary). The real binary is proven by crates/skilltest-oneharness-e2e/tests/oneharness_integration.rs (`just test-oneharness`, e2e-claude.yml) and ci.yml's `live-*` jobs.
+    // llmlint: ignore-block[e2e_not_mocked] A wire-format stub of `oneharness`, a separately published CLI, not a reproduction of it: it tests skilltest's own argv (which config layer reaches the provider boundary). The real binary is proven by crates/skilltest-oneharness-e2e/tests/oneharness_integration.rs (`just test-oneharness`, e2e-claude.yml) and the `e2e-*` workflows.
     let boundary = scratch.0.join("oneharness");
     let log = scratch.0.join("argv");
     std::fs::write(&boundary, r#"#!/bin/sh

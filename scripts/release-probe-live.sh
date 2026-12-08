@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# llmlint: ignore-file[new_code_lands_in_a_project] repo-level release glue beside scripts/release-probe.sh, which onevcs runs by its declared path from the repository root; it belongs to no Nx package (AGENTS.md: scripts/*.sh are orchestrator-independent glue).
 #
 # Live drift alarm for scripts/release-probe.sh: drives it against the REAL
 # crates.io, PyPI and npm for every [[target]] in release-targets.toml, the way

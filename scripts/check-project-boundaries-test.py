@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# llmlint: ignore-file[new_code_lands_in_a_project] tests scripts/check-project-boundaries.py, a repo-level gate that belongs to no single Nx project; run workspace-wide from `just boundaries-check` (AGENTS.md: scripts/* are orchestrator-independent glue).
 """Test of scripts/check-project-boundaries.py, driven as a subprocess.
 
 A gate nobody has watched fail is not known to work, so this runs the checker

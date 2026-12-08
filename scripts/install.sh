@@ -12,12 +12,11 @@
 # checksum, and installs the binary. Supports Linux on x86_64/aarch64 and
 # Apple Silicon macOS; Intel macOS is no longer supported and is refused.
 
+# llmlint: ignore-block[robust_shell] End users pipe this into whatever `sh` they have, and POSIX sh before the 2024 edition has no pipefail (dash before 0.5.12 exits on the option). It is enabled where the shell has it, and no step depends on it: nothing here parses a download through a pipeline.
 set -eu
-# pipefail is not in every POSIX sh this is piped into (dash before 0.5.12), so
-# it is enabled where the shell has it and no step below depends on it: nothing
-# here parses a download through a pipeline.
 # shellcheck disable=SC3040 # probed in a subshell first, so a shell without the option skips it
 if (set -o pipefail) 2>/dev/null; then set -o pipefail; fi
+# llmlint: ignore-end[robust_shell]
 
 REPO="nickderobertis/skilltest"
 BIN="skilltest"
@@ -144,10 +143,12 @@ main() {
   base="https://github.com/$REPO/releases/download/$version"
   url="$base/$asset"
 
+  # llmlint: ignore-block[tool_output_is_signal] The three lines are what a dry run is asked for — the target, version and URL an install would use — not a success note; an install itself prints one line.
   if [ -n "${SKILLTEST_DRY_RUN:-}" ]; then
     printf 'target:  %s\nversion: %s\nurl:     %s\n' "$target" "$version" "$url"
     exit 0
   fi
+  # llmlint: ignore-end[tool_output_is_signal]
 
   tmp="$(mktemp -d)" || err "could not create a scratch directory; check that \$TMPDIR (or /tmp) is writable and has space, then run the installer again"
   trap 'rm -rf "$tmp" || printf "install.sh: could not remove %s; delete it by hand\n" "$tmp" >&2' EXIT

@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# llmlint: ignore-file[new_code_lands_in_a_project] tests scripts/release-probe.sh, repo-level release glue that belongs to no Nx package; run workspace-wide from `just check` (AGENTS.md: scripts/*.sh are orchestrator-independent glue).
 # llmlint: ignore-file[contracts_have_one_source_or_a_drift_gate] Every response body here is an offline copy of a live registry's shape (crates.io, PyPI, npm), whose authority is the registry itself and publishes no schema an offline gate could read (AGENTS.md: no network in `just check`); scripts/release-probe-live.sh (`just release-probe-live`) is the reconciliation, and this file drives that script too.
 # Offline test of scripts/release-probe.sh. Every declared target must answer a
 # version and a 404's empty answer; anything uncertain must exit non-zero with

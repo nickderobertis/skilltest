@@ -3,7 +3,6 @@
 # requires-python = ">=3.11"
 # dependencies = ["pyyaml==6.0.2"]
 # ///
-# llmlint: ignore-file[new_code_lands_in_a_project] tests scripts/check-workflow-routing.py, a repo-level gate that belongs to no Nx project; run workspace-wide from `just workflows-check` (AGENTS.md: scripts/* are orchestrator-independent glue).
 """Test of scripts/check-workflow-routing.py, driven as a subprocess.
 
 The checker's own mutations prove its routing assertions can fail; this proves
