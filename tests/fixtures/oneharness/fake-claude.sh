@@ -253,10 +253,20 @@ while IFS= read -r line; do
     # Exactly how claude-code invokes a command hook: the event JSON on
     # stdin, the command through the shell. The hook (oneharness mock)
     # appends to the spy log and prints a verdict or nothing.
-    verdict="$(printf '%s' "$event" | sh -c "$hook" 2>/dev/null || true)"
+    verdict="$(printf '%s' "$event" | sh -c "$hook")" || {
+      echo "fake-claude: the PreToolUse hook failed on the $name call (its error is above); run it by hand with a hook event on stdin: $hook" >&2
+      exit 1
+    }
   fi
 
-  decision="$(jq -r '.hookSpecificOutput.permissionDecision // empty' <<<"$verdict" 2>/dev/null || true)"
+  # No verdict (the hook printed nothing) lets the call through.
+  decision=""
+  if [ -n "$verdict" ]; then
+    decision="$(jq -r '.hookSpecificOutput.permissionDecision // empty' <<<"$verdict")" || {
+      echo "fake-claude: the PreToolUse hook's verdict on the $name call is not JSON: $verdict; run the hook by hand to see what it prints: $hook" >&2
+      exit 1
+    }
+  fi
   final_input="$(jq -cn --arg c "$command" '{command:$c}')"
   if [ "$decision" = "deny" ]; then
     reason="$(jq -r '.hookSpecificOutput.permissionDecisionReason // "denied"' <<<"$verdict")"

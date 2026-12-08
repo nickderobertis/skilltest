@@ -205,7 +205,8 @@ e2e_preflight() {
   local id="$1"
   command -v oneharness >/dev/null 2>&1 ||
     skip "\`oneharness\` not on PATH — install it: scripts/install-oneharness.sh"
-  command -v jq >/dev/null 2>&1 || fail "this check needs \`jq\` to read the JSON report"
+  command -v jq >/dev/null 2>&1 ||
+    fail "this check needs \`jq\` to read the JSON report — install it (https://jqlang.org/download/) and re-run"
   command -v "$H_BIN" >/dev/null 2>&1 ||
     skip "\`$H_BIN\` (the $id CLI) not on PATH — install it to run this check"
   if [ "$H_DRIVABLE" -ne 1 ]; then
@@ -293,10 +294,11 @@ e2e_mock_phase() {
       action="deny"
       ;;
     none)
+      # llmlint: ignore[tool_output_is_signal] A phase that did not run must say so: without this line the final success line reads as if the mock seam had been checked on this harness.
       note "» mock phase skipped for $id: ${H_MOCK_BLOCKED:-no per-run mock delivery} (see docs/e2e.md)"
       return 0
       ;;
-    *) fail "unknown H_MOCK '$H_MOCK' for $id" ;;
+    *) fail "unknown H_MOCK '$H_MOCK' for $id — set it to rewrite, deny or none in e2e_harness_config (scripts/e2e-lib.sh)" ;;
   esac
   local bin
   bin="$(e2e_skilltest_bin)"
