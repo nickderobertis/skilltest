@@ -11,5 +11,6 @@ package depending on `@skill-test/sdk` (`workspace:*`).
 - Tests import the public `@skill-test/sdk` only; `vitest.config.ts` aliases it
   to the SDK's source so its LCOV joins the SDK's own in the root project's
   `coverage-typescript` (95% over the union). The packed `dist` is proven by
-  `verify-bundled.test.ts` and the release packaging journey.
+  `verify-bundled.test.ts`, `packed-files.test.ts` (what the tarball ships) and
+  the release packaging journey.
 - A test that needs no CLI belongs in `sdks/typescript/tests`, the fast tier.

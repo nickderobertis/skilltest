@@ -40,7 +40,7 @@ case "$target" in
   x86_64-pc-windows-msvc) plat="win_amd64" ;;
   aarch64-pc-windows-msvc) plat="win_arm64" ;;
   *)
-    echo "error: unsupported target: $target; pass one of release-platforms.toml's targets (x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, aarch64-apple-darwin, x86_64-pc-windows-msvc or aarch64-pc-windows-msvc)" >&2
+    echo "error: unsupported target: $target; pass a target release-platforms.toml declares (each [[platform]]'s target)" >&2
     exit 2
     ;;
 esac
