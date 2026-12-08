@@ -174,7 +174,7 @@ capture() {
   fi
   if [ "$got" -ne "$want" ]; then
     echo "screenshots: scene '$scene' exited $got, not the $want it captures; the command's other stream follows — fix the fixture or the CLI, then rerun just screenshots" >&2
-    cat "$other" "$kept" >&2
+    cat "$other" "$kept" >&2 || echo "screenshots: could not read the scene's captured streams under $tmp_state" >&2
     exit 1
   fi
 }

@@ -3,8 +3,8 @@
 # pinned `freeze` renderer on PATH it refuses before building or writing
 # anything, and names the recipe that installs it; and a scene whose command
 # exits with a status other than the one it captures is a failure showing that
-# command's error, never a screenshot. The real capture is informational, never
-# a gate (screenshots/AGENTS.md), so it is not driven here.
+# command's error, never a screenshot. The real capture needs the release CLI
+# and the renderer; ci.yml's `lint` job runs it, so it is not driven here.
 #
 # Quiet on success, one line. On failure it names what the script did.
 set -euo pipefail

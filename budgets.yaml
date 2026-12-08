@@ -69,6 +69,7 @@ budgets:
   # saved: replace it then by one whole warm run's saves plus each family's largest growth.
   - id: skilltest-cache-headroom
     measure: reported
+    # llmlint: ignore[contracts_have_one_source_or_a_drift_gate] The create-repo composer renders these three family prefixes and rust-cache-warm.yml's `cache-shared-key` values from one template in one run, and this entry is kept as composed; renaming a family means re-running the composer, which rewrites both.
     command: [bash, scripts/actions-budget-figures.sh, cache-headroom, --family, v0-rust-test-linux-, --family, v0-rust-test-windows-, --family, v0-rust-test-macos-]
     unit: gigabytes
     direction: min

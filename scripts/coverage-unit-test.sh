@@ -56,7 +56,12 @@ refused() { # what, then the arguments
   unit "$@"
   [ "$status" -eq 2 ] || fail "$what exited $status, expected 2"
 }
-before="$(ls target/coverage-units 2>/dev/null || true)"
+# The units directory's listing, empty while it does not exist yet.
+units_listing() {
+  [ -d target/coverage-units ] || return 0
+  ls target/coverage-units || fail "cannot list target/coverage-units; check its permissions"
+}
+before="$(units_listing)" || exit 1
 refused "no arguments"
 grep -Fq "usage: coverage-unit.sh" "$work/out" || fail "an empty command line printed no usage"
 refused "an unknown tool" --tool-version no-such-tool
@@ -70,7 +75,7 @@ if [ "$(uname -s)" = Linux ]; then
   [ "$status" -eq 2 ] || fail "an ignore rule matching every file exited $status, expected 2"
   grep -Fq "matches every file" "$work/out" || fail "a match-everything ignore rule does not say to narrow it"
 fi
-[ "$(ls target/coverage-units 2>/dev/null || true)" = "$before" ] ||
-  fail "a refused invocation changed target/coverage-units"
+after="$(units_listing)" || exit 1
+[ "$after" = "$before" ] || fail "a refused invocation changed target/coverage-units"
 
 echo "coverage-unit-test: every --tool-version form reports a version and unreadable invocations exit 2 before building"
