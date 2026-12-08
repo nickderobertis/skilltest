@@ -14,12 +14,8 @@ built CLI — so the captured text is genuine CLI output; only the model is fake
 (no harness, no network, no cost). Each scene is rendered to an SVG by
 [`freeze`](https://github.com/charmbracelet/freeze).
 
-One shot per command (`run`, with a `format` toggle between the human and JSON
-reports, then `mocks`, `validate` and `init`), so the gallery documents the whole
-CLI surface. Every scene shows a real outcome, never a vacuous pass: the `run`
-fixture holds a failing case, the `mocks` skill really attempts the denied call,
-and one `validate` skill is broken. The script therefore expects each scene's
-exit status and refuses any other.
+Every scene shows a real outcome, never a vacuous pass, so the script expects
+each scene's exit status and refuses any other.
 
 skilltest's human output is **plain text** (no ANSI colour, no `--color` flag),
 so every scene renders the same way (`freeze --language ansi` on plain text). The
@@ -61,10 +57,9 @@ lane and baseline cover everyone — the SVG only changes when the output's
 
 ## Outputs
 
-- `shots/current/<arch>/captures.json` + the SVGs — the capture screencomp reads
-  (gitignored; regenerated). `$SHOTS_OUT` overrides the directory.
-- `shots/baseline/<arch>.json` — the committed digest baseline (no images).
-- `docs/screenshots/*.svg` — the committed copies embedded in the README.
+Only the digest baseline (`shots/baseline/<arch>.json`, no images) and the
+README's copies (`docs/screenshots/*.svg`) are committed; the capture itself
+(`shots/current/`, or `$SHOTS_OUT`) is gitignored and regenerated.
 
 ## The animated demo GIF (`docs/screenshots/demo.gif`)
 
