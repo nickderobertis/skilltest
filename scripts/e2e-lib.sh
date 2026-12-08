@@ -228,6 +228,7 @@ e2e_run_smoke() {
   # Harness-specific env (e.g. GOOSE_PROVIDER=openai) for this invocation only.
   local kv
   for kv in ${H_EXTRA_ENV[@]+"${H_EXTRA_ENV[@]}"}; do export "${kv?}"; done
+  # llmlint: ignore[tool_output_is_signal] Written before a paid model run of up to 150 seconds, so the log of a job that hangs or is cancelled inside it says which harness and models it was calling; the success line only prints afterwards.
   note "» running smoke on $id (model=$H_MODEL, judge=$E2E_JUDGE_PLATFORM/$E2E_JUDGE_MODEL)"
   local code=0
   "$bin" run "$case_file" \
@@ -297,6 +298,7 @@ e2e_mock_phase() {
   out="$(mktemp)" || fail "could not create a temporary report file; check that \$TMPDIR (or /tmp) is writable"
   local kv
   for kv in ${H_EXTRA_ENV[@]+"${H_EXTRA_ENV[@]}"}; do export "${kv?}"; done
+  # llmlint: ignore[tool_output_is_signal] Written before a paid model run of up to 150 seconds, so the log of a job that hangs or is cancelled inside it says which harness and models it was calling; the success line only prints afterwards.
   note "» running mock phase on $id ($action via the real hook; model=$H_MODEL)"
   local code=0
   ONEHARNESS_MODE=bypass "$bin" run "$case_file" \

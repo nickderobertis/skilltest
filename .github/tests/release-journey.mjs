@@ -4,6 +4,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
   cpSync,
+  existsSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -73,8 +74,15 @@ for (const path of [
       !src.includes("/_bin/") &&
       !src.includes("/bin/"),
   });
-for (const path of ["sdks/typescript/dist", "plugins/vitest/dist"])
+for (const path of ["sdks/typescript/dist", "plugins/vitest/dist"]) {
   cpSync(path, join(fixture, path), { recursive: true });
+  // tsc's incremental state sits beside the build; each package's `files` keeps
+  // it out of the tarball, which the packed members below are held to.
+  assert.ok(
+    existsSync(join(fixture, path, "tsconfig.build.tsbuildinfo")),
+    `${path} has no build info; build the package before this journey`,
+  );
+}
 const platforms = JSON.parse(
   execFileSync(
     "python3",
@@ -234,6 +242,15 @@ for (const packed of readdirSync(packs)) {
     }),
   );
   packedNames.push(manifest.name);
+  const members = execFileSync("tar", ["-tf", join(packs, packed)], { encoding: "utf8" })
+    .trim()
+    .split("\n");
+  assert.ok(members.includes("package/dist/index.js"), `${manifest.name}: ${members}`);
+  assert.deepEqual(
+    members.filter((member) => member.endsWith(".tsbuildinfo")),
+    [],
+    `${manifest.name} ships tsc's build info`,
+  );
   for (const [name, pin] of Object.entries({
     ...manifest.dependencies,
     ...manifest.optionalDependencies,
