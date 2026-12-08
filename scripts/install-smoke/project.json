@@ -1,0 +1,56 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "install-smoke",
+  "implicitDependencies": [
+    "skilltest-cli",
+    "skilltest-sdk",
+    "skilltest-pytest",
+    "@skill-test/sdk",
+    "@skill-test/vitest"
+  ],
+  "tags": ["type:e2e", "lang:bash"],
+  "metadata": {
+    "description": "The install-path smoke every `test-<os>` CI job runs: it installs the packages a user installs, built around this host's debug CLI, and runs a case through the bundled binary. The scripts it drives live in scripts/ (the skilltest-scripts project)."
+  },
+  "namedInputs": {
+    "testInputs": [
+      "cargoTestInputs",
+      "pythonTestInputs",
+      "npmTestInputs",
+      "{projectRoot}/**/*",
+      "{workspaceRoot}/scripts/smoke-*-bundle.sh",
+      "{workspaceRoot}/scripts/build-python-wheel.sh",
+      "{workspaceRoot}/scripts/stage-npm-binary.sh",
+      "{workspaceRoot}/release-platforms.toml",
+      "{workspaceRoot}/tests/fixtures/smoke/**/*"
+    ]
+  },
+  "targets": {
+    "lint": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "uv run --no-sync shellcheck scripts/install-smoke/install-smoke-test.sh"
+      }
+    },
+    "format-check": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "uv run --no-sync shfmt -d scripts/install-smoke/install-smoke-test.sh && bunx biome format scripts/install-smoke/project.json"
+      }
+    },
+    "format": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "uv run --no-sync shfmt -w scripts/install-smoke/install-smoke-test.sh && bunx biome format --write scripts/install-smoke/project.json"
+      }
+    },
+    "test": {
+      "executor": "nx:run-commands",
+      "dependsOn": [{ "projects": ["skilltest-cli"], "target": "build" }],
+      "options": {
+        "command": "bash scripts/install-smoke/install-smoke-test.sh"
+      },
+      "inputs": ["testInputs", "^testInputs", { "runtime": "node -p process.platform" }]
+    }
+  }
+}

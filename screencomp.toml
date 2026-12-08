@@ -4,8 +4,8 @@
 # Captures run in a Linux container, but skilltest's shots are deterministic SVGs
 # (a vendored, pinned font embedded into each file), so the bytes are identical
 # on every arch and runner. One arch lane is therefore enough; its committed
-# baseline is shots/baseline/x86_64.json.
-arches = ["x86_64"]
+# baseline is shots/baseline/x64.json.
+arches = ["x64"]
 
 [comment]
 title = "Terminal screenshots"

@@ -1,0 +1,83 @@
+# The budgets this repository holds itself to, checked by `onebudgetspec check budgets.yaml`.
+#
+# Four are its CI figures, labelled `release-tail`: measured by
+# scripts/actions-budget-figures.sh (a verbatim copy of the create-repo skill's) from
+# read-only GitHub evidence (onevcs for the job figures, the cache script for replay
+# telemetry). The fifth, `host-variable`, is the local gate's wall clock, which
+# `just gate` checks as a warning. The strict check `just check` runs excludes both labels, and
+# ci.yml's `budgets` job does not enforce them. It reports the two CI-time figures from its own
+# run and the cache headroom, and omits the rest, labelled `not-measured-on-pr`: a pull request
+# cannot measure those or move their figures, and their check elsewhere is unchanged.
+# references/ci.md ("CI and CD time budgets") states why each line is where it is.
+schema_version: 1
+budgets:
+  # llmlint: ignore-block[budget_descriptions_durable_and_terse] Composer-written description, kept as composed: it names ci.yml's `timeout-minutes: 30` because that is the per-pull-request enforcement this release-tail figure does not itself provide.
+  # llmlint: ignore[budgets_track_product_owner_outcomes] The brief requires a 30-minute line per CI check and per CD job beside the 90-minute release cycle that contains them, job counts per PR push and per release, and GitHub reads per release and per pull request; the skill ships these constraints plus the requested shared-cache replay figure.
+  - id: skilltest-ci-check-time
+    measure: reported
+    command: [bash, scripts/actions-budget-figures.sh, longest-job, --stage, pr]
+    unit: seconds
+    direction: max
+    threshold: 1800
+    labels: [release-tail]
+    description: >-
+      The longest counted job of each pull request's last-commit CI runs, over the pull
+      requests one release carries, from GitHub's job timestamps. It protects every
+      contributor's turnaround, because one slow check holds every change behind it;
+      ci.yml's `timeout-minutes: 30` enforces the same line on each pull request.
+  # llmlint: ignore-end[budget_descriptions_durable_and_terse]
+  # llmlint: ignore[budgets_track_product_owner_outcomes] The brief requires a 30-minute line per CI check and per CD job beside the 90-minute release cycle that contains them, job counts per PR push and per release, and GitHub reads per release and per pull request; the skill ships these constraints plus the requested shared-cache replay figure.
+  - id: skilltest-ci-job-count
+    measure: reported
+    command: [bash, scripts/actions-budget-figures.sh, job-count, --stage, pr]
+    unit: jobs
+    direction: max
+    threshold: 5
+    labels: [release-tail]
+    description: >-
+      The most counted jobs any pull request of one release ran at its last commit, over
+      every workflow its pull_request event started. It protects this repository's share
+      of the account-wide 20-job concurrency limit: `lint`, `test-linux`, `test-windows`, `test-macos` and `budgets`.
+  # llmlint: ignore[budgets_track_product_owner_outcomes] The brief requires a 30-minute line per CI check and per CD job beside the 90-minute release cycle that contains them, job counts per PR push and per release, and GitHub reads per release and per pull request; the skill ships these constraints plus the requested shared-cache replay figure.
+  - id: skilltest-gate-time
+    measure: reported
+    command: [node, scripts/gate-time-budget.mjs]
+    unit: seconds
+    direction: max
+    threshold: 1800
+    labels: [host-variable, not-measured-on-pr]
+    description: >-
+      The wall clock of one `just gate` run on a development machine, from the start and
+      end the recipe records on that run. It holds the local gate to the line each CI job
+      is held to, as a warning, since a development machine's timing varies too much to
+      refuse on.
+
+  - id: skilltest-nx-cache-use
+    measure: reported
+    command: [bash, scripts/actions-budget-figures.sh, cache-use]
+    unit: percent
+    direction: min
+    threshold: 100
+    labels: [release-tail, not-measured-on-pr]
+    description: >-
+      Remote replay of previously attempted reusable task results, by exact task, OS
+      and hash, on the release pull request and same-PR retries or later pushes.
+      Detects reusable results that become unavailable before a later run needs them.
+
+  # llmlint: ignore-block[budget_descriptions_durable_and_terse] Composer-written description, kept as composed: it states gigabytes so the sentence reads alone in the budget report, where the unit field is a separate column.
+  # The threshold is onetaskgraph's measured figure, until this repository's warm runs have
+  # saved: replace it then by one whole warm run's saves plus each family's largest growth.
+  - id: skilltest-cache-headroom
+    measure: reported
+    # llmlint: ignore[contracts_have_one_source_or_a_drift_gate] The create-repo composer renders these three family prefixes and rust-cache-warm.yml's `cache-shared-key` values from one template in one run, and this entry is kept as composed; renaming a family means re-running the composer, which rewrites both.
+    command: [bash, scripts/actions-budget-figures.sh, cache-headroom, --family, v0-rust-test-linux-, --family, v0-rust-test-windows-, --family, v0-rust-test-macos-]
+    unit: gigabytes
+    direction: min
+    threshold: 3.05
+    labels: [release-tail]
+    description: >-
+      The room left under GitHub's Actions cache line, in gigabytes, counting each named
+      family's newest copy and every other entry in full. GitHub removes the least recently
+      read entries once a save finds the listing over the line, so it protects the proven
+      test results a release reuses from being removed by this repository's own builds.
+  # llmlint: ignore-end[budget_descriptions_durable_and_terse]

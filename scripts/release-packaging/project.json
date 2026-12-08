@@ -2,7 +2,7 @@
   "$schema": "../../node_modules/nx/schemas/project-schema.json",
   "name": "release-packaging",
   "implicitDependencies": ["skilltest-scripts", "github-workflows"],
-  "tags": ["type:e2e", "lang:bash"],
+  "tags": ["type:e2e", "lang:bash", "host:posix"],
   "metadata": {
     "description": "release-packaging is the type:e2e host-tool tier: its release journey builds the CLI for release and drives real Git, bun and uv over the staged products. Its scripts live in scripts/ (the skilltest-scripts project), which lints and formats them. llmlint: ignore-file[expensive_tests_stay_behind_their_own_edge] The edge only marks this project affected when a script changes: its one target, packaging, sits outside the `test` fan-out every `just check` tier runs, so an affected run starts nothing here; the release edge selects it explicitly."
   },
@@ -23,7 +23,8 @@
       "{workspaceRoot}/scripts/install-test.sh",
       "{workspaceRoot}/release-platforms.toml",
       "{workspaceRoot}/.github/tests/release-journey.mjs"
-    ]
+    ],
+    "testInputs": ["cargoTestInputs"]
   },
   "targets": {
     "packaging": {

@@ -9,11 +9,18 @@
       "sharedGlobals",
       "{workspaceRoot}/scripts/gen-contract.sh",
       "{workspaceRoot}/tests/fixtures/contract/**/*"
-    ]
+    ],
+    "testInputs": ["cargoTestInputs"]
   },
   "targets": {
     "lint": {
-      "command": "uv run --no-sync ruff check schemas/*.py tests/fixtures/contract/*.py"
+      "command": "uv run --no-sync ruff check schemas/*.py tests/fixtures/contract/*.py",
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/.github/ci-tool-versions",
+        "{workspaceRoot}/rust-toolchain.toml"
+      ]
     },
     "format-check": {
       "command": "uv run --no-sync ruff format --check schemas/*.py tests/fixtures/contract/*.py"
@@ -22,7 +29,13 @@
       "command": "uv run --no-sync ruff format schemas/*.py tests/fixtures/contract/*.py"
     },
     "typecheck": {
-      "command": "uv run --no-sync ty check schemas/*.py tests/fixtures/contract/*.py"
+      "command": "uv run --no-sync ty check schemas/*.py tests/fixtures/contract/*.py",
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/.github/ci-tool-versions",
+        "{workspaceRoot}/rust-toolchain.toml"
+      ]
     },
     "contract-check": {
       "command": "bash scripts/gen-contract.sh --check",

@@ -15,8 +15,7 @@ and a real claude-code, with real model calls (money, network, non-determinism).
 - **Run.** `just test-live` (`nx run skilltest-live-claude:live`); needs
   `oneharness` (`just install-oneharness`), the claude CLI and
   `CLAUDE_CODE_OAUTH_TOKEN`. CI runs it from `.github/workflows/e2e-claude.yml`,
-  which `ci.yml` calls on every ordinary push to main ahead of the release, never
-  on a pull request.
+  which runs on every ordinary push to main, never on a pull request.
 
 <!-- llmlint: ignore-end[agents_md_durable_and_terse] -->
 

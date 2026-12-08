@@ -1,14 +1,11 @@
 {
   "name": "github-workflows",
-  "tags": ["type:contract", "lang:typescript"],
+  "tags": ["type:contract", "lang:typescript", "host:posix"],
   "namedInputs": {
     "default": [
       "{projectRoot}/**/*",
-      "!{projectRoot}/telemetry/**/*",
       "{workspaceRoot}/release-platforms.toml",
       "{workspaceRoot}/release-targets.toml",
-      "{workspaceRoot}/screencomp.toml",
-      "{workspaceRoot}/scripts/check-workflow-routing*",
       "{workspaceRoot}/scripts/check-release-targets*",
       "{workspaceRoot}/scripts/stage-release-product.sh",
       "{workspaceRoot}/scripts/check-release-identity.sh",
@@ -19,56 +16,83 @@
       "{workspaceRoot}/scripts/await-registry-install.sh",
       "{workspaceRoot}/scripts/ensure-github-release.sh",
       "{workspaceRoot}/scripts/set-version.sh",
-      "{workspaceRoot}/scripts/smoke-*-bundle.sh"
+      "{workspaceRoot}/scripts/smoke-*-bundle.sh",
+      "{workspaceRoot}/.releaserc.json",
+      "{workspaceRoot}/rust-toolchain.toml",
+      "{workspaceRoot}/bun.lock"
+    ],
+    "testInputs": [
+      "npmTestInputs",
+      "{projectRoot}/**/*",
+      "{workspaceRoot}/release-platforms.toml",
+      "{workspaceRoot}/release-targets.toml",
+      "{workspaceRoot}/scripts/check-release-targets*",
+      "{workspaceRoot}/scripts/stage-release-product.sh",
+      "{workspaceRoot}/scripts/check-release-identity.sh",
+      "{workspaceRoot}/scripts/stage-and-verify-release-product.py",
+      "{workspaceRoot}/scripts/verify-release-archive*",
+      "{workspaceRoot}/scripts/verify-staged-archives.sh",
+      "{workspaceRoot}/scripts/release-checksums.txt",
+      "{workspaceRoot}/scripts/await-registry-install.sh",
+      "{workspaceRoot}/scripts/ensure-github-release.sh",
+      "{workspaceRoot}/scripts/set-version.sh",
+      "{workspaceRoot}/scripts/smoke-*-bundle.sh",
+      "{workspaceRoot}/.releaserc.json",
+      "{workspaceRoot}/rust-toolchain.toml",
+      "{workspaceRoot}/bun.lock"
     ]
   },
   "metadata": {
-    "description": "Covers the test target below, to its closing marker. llmlint: ignore-block[shell_test_tiers_stay_split] This recording target's contract requires real Git/classifier/carrier subprocesses within the same deterministic graph journeys; it performs no external-service or model probes."
+    "description": "The release workflows' contract: publish.yml, release.yml and semantic-release.yml run only from a tag, a completed publish run or a manual dispatch, so no pull request's CI exercises them. The `test` target resolves their routing and drives the release scripts they call. llmlint: ignore-file[shell_test_tiers_stay_split] The release scripts' contracts (exit codes, the version grammar, commit identity) are observable only by running them, some against a scratch Git history; the tests are deterministic and reach no network, service or model."
   },
   "targets": {
     "test": {
       "executor": "nx:run-commands",
-      "cache": false,
-      "outputs": ["{projectRoot}/telemetry/macos-policy.json"],
       "options": {
         "command": "node --test .github/tests/*.test.mjs"
       },
-      "metadata": {
-        "description": "The journeys run real Git, classifier and carrier subprocesses. llmlint: ignore-end[shell_test_tiers_stay_split]"
-      }
+      "inputs": [
+        "testInputs",
+        "^testInputs",
+        {
+          "runtime": "node -p process.platform"
+        }
+      ]
     },
     "lint": {
       "executor": "nx:run-commands",
       "options": {
-        "command": "uv run --no-sync shellcheck .github/setup-screencomp.sh && uv run --no-sync ruff check .github/*.py"
-      }
+        "command": "bunx biome lint --error-on-warnings .github/*.mjs .github/tests/*.mjs"
+      },
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/.github/ci-tool-versions",
+        "{workspaceRoot}/rust-toolchain.toml"
+      ]
     },
     "format-check": {
       "executor": "nx:run-commands",
       "options": {
-        "command": "uv run --no-sync shfmt -d .github/setup-screencomp.sh && uv run --no-sync ruff format --check .github/*.py && bunx biome format .github/*.mjs .github/tests/*.mjs .github/package.json .github/reusable-workflows.json .github/project.json"
+        "command": "bunx biome format .github/*.mjs .github/tests/*.mjs .github/package.json .github/project.json"
       }
     },
     "typecheck": {
       "executor": "nx:run-commands",
       "options": {
-        "command": "bunx tsc -p .github/tsconfig.json && uv run --no-sync ty check .github/*.py"
-      }
-    },
-    "budgets": {
-      "metadata": {
-        "description": "Both budgets are deterministic reported figures over the workflow graph, so the target is cached (nx.json's budgets default): its key covers this tree and the telemetry the test writes, which carries the digest of every source it read."
+        "command": "bunx tsc -p .github/tsconfig.json"
       },
-      "executor": "nx:run-commands",
-      "dependsOn": ["test"],
-      "options": {
-        "command": "bunx onebudgetspec check .github/budgets.yaml"
-      }
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/.github/ci-tool-versions",
+        "{workspaceRoot}/rust-toolchain.toml"
+      ]
     },
     "format": {
       "executor": "nx:run-commands",
       "options": {
-        "command": "uv run --no-sync shfmt -w .github/setup-screencomp.sh && uv run --no-sync ruff format .github/*.py && bunx biome format --write .github/*.mjs .github/tests/*.mjs .github/package.json .github/reusable-workflows.json .github/project.json"
+        "command": "bunx biome format --write .github/*.mjs .github/tests/*.mjs .github/package.json .github/project.json"
       }
     }
   }

@@ -9,7 +9,6 @@
       "**/plugins/vitest-e2e/**",
       "**/.github/*.mjs",
       "**/.github/tests/*.mjs",
-      "**/.github/reusable-workflows.json",
       "**/project.json",
       "**/package.json",
       "!**/dist",

@@ -45,3 +45,4 @@ node_modules/
 .env
 .env.local
 .gh-secrets-state.json
+.gate-time.json

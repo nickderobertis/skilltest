@@ -3,5 +3,8 @@
   "name": "@skill-test/cli-darwin-arm64",
   "projectType": "library",
   "tags": ["type:carrier", "lang:typescript"],
-  "targets": {}
+  "targets": {},
+  "namedInputs": {
+    "testInputs": ["npmTestInputs"]
+  }
 }

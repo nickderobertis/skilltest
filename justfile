@@ -10,15 +10,16 @@
 # the AFFECTED tier (the projects a change can reach, against an explicitly
 # derived base) and `just check all` the BROADER tier (every project). Both add
 # the workspace-level gates that always run — contract drift, release targets,
-# module boundaries, workflow routing, the base derivation, Rust coverage. `just bootstrap` must work
-# from a clean clone. Requires `cargo` (+ `cargo-nextest`, `cargo-llvm-cov`),
+# module boundaries, workflow lint and routing, the base derivation. CI runs the
+# same work as separate jobs: `lint` and `supply-chain` in its `lint` job,
+# `ci-test` in each `test-<os>` job. `just bootstrap` must work from a clean clone. Requires `cargo` (+ `cargo-nextest`, `cargo-llvm-cov`),
 # `uv`, `bun`/`node`, `jq`, and `python3` 3.11+.
 
 nx := "bunx nx"
 
 # The affected tier's selection: `nx affected` against the commit
 # scripts/nx-base.sh derives — NX_BASE when it is a plain ref or SHA that
-# resolves (CI exports it with nx-set-shas), else the merge base with
+# resolves (ci.yml sets it to the pull request's base SHA), else the merge base with
 # origin/main; anything else fails closed. Never Nx's implicit default base.
 affected := 'base="$(bash scripts/nx-base.sh)" && ' + nx + ' affected --base="$base"'
 
@@ -29,15 +30,28 @@ affected := 'base="$(bash scripts/nx-base.sh)" && ' + nx + ' affected --base="$b
 live := "tag:type:live"
 
 # Renderer for the terminal screenshots (`just screenshots`). NOT part of the
-# gate or `just bootstrap`: screenshots are informational. CI's Visual-docs
-# workflow installs the same pinned version; `just screenshots-tools` installs it
-# locally on demand. screencomp (the classify/gallery/PR-comment tool) is
+# gate or `just bootstrap`: screenshots are informational. CI's `lint` job
+# installs the same pinned version with `just screenshots-tools`, which also
+# installs it locally on demand. screencomp (the classify/gallery/PR-comment tool) is
 # installed separately — see https://github.com/nickderobertis/screencomp.
 freeze-version := "0.2.2"
 
 # The released cargo-prune-superseded the `pool-maintenance` recipe runs; the one
 # pin `just bootstrap` installs from.
 prune-superseded-version := "0.1.1"
+
+# The root project's coverage floors, which `check` and `ci-test` add to `test`
+# and `build` on Linux only (the Rust LCOV merge runs only where coverage is
+# instrumented).
+coverage-targets := if os() == "linux" { "coverage coverage-python coverage-typescript" } else { "" }
+
+# What a Windows run leaves out: every project tagged `host:posix`. The shell-script
+# projects and the workflow tests drive POSIX tools (real Git fixtures,
+# shellcheck/shfmt), and the CLI's, SDKs' and pytest plugin's suites assume POSIX
+# paths and an extensionless binary, so those are proven on Linux and macOS. Windows
+# runs what is left: the core's tests, the vitest plugin's, the CLI's build and the
+# install-path smoke.
+windows-skip := if os_family() == "windows" { ",tag:host:posix" } else { "" }
 
 # List available recipes.
 default:
@@ -53,7 +67,6 @@ bootstrap:
     bun install --frozen-lockfile
     cargo fetch --locked
     uv sync --locked
-    bash .github/setup-screencomp.sh
     @just pool-maintenance-tool
 
 # Install the pinned cargo-prune-superseded `pool-maintenance` runs, only when the
@@ -68,33 +81,63 @@ bootstrap-node:
     bun install --frozen-lockfile
 
 # The quality gate; fails on any issue (no warnings-only mode). `tier` selects
-# which projects run the per-project targets (format, lint, type check, unit,
-# the CLI's binary e2e project, the SDK/plugin e2e):
+# which projects run the per-project targets:
 #   affected (default) — the projects this change can reach; what a PR runs.
-#   all                — every project; the broader-tier sweep CI runs at
-#                        merge-to-main, ahead of the release.
-# The `budgets` recipe runs first, at the same tier (every budgets.yaml).
-# Live projects are excluded from both. Their code still lints here (compile-
-# but-skip: the live tier must not rot), but no live suite runs from this
-# recipe. Then the workspace-level gates (contract, release targets, module
-# boundaries, workflow lint and routing, base derivation, the promised MSRV),
-# which run on every tier because they span every stack, and the Rust coverage
-# floor. just resolves
-# the tier itself, so a mistyped one aborts before anything runs, and the
-# affected tier derives its base first, so a bad NX_BASE fails closed before any
-# gate spends time.
-check tier="affected": (budgets tier)
-    @{{ if tier == "affected" { "bash scripts/nx-base.sh >/dev/null" } else if tier == "all" { "true" } else { error("unknown tier '" + tier + "' — use 'affected' (the default) or 'all'") } }}
-    @just contract-check
-    @just release-targets-check
-    @just boundaries-check
-    @just workflows-lint
-    @just workflows-check
-    @just msrv
-    {{ if tier == "all" { nx + " run-many" } else { affected } }} -t format-check lint typecheck test --exclude={{live}}
-    {{nx}} run-many -t lint format-check --projects={{live}}
-    @just coverage
+#   all                — every project; the broader sweep, run by `just upgrade`
+#                        and by hand (no CI job sweeps: AGENTS.md "Commits,
+#                        releases, and merging").
+# It is what CI runs as separate jobs, here one after the other at one tier: the
+# `budgets` recipe first (every project's budgets and the root `budgets.yaml`),
+# `lint` (the `lint` job: format, lint and type checks, the live projects' lint,
+# and the workspace-level static gates), then the tests, builds and, on Linux, the
+# coverage floors — the targets `ci-test` runs in each `test-<os>` job. just
+# resolves the tier itself, so a mistyped one aborts before anything runs, and
+# the affected tier derives its base first, so a bad NX_BASE fails closed before
+# any gate spends time. The supply chain and the MSRV are `supply-chain`, which
+# `gate` adds.
+check tier="affected": (_tier tier) (budgets tier) (lint tier)
+    {{ if tier == "all" { nx + " run-many" } else { affected } }} -t test build {{coverage-targets}} --exclude={{live}}{{windows-skip}}
     @echo "check ({{tier}}): all gates passed"
+
+# Refuse a mistyped tier, and derive the affected tier's base, before any gate runs.
+_tier tier:
+    @{{ if tier == "affected" { "bash scripts/nx-base.sh >/dev/null" } else if tier == "all" { "true" } else { error("unknown tier '" + tier + "' — use 'affected' (the default) or 'all'") } }}
+
+# The full local gate, timed: the everyday gate plus the supply chain, run inside
+# scripts/gate-time.sh, which records its wall clock to .gate-time.json and then checks
+# `skilltest-gate-time` (budgets.yaml, `host-variable`) against it — over its 30 minutes
+# warns and still passes, a missing record or an invalid budgets file fails. No pre-push
+# hook runs it: CI owns the gate, holding each job to its own `timeout-minutes`.
+gate:
+    @bash scripts/gate-time.sh just gate-body
+
+gate-body: check supply-chain
+
+# The supply-chain checks the CI `lint` job runs once, platform-independent:
+# dependency licenses and advisories over the Rust tree (deny.toml), and the
+# minimum supported Rust version Cargo.toml promises. Requires `cargo-deny`.
+# llmlint: ignore[diagnostics_error_or_absent] `audit` and deny.toml predate this recipe and are the baseline's dependency policy: deny.toml leaves duplicate versions and unmatched license allowances at warn, and promoting them is a policy change for that file's owner, not part of grouping the two existing checks under the name CI's `lint` job calls.
+supply-chain: audit msrv
+
+# What each CI test job runs on its platform: the tests (every package's fast
+# suite and every `type:e2e` project, which build the CLI first), the builds and
+# the per-project budgets of the projects this change can reach. Formatting,
+# linting and the supply chain run once, in the `lint` job, not again per
+# platform. On Linux the root project's `coverage` target merges each crate's
+# cached LCOV report and enforces the Rust floor, and `coverage-python` /
+# `coverage-typescript` hold the 95% bars; other platforms measure no coverage.
+ci-test:
+    {{affected}} -t test build {{coverage-targets}} budgets budgets-host --exclude={{live}}{{windows-skip}} --output-style=static
+
+# What each leg of .github/workflows/rust-cache-warm.yml runs on a push to main:
+# compile everything `ci-test` compiles on that platform and run nothing, so a
+# pull request restores it. Each Rust project owns how, declaring `test-compile`
+# as its `test` command compiling without running, under coverage instrumentation
+# on Linux. A replayed task compiles nothing, so this never reads an Nx cache,
+# and with no project declaring the target it refuses rather than warm nothing.
+ci-warm:
+    @{{nx}} show projects --with-target test-compile | grep -q . || { echo "ci-warm: no project declares a test-compile target; add one beside each Rust project's test target" >&2; exit 1; }
+    {{nx}} run-many --skip-nx-cache -t build test-compile coverage-build --exclude={{live}}
 
 # The pool maintenance onevcs runs in each idle warm-pool slot of this repository
 # (onevcs.toml): prune each unit's superseded cargo builds older than 2 days from
@@ -135,8 +178,9 @@ gen-contract:
 contract-check:
     @{{nx}} run skilltest-contract:contract-check --output-style=stream-without-prefixes
 
-# Release-target gate (part of `just check`; every tier, uncached, so it runs
-# even when only release-targets.toml or a workflow changed): the
+# Release-target gate (its `lint` halves are part of `just lint` on every tier,
+# uncached, so they run even when only release-targets.toml or a workflow
+# changed; this recipe adds the tests): the
 # `release-contract` project's `lint` — the declaration against what
 # publish.yml publishes, and the docs that state the release checksum names
 # against scripts/release-checksums.txt — then `skilltest-scripts`' `lint` and `test`, every
@@ -168,9 +212,11 @@ boundaries-check:
     @python3 scripts/check-project-boundaries-test.py >/dev/null
 
 # Workflow-routing gate (part of every `just check` tier; workspace-level): which
-# jobs each event runs across .github/workflows — the PR tier, the merge-to-main
-# sweep + live suites gating the release, the `chore(release):` commit running
-# nothing, the tag workflows — that rust-toolchain.toml provisions exactly the
+# jobs each event runs across .github/workflows — a pull request starting ci.yml
+# alone and reporting every check .github/governance.json requires, a push to
+# main running `budgets`, the cache warm and every live suite, the
+# `chore(release):` commit running no live suite, the tag workflows — that
+# rust-toolchain.toml provisions exactly the
 # targets the build matrices name, and that every step running an Nx-invoking
 # recipe installs bun and the locked workspace first; then its own test.
 # Needs `uv`.
@@ -196,28 +242,37 @@ test:
 test-e2e:
     {{affected}} -t test --projects=tag:type:e2e --exclude={{live}}
 
-# Coverage gate on the artifact's Rust core (skilltest-core + the skilltest CLI,
-# including the binary e2e suite and the bundled fake provider). Measured with
-# `cargo llvm-cov` over `cargo nextest` and FAILS below 95% line coverage — the
-# create-repo default bar (see AGENTS.md "Stack and composition"). Always runs
-# the whole Rust workspace (not nx-affected): the binary is the published
-# artifact, so its coverage floor is proven on every gate run, not only when a
-# Rust file changed. The non-default `fake-provider` feature is enabled so the
-# e2e suite (which drives the bundled provider) is included in the measurement.
-# Requires `cargo-llvm-cov` and `cargo-nextest`.
-#
-# Then the Python and TypeScript bars: each package and `<pkg>-e2e` project's
-# `test` writes its coverage (pytest-cov data / vitest LCOV) and the root
-# project's `coverage-python` / `coverage-typescript` combine them and fail below
-# 95% over the union (`coverage report --fail-under=95`,
-# `scripts/coverage-merge.mjs --fail-under-lines 95`).
+# The coverage floors on their own (Linux; `ci-test` and `check` run the same
+# targets). Rust: each crate's `test` is a cached coverage unit
+# (scripts/coverage-unit.sh: `cargo llvm-cov` over `cargo nextest`, one LCOV
+# report per crate, with the CLI's binaries built instrumented by its
+# `coverage-build` so the binary e2e suites count toward the CLI), and the root
+# project's `coverage` merges every unit and fails below the floor
+# (scripts/coverage-merge.mjs). Python and TypeScript: each package and
+# `<pkg>-e2e` project's `test` writes its coverage and `coverage-python` /
+# `coverage-typescript` fail below 95% over the union. Always every unit, not
+# the affected set: the floor is a property of the whole artifact, and an
+# unchanged unit replays from cache. Requires `cargo-llvm-cov` and
+# `cargo-nextest`.
 coverage:
-    cargo llvm-cov nextest --workspace --features fake-provider --no-tests=pass --fail-under-lines 95
-    {{nx}} run-many -t coverage-python coverage-typescript -p skilltest-coverage --output-style=static
+    {{nx}} run-many -t coverage coverage-python coverage-typescript -p skilltest-coverage --output-style=static
 
-# Lint affected projects; fail on findings.
-lint:
-    {{affected}} -t lint --exclude={{live}}
+# Everything platform-independent, once — what CI's `lint` job runs: format, lint
+# and type checks over the projects this change can reach (or every project,
+# `just lint all`); the live projects' lint and format check, so the live tier
+# compiles and cannot rot though no live suite runs here; and the workspace-level
+# static gates, which span every stack and so run on every tier, uncached: the
+# contract drift gate, the release-target declaration and the script-test gate
+# (the `lint` halves of `release-targets-check`), module boundaries, and the
+# workflow lint and routing. Fails on any finding.
+lint tier="affected": (_tier tier)
+    {{ if tier == "all" { nx + " run-many" } else { affected } }} -t format-check lint typecheck --exclude={{live}}
+    {{nx}} run-many -t lint format-check --projects={{live}}
+    @just contract-check
+    @{{nx}} run-many -t lint -p release-contract skilltest-scripts skilltest-scripts-git --output-style=static
+    @just boundaries-check
+    @just workflows-lint
+    @just workflows-check
 
 # Verify formatting of affected projects without writing changes.
 format-check:
@@ -235,15 +290,15 @@ format:
 graph:
     {{nx}} graph
 
-# Security + license audit of the Rust dependency tree (not in the default gate;
-# run before publishing binaries). Requires `cargo-deny`.
+# Security + license audit of the Rust dependency tree (deny.toml); half of
+# `supply-chain`, which CI's `lint` job and `just gate` run. Requires `cargo-deny`.
 audit:
     cargo deny check
 
 # Check the workspace on its minimum supported Rust version — the
 # `rust-version` Cargo.toml's [workspace.package] promises crates.io users —
-# installing that toolchain first if it is missing. Every tier of `check` runs
-# it, so CI holds the promise without a workflow of its own.
+# installing that toolchain first if it is missing. The other half of
+# `supply-chain`, so CI's `lint` job holds the promise once per pull request.
 msrv:
     @v="$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)" && [ -n "$v" ] || { echo "msrv: no rust-version in Cargo.toml's [workspace.package]; declare the minimum there" >&2; exit 1; }; out="$(rustup toolchain install "$v" --profile minimal --no-self-update 2>&1)" || { printf '%s\n' "$out" >&2; echo "msrv: cannot install Rust $v (rustup's error is above); fix it and run \`just msrv\` again" >&2; exit 1; }; RUSTFLAGS="-D warnings" cargo +"$v" check --locked --workspace --all-targets --all-features --quiet
 
@@ -261,12 +316,7 @@ upgrade:
     uv lock --upgrade && uv sync
     @just check all
 
-# --- Terminal screenshots (informational; never part of `check` or CI's gate) -
-# Deterministic SVGs of the real CLI output, rendered by `freeze` from a vendored
-# pinned font, gated/galleried/PR-commented by screencomp (see
-# screenshots/AGENTS.md). Regenerating is out of the gate; CI's Visual-docs
-# workflow owns the comparison; use screenshots-bless to refresh the baseline
-# locally after an intended change.
+# --- Terminal screenshots (informational; never part of `check`; screenshots/AGENTS.md)
 
 # Install the pinned screenshot renderer (`freeze`) on demand. Needs Go.
 screenshots-tools:
@@ -296,14 +346,14 @@ screenshots-gif:
 # output change). Commit shots/baseline/*.json + docs/screenshots/ alongside.
 screenshots-bless: screenshots
     @command -v screencomp >/dev/null || { echo "screencomp not installed: https://github.com/nickderobertis/screencomp#install" >&2; exit 1; }
-    screencomp manifest --input shots/current --output shots/baseline/$(uname -m | sed 's/amd64/x86_64/;s/aarch64/arm64/').json
+    screencomp manifest --input shots/current --output shots/baseline/$(uname -m | sed 's/x86_64/x64/;s/amd64/x64/;s/aarch64/arm64/').json
     @echo "baseline refreshed; commit shots/baseline/ + docs/screenshots/"
 
 # --- Live e2e against real harnesses (opt-in; never part of `just check`) ------
 # These make real model calls (money, network, non-determinism), so they are
 # kept out of the deterministic gate: each is an nx project tagged `type:live`
-# (the selection rule `check` excludes) and runs from its own workflow, which CI
-# calls at merge-to-main ahead of the release. They drive a real harness through
+# (the selection rule `check` excludes) and runs from its own workflow, on every
+# ordinary push to main and by hand. They drive a real harness through
 # `oneharness`; install it first with `just install-oneharness`. See docs/e2e.md.
 
 # Install the prebuilt oneharness the live e2e drives (verifies the checksum).

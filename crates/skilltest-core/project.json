@@ -5,10 +5,25 @@
   "tags": ["type:lib", "lang:rust"],
   "targets": {
     "build": {
-      "command": "cargo build -p skilltest-core"
+      "command": "cargo build -p skilltest-core",
+      "inputs": [
+        "default",
+        "^production",
+        {
+          "runtime": "node -p process.platform"
+        },
+        "{workspaceRoot}/.github/ci-tool-versions",
+        "{workspaceRoot}/rust-toolchain.toml"
+      ]
     },
     "lint": {
-      "command": "cargo clippy -p skilltest-core --all-targets -- -D warnings"
+      "command": "cargo clippy -p skilltest-core --all-targets -- -D warnings",
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/.github/ci-tool-versions",
+        "{workspaceRoot}/rust-toolchain.toml"
+      ]
     },
     "format-check": {
       "command": "cargo fmt -p skilltest-core --check"
@@ -17,7 +32,29 @@
       "command": "cargo fmt -p skilltest-core"
     },
     "test": {
-      "command": "cargo nextest run -p skilltest-core --no-tests=pass -E 'kind(lib)'"
+      "command": "bash scripts/coverage-unit.sh skilltest-core -- nextest --locked -p skilltest-core",
+      "inputs": ["testInputs", "^coverageDependencyInputs", "coverageTools"],
+      "outputs": ["{workspaceRoot}/target/coverage-units/skilltest-core.lcov"],
+      "cache": true
+    },
+    "test-compile": {
+      "command": "bash scripts/coverage-unit.sh --cargo -- nextest run --no-run --locked -p skilltest-core",
+      "cache": false
     }
+  },
+  "namedInputs": {
+    "testInputs": [
+      "cargoTestInputs",
+      "{projectRoot}/**/*",
+      "{workspaceRoot}/rustfmt.toml",
+      "{workspaceRoot}/clippy.toml",
+      "{workspaceRoot}/rust-toolchain.toml",
+      "{workspaceRoot}/.cargo/config.toml",
+      "{workspaceRoot}/deny.toml",
+      "{workspaceRoot}/nx.json",
+      "{workspaceRoot}/biome.json",
+      "{workspaceRoot}/tests/fixtures/**/*",
+      "!{workspaceRoot}/tests/fixtures/contract/**/*"
+    ]
   }
 }

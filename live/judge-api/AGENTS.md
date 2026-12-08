@@ -10,8 +10,8 @@ against the **real** Anthropic and OpenAI APIs (no oneharness, no harness CLI).
 - **Run.** `just test-judge-api` (`nx run skilltest-live-judge-api:live`); needs
   `ANTHROPIC_API_KEY` and/or `OPENAI_API_KEY` (each vendor's test self-skips
   locally without its key). CI runs it from
-  `.github/workflows/e2e-judge-api.yml`, which `ci.yml` calls on every ordinary
-  push to main ahead of the release; that workflow fails fast unless both keys
+  `.github/workflows/e2e-judge-api.yml`, which runs on every ordinary push to
+  main; that workflow fails fast unless both keys
   are present, so neither vendor's test can pass by skipping.
 
 ## Rules

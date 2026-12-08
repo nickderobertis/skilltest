@@ -1,0 +1,172 @@
+# Build what each test job builds on every push to main, and save it as the Rust cache that job
+# restores. A pull request reads caches saved on its own ref or on main, and ci.yml and
+# release.yml only restore, so this workflow is the only thing that writes a Rust build cache.
+# Nothing is tested here. references/ci.md states the job's accepted risk and how each leg's
+# last step keeps a family to two copies.
+# llmlint: ignore-file[contracts_have_one_source_or_a_drift_gate] The create-repo composer writes each leg's prune prefix beside the `cache-shared-key` it derives from, and these bytes are kept as composed. A prefix that stops matching deletes nothing: the prune keeps each matching family's newest entry, so drift only leaves superseded copies, which the `skilltest-cache-headroom` budget (the same three prefixes) then reports.
+# llmlint: ignore-file[comments_earn_their_place] The create-repo composer writes these comments (per-leg fork notes) the same in every composed repository, and this file is kept byte-identical to its output apart from the listed local steps, so a comment is not rewritten here; a wording change belongs in the composer's template.
+
+name: rust cache warm
+
+on:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  # Saves the key test-linux restores.
+  warm-linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: write # deleting this family's superseded copies; only the last step has the token
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Read the pinned tool versions
+        id: pins
+        run: |
+          tr -d '\r' < .github/ci-tool-versions | awk '
+            /^#/ || !NF { next }
+            /^[a-z0-9-]+=[A-Za-z0-9._+-]+$/ { print; next }
+            { print "malformed pin: " $0 > "/dev/stderr"; exit 1 }
+          ' >> "$GITHUB_OUTPUT"
+      - uses: extractions/setup-just@v2
+        with:
+          just-version: ${{ steps.pins.outputs.just }}
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ steps.pins.outputs.bun }}
+      # uv, for the Python workspace `just bootstrap` installs from uv.lock. It saves no cache,
+      # so a fork's run writes none.
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: false
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          cache-shared-key: test-linux
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest@${{ steps.pins.outputs.cargo-nextest }},cargo-llvm-cov@${{ steps.pins.outputs.cargo-llvm-cov }}
+      - name: Bootstrap
+        run: just bootstrap
+      - name: Build what test-linux builds
+        run: just ci-warm
+      # The last ordinary step, so it runs before rust-cache's post step saves and cannot see
+      # that save: the family keeps its previous copy until the next push's cleanup.
+      - name: Delete this family's superseded copies
+        run: node scripts/actions-cache-prune.mjs --family v0-rust-test-linux-
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  # Saves the key test-windows restores.
+  warm-windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: write # deleting this family's superseded copies; only the last step has the token
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Read the pinned tool versions
+        id: pins
+        run: |
+          tr -d '\r' < .github/ci-tool-versions | awk '
+            /^#/ || !NF { next }
+            /^[a-z0-9-]+=[A-Za-z0-9._+-]+$/ { print; next }
+            { print "malformed pin: " $0 > "/dev/stderr"; exit 1 }
+          ' >> "$GITHUB_OUTPUT"
+      - uses: extractions/setup-just@v2
+        with:
+          just-version: ${{ steps.pins.outputs.just }}
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ steps.pins.outputs.bun }}
+      # uv, for the Python workspace `just bootstrap` installs from uv.lock. It saves no cache,
+      # so a fork's run writes none.
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: false
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          cache-shared-key: test-windows
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest@${{ steps.pins.outputs.cargo-nextest }},cargo-llvm-cov@${{ steps.pins.outputs.cargo-llvm-cov }}
+      - name: Bootstrap
+        run: just bootstrap
+      - name: Build what test-windows builds
+        run: just ci-warm
+      # The last ordinary step, so it runs before rust-cache's post step saves and cannot see
+      # that save: the family keeps its previous copy until the next push's cleanup.
+      - name: Delete this family's superseded copies
+        run: node scripts/actions-cache-prune.mjs --family v0-rust-test-windows-
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  # Saves the key test-macos restores.
+  warm-macos:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: write # deleting this family's superseded copies; only the last step has the token
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Read the pinned tool versions
+        id: pins
+        run: |
+          tr -d '\r' < .github/ci-tool-versions | awk '
+            /^#/ || !NF { next }
+            /^[a-z0-9-]+=[A-Za-z0-9._+-]+$/ { print; next }
+            { print "malformed pin: " $0 > "/dev/stderr"; exit 1 }
+          ' >> "$GITHUB_OUTPUT"
+      - uses: extractions/setup-just@v2
+        with:
+          just-version: ${{ steps.pins.outputs.just }}
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ steps.pins.outputs.bun }}
+      # uv, for the Python workspace `just bootstrap` installs from uv.lock. It saves no cache,
+      # so a fork's run writes none.
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: false
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          cache-shared-key: test-macos
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest@${{ steps.pins.outputs.cargo-nextest }},cargo-llvm-cov@${{ steps.pins.outputs.cargo-llvm-cov }}
+      - name: Bootstrap
+        run: just bootstrap
+      - name: Build what test-macos builds
+        run: just ci-warm
+      # The last ordinary step, so it runs before rust-cache's post step saves and cannot see
+      # that save: the family keeps its previous copy until the next push's cleanup.
+      - name: Delete this family's superseded copies
+        run: node scripts/actions-cache-prune.mjs --family v0-rust-test-macos-
+        env:
+          GH_TOKEN: ${{ github.token }}
+

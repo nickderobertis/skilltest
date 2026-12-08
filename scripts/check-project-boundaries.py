@@ -7,12 +7,16 @@ a Cargo, uv or shell edge. This reads the project graph Nx computes
 (`nx graph --file=<path>`, passed in as the one argument) and enforces the same
 idea for every language here:
 
-* every project carries exactly one known `type:*` tag and one known `lang:*` tag;
+* every project carries exactly one known `type:*` tag and one known `lang:*`
+  tag (a `budgets` project, which holds a budget file and no source, carries
+  only its type);
 * every dependency edge goes from a type to a type that type may depend on
   (`ALLOWED` below — the one source for these rules). Nothing may depend on an
   `e2e` or `live` project, and a `contract` project depends only on other
   contracts, so a schema edit selects its consumers, never the reverse, and an
-  expensive suite stays behind an edge no library can draw back.
+  expensive suite stays behind an edge no library can draw back. The one
+  exception is an `aggregate` (the root project that merges every unit's
+  coverage): it reads the e2e units' output, and nothing may depend on it.
 
 Quiet on success, one line. On failure it names each violation and the fix.
 Python 3.11+ standard library only.
@@ -39,6 +43,8 @@ class Kind(StrEnum):
     CARRIER = "carrier"
     E2E = "e2e"
     LIVE = "live"
+    AGGREGATE = "aggregate"
+    BUDGETS = "budgets"
 
 
 class Lang(StrEnum):
@@ -63,7 +69,18 @@ ALLOWED: dict[Kind, frozenset[Kind]] = {
     # framework plugin), so it may depend on any producing kind.
     Kind.E2E: frozenset({Kind.APP, Kind.LIB, Kind.CONTRACT, Kind.SDK, Kind.PLUGIN}),
     Kind.LIVE: frozenset({Kind.APP, Kind.LIB, Kind.CONTRACT}),
+    # The root project merges the coverage each unit's `test` leaves behind, so
+    # a change to any unit must select it; it is a leaf nothing depends on.
+    Kind.AGGREGATE: frozenset(
+        {Kind.APP, Kind.LIB, Kind.CONTRACT, Kind.SDK, Kind.PLUGIN, Kind.E2E}
+    ),
+    # A budget file and the target that checks it; no source, so no edges.
+    Kind.BUDGETS: frozenset(),
 }
+
+# Kinds that hold no source of any language, so carry no `lang:*` tag. The
+# composer writes `.github/reporting/project.json` with its type tag alone.
+LANGLESS: frozenset[Kind] = frozenset({Kind.BUDGETS})
 
 
 class GraphError(ValueError):
@@ -171,7 +188,14 @@ def violations(graph: Graph) -> list[str]:
     kinds: dict[ProjectId, Kind | None] = {}
     for name in sorted(graph.projects):
         kind, errs = _one_tag(graph.projects[name], "type:", Kind)
-        _, lang_errs = _one_tag(graph.projects[name], "lang:", Lang)
+        if kind in LANGLESS:
+            lang_errs = [
+                f"{name}: a type:{kind.value} project holds no source; remove its `{t}` tag"
+                for t in graph.projects[name].tags
+                if t.startswith("lang:")
+            ]
+        else:
+            _, lang_errs = _one_tag(graph.projects[name], "lang:", Lang)
         kinds[name] = kind
         problems += errs + lang_errs
     for edge in sorted(graph.edges, key=lambda e: (e.source, e.target)):

@@ -1,329 +1,477 @@
-# The gate, from a clean checkout: `just bootstrap`, then `just check` at the
-# tier the event is for — the affected tier on a pull request (the required
-# `check (ubuntu-latest)`/`check (macos-latest)` contexts), the full sweep plus
-# every live suite on a push to main, ahead of the release job. The routing and
-# why it is placed so: AGENTS.md "Commits, releases, and merging"; it is proven
-# by `just workflows-check`.
+# Prove each pull request from a clean checkout. references/ci.md states the job topology,
+# the time budgets and the merge tradeoff.
+#
+# A push to main runs only `budgets`, which records that commit's results as the history pull
+# requests compare with.
+#
+# Every job runs the same `just` recipes a contributor runs locally, over the projects its
+# diff can reach (Nx affected), from a base derived explicitly rather than guessed. The line
+# is held by cutting work — affected-only selection, caches keyed on their inputs, no check
+# run twice, no needless `needs` — never by sharding a job.
+# llmlint: ignore-file[ci_invokes_gate_recipe_not_inline_stages] The create-repo composer writes this topology (references/ci.md): `just check` is split across `lint` and one `test-<os>` job per platform so no job repeats another's work, and each job still runs a justfile recipe (`just lint`, `just supply-chain`, `just ci-test`) that `just check`/`just gate` are composed from.
+# llmlint: ignore-file[comments_earn_their_place] The create-repo composer writes these comments (job banners and permission notes) the same in every composed repository, and this file is kept byte-identical to its output apart from the listed local steps, so a comment is not rewritten here; a wording change belongs in the composer's template.
 
 name: ci
 
 on:
+  pull_request:
   push:
     branches: [main]
-  pull_request:
 
-# Least privilege: read-only by default; only the release job widens it.
-permissions:
-  contents: read
-
-# A superseded PR run is cancelled. Runs on main queue instead: cancelling one
-# mid-release could interrupt semantic-release between its commit and its tag.
+# Cancel superseded runs of a pull request: only its newest push matters. A push to main is
+# never cancelled, since each is a commit of the base history.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# Least privilege: the token is read-only by default and widened per job only where a job
+# genuinely needs more.
+permissions:
+  contents: read
+
+env:
+  NX_BASE: ${{ github.event.pull_request.base.sha }}
+  NX_HEAD: ${{ github.event.pull_request.head.sha }}
+
 jobs:
-  policy:
+  # Everything platform-independent, once: the pull-request title, the suppressions comment,
+  # format/lint/type checks over the affected projects, the supply chain, the judged lint
+  # (llmlint) and the visual docs.
+  lint:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
-    outputs:
-      macosRequired: ${{ steps.classify.outputs.macosRequired }}
+    timeout-minutes: 30
+    permissions:
+      contents: write # visual docs: push the pull request's gallery preview to gh-pages
+      pages: read # visual docs: wait on the Pages build the preview triggers
+      pull-requests: write # the suppressions and visual docs comments; read the PR title
     steps:
+      # The merge base, llmlint's diff and notignored's scan all need the full history.
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+          persist-credentials: false
+      # Under squash-merge the title becomes the commit that lands and that the release tool
+      # reads, so a malformed one must not merge.
+      - name: Check the pull request title
+        uses: amannn/action-semantic-pull-request@v6
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # A fork's pull request is granted a read-only token, so the comment upsert would fail
+      # on something the contributor has no way to fix.
+      - name: Comment the suppressions this change adds
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        uses: nickderobertis/notignored@v0
+      - name: Read the pinned tool versions
+        id: pins
+        shell: bash
+        run: |
+          tr -d '\r' < .github/ci-tool-versions | awk '
+            /^#/ || !NF { next }
+            /^[a-z0-9-]+=[A-Za-z0-9._+-]+$/ { print; next }
+            { print "malformed pin: " $0 > "/dev/stderr"; exit 1 }
+          ' >> "$GITHUB_OUTPUT"
+      - uses: extractions/setup-just@v2
         with:
-          node-version: 22
+          just-version: ${{ steps.pins.outputs.just }}
+      # A fork's run writes nothing to any cache: this action saves its own binary otherwise.
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version-file: package.json
-      - uses: extractions/setup-just@v2
-      - run: just bootstrap-node
-      - id: classify
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-          HEAD: ${{ github.event.pull_request.head.sha }}
-        run: node .github/macos-policy.mjs classify --event "$GITHUB_EVENT_PATH" --base "$BASE" --head "$HEAD"
-
-  check:
-    name: check (ubuntu-latest)
-    # Every pull request (the required contexts), and every push to main except
-    # the release bot's own version-bump commit.
-    if: >-
-      github.event_name == 'pull_request' ||
-      !startsWith(github.event.head_commit.message, 'chore(release):')
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          # The affected tier resolves its merge base from history; fetch it all.
-          fetch-depth: 0
-
-      - name: Install just
-        uses: extractions/setup-just@v2
-
-      - name: Install Rust toolchain (pinned in rust-toolchain.toml)
-        uses: actions-rust-lang/setup-rust-toolchain@v1
-        with:
-          # Channel, components and targets come from rust-toolchain.toml. Turn
-          # off this action's own cache (Swatinem/rust-cache runs where wanted)
-          # and its default RUSTFLAGS="-D warnings", which would change builds.
-          cache: false
-          # llmlint: ignore[diagnostics_error_or_absent] warnings fail the gate through each Rust project's `cargo clippy ... -- -D warnings` in `just check`; the action's injected RUSTFLAGS="-D warnings" would make CI compile with different flags than local builds and every other workflow (all clear it the same way).
-          rustflags: ""
-
-      - name: Install cargo-nextest and cargo-llvm-cov
-        uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-nextest, cargo-llvm-cov
-
-      - name: Cache cargo registry and target
-        uses: Swatinem/rust-cache@v2
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@v5
-
-      - name: Install bun
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version-file: package.json
-
-      - name: Install Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-
-      # Derive the PR's merge base EXPLICITLY and export it as NX_BASE, which
-      # `just check` validates (a plain ref/SHA that resolves, else it fails
-      # closed) — never Nx's implicit default base.
-      - name: Derive the affected tier's base (NX_BASE)
-        if: github.event_name == 'pull_request'
-        uses: nrwl/nx-set-shas@v4
-
-      - name: Bootstrap
-        run: just bootstrap
-
-      - name: Check (affected tier on a PR, full sweep at merge-to-main)
-        env:
-          TIER: ${{ github.event_name == 'push' && 'all' || 'affected' }}
-        run: just check "$TIER"
-
-  mac-check:
-    needs: policy
-    if: always() && github.event_name == 'pull_request' && (needs.policy.result != 'success' || needs.policy.outputs.macosRequired != 'false')
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          # The affected tier resolves its merge base from history; fetch it all.
-          fetch-depth: 0
-
-      - name: Install just
-        uses: extractions/setup-just@v2
-
-      - name: Install Rust toolchain (pinned in rust-toolchain.toml)
-        uses: actions-rust-lang/setup-rust-toolchain@v1
-        with:
-          # Channel, components and targets come from rust-toolchain.toml. Turn
-          # off this action's own cache (Swatinem/rust-cache runs where wanted)
-          # and its default RUSTFLAGS="-D warnings", which would change builds.
-          cache: false
-          # llmlint: ignore[diagnostics_error_or_absent] warnings fail the gate through each Rust project's `cargo clippy ... -- -D warnings` in `just check`; the action's injected RUSTFLAGS="-D warnings" would make CI compile with different flags than local builds and every other workflow (all clear it the same way).
-          rustflags: ""
-
-      - name: Install cargo-nextest and cargo-llvm-cov
-        uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-nextest, cargo-llvm-cov
-
-      - name: Cache cargo registry and target
-        uses: Swatinem/rust-cache@v2
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@v5
-
-      - name: Install bun
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version-file: package.json
-
-      - name: Install Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-
-      # Derive the PR's merge base EXPLICITLY and export it as NX_BASE, which
-      # `just check` validates (a plain ref/SHA that resolves, else it fails
-      # closed) — never Nx's implicit default base.
-      - name: Derive the affected tier's base (NX_BASE)
-        if: github.event_name == 'pull_request'
-        uses: nrwl/nx-set-shas@v4
-
-      - name: Bootstrap
-        run: just bootstrap
-
-      - name: Check (affected tier on a PR, full sweep at merge-to-main)
-        env:
-          TIER: ${{ github.event_name == 'push' && 'all' || 'affected' }}
-        run: just check "$TIER"
-
-      - name: Mac bundled Python and npm installation proofs
-        run: |
-          target=aarch64-apple-darwin
-          cargo build --release -p skilltest-cli --bin skilltest --target "$target"
-          cargo build --release -p skilltest-cli --bin skilltest-fake-provider --features fake-provider --target "$target"
-          bash scripts/smoke-python-bundle.sh "$target" "target/$target/release/skilltest" "target/$target/release/skilltest-fake-provider"
-          bash scripts/smoke-npm-bundle.sh "$target" "target/$target/release/skilltest" "target/$target/release/skilltest-fake-provider"
-
-  mac-result:
-    name: check (macos-latest)
-    runs-on: ubuntu-latest
-    needs: [policy, mac-check]
-    if: always() && github.event_name == 'pull_request'
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - name: Report required Mac outcome
-        env:
-          NEEDS: ${{ toJSON(needs) }}
-          MACOS_REQUIRED: ${{ needs.policy.outputs.macosRequired }}
-        run: node .github/required-result.mjs
-
-  # One job per live suite; each workflow keeps its own credential fail-fast and
-  # fork guard.
-  live-claude:
-    if: >-
-      github.event_name == 'push' &&
-      !startsWith(github.event.head_commit.message, 'chore(release):')
-    uses: ./.github/workflows/e2e-claude.yml
-    secrets: inherit
-
-  live-codex:
-    if: >-
-      github.event_name == 'push' &&
-      !startsWith(github.event.head_commit.message, 'chore(release):')
-    uses: ./.github/workflows/e2e-codex.yml
-    secrets: inherit
-
-  live-copilot:
-    if: >-
-      github.event_name == 'push' &&
-      !startsWith(github.event.head_commit.message, 'chore(release):')
-    uses: ./.github/workflows/e2e-copilot.yml
-    secrets: inherit
-
-  live-crush:
-    if: >-
-      github.event_name == 'push' &&
-      !startsWith(github.event.head_commit.message, 'chore(release):')
-    uses: ./.github/workflows/e2e-crush.yml
-    secrets: inherit
-
-  live-cursor:
-    if: >-
-      github.event_name == 'push' &&
-      !startsWith(github.event.head_commit.message, 'chore(release):')
-    uses: ./.github/workflows/e2e-cursor.yml
-    secrets: inherit
-
-  live-goose:
-    if: >-
-      github.event_name == 'push' &&
-      !startsWith(github.event.head_commit.message, 'chore(release):')
-    uses: ./.github/workflows/e2e-goose.yml
-    secrets: inherit
-
-  live-opencode:
-    if: >-
-      github.event_name == 'push' &&
-      !startsWith(github.event.head_commit.message, 'chore(release):')
-    uses: ./.github/workflows/e2e-opencode.yml
-    secrets: inherit
-
-  live-qwen:
-    if: >-
-      github.event_name == 'push' &&
-      !startsWith(github.event.head_commit.message, 'chore(release):')
-    uses: ./.github/workflows/e2e-qwen.yml
-    secrets: inherit
-
-  live-judge-api:
-    if: >-
-      github.event_name == 'push' &&
-      !startsWith(github.event.head_commit.message, 'chore(release):')
-    uses: ./.github/workflows/e2e-judge-api.yml
-    secrets: inherit
-
-  # The called workflow repeats the repository and `chore(release):` guards.
-  # live-copilot is advisory: it still runs on every push to main, but the
-  # Copilot plan's usage limit fails it for reasons no commit can fix, so the
-  # release does not wait on it (ADVISORY_LIVE in scripts/check-workflow-routing.py).
-  release:
-    needs:
-      - check
-      - live-claude
-      - live-codex
-      - live-crush
-      - live-cursor
-      - live-goose
-      - live-opencode
-      - live-qwen
-      - live-judge-api
-    if: >-
-      github.event_name == 'push' &&
-      !startsWith(github.event.head_commit.message, 'chore(release):')
-    permissions:
-      contents: write
-    uses: ./.github/workflows/semantic-release.yml
-    secrets: inherit
-
-  llmlint:
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: extractions/setup-just@v3
+          bun-version: ${{ steps.pins.outputs.bun }}
+          no-cache: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
+      # uv, for the Python workspace `just bootstrap` installs from uv.lock. It saves no cache,
+      # so a fork's run writes none.
       - uses: astral-sh/setup-uv@v6
-      - name: Install llmlint toolchain
-        run: ./scripts/setup-llmlint.sh
-      # Whole-config validation, whatever the diff reaches: every plugin URL
-      # fetched fresh, every ignore directive's rule known, plus the version-bump
-      # check against the PR base — before anything is judged.
-      - name: Validate llmlint config
-        run: just lint-llm-config --diff-base origin/main
-      # Fail fast, before the harness is installed or anything is judged, when
-      # its credential is missing — never a green no-op.
-      - name: Require the harness credential
-        env:
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        with:
+          enable-cache: false
+      # rust-toolchain.toml names the toolchain. Restores what .github/workflows/rust-cache-warm.yml
+      # saved on main and saves nothing: main is the one writer of Rust build caches, and this
+      # job's checks share Linux's dependencies.
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          cache-shared-key: test-linux
+          cache-save-if: false
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny@${{ steps.pins.outputs.cargo-deny }},cargo-hack@${{ steps.pins.outputs.cargo-hack }}
+      - name: Decide cache trust and configure the sidecar
+        id: nx-cache-trust
+        shell: bash
         run: |
-          if [ -z "${OPENAI_API_KEY:-}" ]; then
-            echo "::error::llmlint needs OPENAI_API_KEY for the Codex harness" >&2
+          node scripts/nx-remote-cache.mjs trust
+          token="$(node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("hex"))')"
+          echo "::add-mask::$token"
+          echo "token=$token" >> "$GITHUB_OUTPUT"
+      - uses: op-nx/github-cache/start-cache-server@91839c24885842cac86567c30e23b37fb85f7e33
+        id: nx-cache
+        background: true
+        with:
+          port: '3000'
+        env:
+          NX_SELF_HOSTED_REMOTE_CACHE_SERVER: http://127.0.0.1:3000
+          NX_SELF_HOSTED_REMOTE_CACHE_ACCESS_TOKEN: ${{ steps.nx-cache-trust.outputs.token }}
+          CACHE_READ_ONLY: ${{ steps.nx-cache-trust.outputs.read_only == 'true' && '1' || '' }}
+          GITHUB_TOKEN: ${{ github.token }}
+      - name: Wait for the cache recording proxy
+        shell: bash
+        env:
+          NX_SELF_HOSTED_REMOTE_CACHE_SERVER: http://127.0.0.1:3000
+          NX_SELF_HOSTED_REMOTE_CACHE_ACCESS_TOKEN: ${{ steps.nx-cache-trust.outputs.token }}
+        run: node scripts/nx-remote-cache.mjs ready
+      - name: Bootstrap
+        run: just bootstrap
+      - name: Format, lint and type-check the affected projects
+        run: just lint
+      - name: Check the supply chain and the MSRV
+        run: just supply-chain
+      - name: Install oneharness and llmlint
+        env:
+          LLMLINT_CLI_VERSION: ${{ steps.pins.outputs.llmlint-cli }}
+        # llmlint: ignore[work_goes_through_command_surface] Composer-written step, kept byte-identical: it runs the same scripts/setup-llmlint.sh `just setup-llmlint` wraps, with the pinned version in its env.
+        run: |
+          ./scripts/setup-llmlint.sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      # setup-llmlint.sh installs no harness, so without this the lint would skip every file.
+      - name: Install the coding harness (claude-code)
+        env:
+          CLAUDE_CODE_VERSION: ${{ steps.pins.outputs.claude-code }}
+        run: npm i -g "@anthropic-ai/claude-code@$CLAUDE_CODE_VERSION"
+      - name: Validate the llmlint config (no model)
+        run: just lint-llm-validate --diff-base origin/main
+      - name: Lint the changed files with llmlint
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          if [ -z "${CLAUDE_CODE_OAUTH_TOKEN:-}" ]; then
+            echo "::error::llmlint needs a harness credential. Add the" \
+                 "CLAUDE_CODE_OAUTH_TOKEN repository secret. Fork pull requests are gated" \
+                 "by the require-approval-for-fork-workflows setting; see references/ci.md." >&2
             exit 1
           fi
-      # setup-llmlint.sh installs llmlint + oneharness only, NOT a harness. The
-      # fallback `oneharness.toml` names codex first, and OPENAI_API_KEY (checked
-      # above) is its credential, so install codex and prove it runs before the
-      # lint step — without a runnable harness llmlint would judge nothing.
-      - uses: actions/setup-node@v4
+          just lint-llm-diff origin/main
+      # screencomp's own composite actions, as steps of this job rather than its reusable
+      # workflow, which would add jobs of its own: capture, compare against the committed
+      # shots, publish the gallery preview and comment the before/after.
+      - uses: nickderobertis/screencomp@v0.4.8
         with:
-          node-version: 22
-      - name: Install and verify the codex harness
-        env:
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          version: ${{ steps.pins.outputs.screencomp }}
+      # scripts/screenshots.sh renders with freeze, at the version the justfile pins.
+      - name: Install the screenshot renderer
         run: |
-          npm install -g @openai/codex
-          codex --version
-          # codex reads ~/.codex/auth.json, not OPENAI_API_KEY, for its API calls
-          # (see e2e-codex.yml); `login --with-api-key` writes it from stdin.
-          printenv OPENAI_API_KEY | codex login --with-api-key
-          codex login status
-      - name: Lint changed files
+          just screenshots-tools
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      - name: Capture the visual docs
+        run: just screenshots
+      - uses: nickderobertis/screencomp/visual-docs@v0.4.8
+        with:
+          arch: x64
+          current: shots/current
+          gallery-title: Visual docs
+          fail-on-drift: true
+          publish: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+          comment-mode: aggregated
+          github-token: ${{ github.token }}
+      - uses: nickderobertis/screencomp/visual-docs-pages@v0.4.8
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        with:
+          github-token: ${{ github.token }}
+
+      - name: Report cache entries and task executions
+        if: always()
+        shell: bash
+        run: node scripts/nx-remote-cache.mjs report --job "$GITHUB_JOB" --out "$RUNNER_TEMP/nx-cache-report"
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.nx-cache-trust.outputs.promotable == 'true'
+        with:
+          name: nx-cache-entries-${{ github.job }}
+          path: ${{ runner.temp }}/nx-cache-report
+          retention-days: 7
+      - cancel: nx-cache
+
+  # The tests, coverage, budgets and e2e journeys of the affected projects on Linux.
+  test-linux:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Read the pinned tool versions
+        id: pins
+        shell: bash
+        run: |
+          tr -d '\r' < .github/ci-tool-versions | awk '
+            /^#/ || !NF { next }
+            /^[a-z0-9-]+=[A-Za-z0-9._+-]+$/ { print; next }
+            { print "malformed pin: " $0 > "/dev/stderr"; exit 1 }
+          ' >> "$GITHUB_OUTPUT"
+      - uses: extractions/setup-just@v2
+        with:
+          just-version: ${{ steps.pins.outputs.just }}
+      # A fork's run writes nothing to any cache: this action saves its own binary otherwise.
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ steps.pins.outputs.bun }}
+          no-cache: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
+      # uv, for the Python workspace `just bootstrap` installs from uv.lock. It saves no cache,
+      # so a fork's run writes none.
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: false
+      # rust-toolchain.toml names the toolchain. Restores what this platform's leg of
+      # .github/workflows/rust-cache-warm.yml saved on main and saves nothing.
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          cache-shared-key: test-linux
+          cache-save-if: false
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest@${{ steps.pins.outputs.cargo-nextest }},cargo-llvm-cov@${{ steps.pins.outputs.cargo-llvm-cov }}
+      - name: Decide cache trust and configure the sidecar
+        id: nx-cache-trust
+        shell: bash
+        run: |
+          node scripts/nx-remote-cache.mjs trust
+          token="$(node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("hex"))')"
+          echo "::add-mask::$token"
+          echo "token=$token" >> "$GITHUB_OUTPUT"
+      - uses: op-nx/github-cache/start-cache-server@91839c24885842cac86567c30e23b37fb85f7e33
+        id: nx-cache
+        background: true
+        with:
+          port: '3000'
         env:
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-        run: just lint-llm-diff origin/main
+          NX_SELF_HOSTED_REMOTE_CACHE_SERVER: http://127.0.0.1:3000
+          NX_SELF_HOSTED_REMOTE_CACHE_ACCESS_TOKEN: ${{ steps.nx-cache-trust.outputs.token }}
+          CACHE_READ_ONLY: ${{ steps.nx-cache-trust.outputs.read_only == 'true' && '1' || '' }}
+          GITHUB_TOKEN: ${{ github.token }}
+      - name: Wait for the cache recording proxy
+        shell: bash
+        env:
+          NX_SELF_HOSTED_REMOTE_CACHE_SERVER: http://127.0.0.1:3000
+          NX_SELF_HOSTED_REMOTE_CACHE_ACCESS_TOKEN: ${{ steps.nx-cache-trust.outputs.token }}
+        run: node scripts/nx-remote-cache.mjs ready
+      - name: Bootstrap
+        shell: bash
+        run: just bootstrap
+      - name: Test the affected projects
+        shell: bash
+        run: just ci-test
+      # What each `budgets` target saved, which the `budgets` job's rows read. Uploaded even
+      # after a failure, so the rest of the report keeps its figures, and absent when this
+      # change reached no budget.
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: budget-check-results-test-linux
+          path: target/budget-results/
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Report cache entries and task executions
+        if: always()
+        shell: bash
+        run: node scripts/nx-remote-cache.mjs report --job "$GITHUB_JOB" --out "$RUNNER_TEMP/nx-cache-report"
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.nx-cache-trust.outputs.promotable == 'true'
+        with:
+          name: nx-cache-entries-${{ github.job }}
+          path: ${{ runner.temp }}/nx-cache-report
+          retention-days: 7
+      - cancel: nx-cache
+
+  # The tests, coverage, budgets and e2e journeys of the affected projects on Windows.
+  test-windows:
+    if: github.event_name == 'pull_request'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Read the pinned tool versions
+        id: pins
+        shell: bash
+        run: |
+          tr -d '\r' < .github/ci-tool-versions | awk '
+            /^#/ || !NF { next }
+            /^[a-z0-9-]+=[A-Za-z0-9._+-]+$/ { print; next }
+            { print "malformed pin: " $0 > "/dev/stderr"; exit 1 }
+          ' >> "$GITHUB_OUTPUT"
+      - uses: extractions/setup-just@v2
+        with:
+          just-version: ${{ steps.pins.outputs.just }}
+      # A fork's run writes nothing to any cache: this action saves its own binary otherwise.
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ steps.pins.outputs.bun }}
+          no-cache: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
+      # uv, for the Python workspace `just bootstrap` installs from uv.lock. It saves no cache,
+      # so a fork's run writes none.
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: false
+      # rust-toolchain.toml names the toolchain. Restores what this platform's leg of
+      # .github/workflows/rust-cache-warm.yml saved on main and saves nothing.
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          cache-shared-key: test-windows
+          cache-save-if: false
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest@${{ steps.pins.outputs.cargo-nextest }},cargo-llvm-cov@${{ steps.pins.outputs.cargo-llvm-cov }}
+      - name: Decide cache trust and configure the sidecar
+        id: nx-cache-trust
+        shell: bash
+        run: |
+          node scripts/nx-remote-cache.mjs trust
+          token="$(node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("hex"))')"
+          echo "::add-mask::$token"
+          echo "token=$token" >> "$GITHUB_OUTPUT"
+      - uses: op-nx/github-cache/start-cache-server@91839c24885842cac86567c30e23b37fb85f7e33
+        id: nx-cache
+        background: true
+        with:
+          port: '3000'
+        env:
+          NX_SELF_HOSTED_REMOTE_CACHE_SERVER: http://127.0.0.1:3000
+          NX_SELF_HOSTED_REMOTE_CACHE_ACCESS_TOKEN: ${{ steps.nx-cache-trust.outputs.token }}
+          CACHE_READ_ONLY: ${{ steps.nx-cache-trust.outputs.read_only == 'true' && '1' || '' }}
+          GITHUB_TOKEN: ${{ github.token }}
+      - name: Wait for the cache recording proxy
+        shell: bash
+        env:
+          NX_SELF_HOSTED_REMOTE_CACHE_SERVER: http://127.0.0.1:3000
+          NX_SELF_HOSTED_REMOTE_CACHE_ACCESS_TOKEN: ${{ steps.nx-cache-trust.outputs.token }}
+        run: node scripts/nx-remote-cache.mjs ready
+      - name: Bootstrap
+        shell: bash
+        run: just bootstrap
+      - name: Test the affected projects
+        shell: bash
+        run: just ci-test
+
+      - name: Report cache entries and task executions
+        if: always()
+        shell: bash
+        run: node scripts/nx-remote-cache.mjs report --job "$GITHUB_JOB" --out "$RUNNER_TEMP/nx-cache-report"
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.nx-cache-trust.outputs.promotable == 'true'
+        with:
+          name: nx-cache-entries-${{ github.job }}
+          path: ${{ runner.temp }}/nx-cache-report
+          retention-days: 7
+      - cancel: nx-cache
+
+  # The tests, coverage, budgets and e2e journeys of the affected projects on macOS.
+  test-macos:
+    if: github.event_name == 'pull_request'
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Read the pinned tool versions
+        id: pins
+        shell: bash
+        run: |
+          tr -d '\r' < .github/ci-tool-versions | awk '
+            /^#/ || !NF { next }
+            /^[a-z0-9-]+=[A-Za-z0-9._+-]+$/ { print; next }
+            { print "malformed pin: " $0 > "/dev/stderr"; exit 1 }
+          ' >> "$GITHUB_OUTPUT"
+      - uses: extractions/setup-just@v2
+        with:
+          just-version: ${{ steps.pins.outputs.just }}
+      # A fork's run writes nothing to any cache: this action saves its own binary otherwise.
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ steps.pins.outputs.bun }}
+          no-cache: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
+      # uv, for the Python workspace `just bootstrap` installs from uv.lock. It saves no cache,
+      # so a fork's run writes none.
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: false
+      # rust-toolchain.toml names the toolchain. Restores what this platform's leg of
+      # .github/workflows/rust-cache-warm.yml saved on main and saves nothing.
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          cache-shared-key: test-macos
+          cache-save-if: false
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest@${{ steps.pins.outputs.cargo-nextest }},cargo-llvm-cov@${{ steps.pins.outputs.cargo-llvm-cov }}
+      - name: Decide cache trust and configure the sidecar
+        id: nx-cache-trust
+        shell: bash
+        run: |
+          node scripts/nx-remote-cache.mjs trust
+          token="$(node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("hex"))')"
+          echo "::add-mask::$token"
+          echo "token=$token" >> "$GITHUB_OUTPUT"
+      - uses: op-nx/github-cache/start-cache-server@91839c24885842cac86567c30e23b37fb85f7e33
+        id: nx-cache
+        background: true
+        with:
+          port: '3000'
+        env:
+          NX_SELF_HOSTED_REMOTE_CACHE_SERVER: http://127.0.0.1:3000
+          NX_SELF_HOSTED_REMOTE_CACHE_ACCESS_TOKEN: ${{ steps.nx-cache-trust.outputs.token }}
+          CACHE_READ_ONLY: ${{ steps.nx-cache-trust.outputs.read_only == 'true' && '1' || '' }}
+          GITHUB_TOKEN: ${{ github.token }}
+      - name: Wait for the cache recording proxy
+        shell: bash
+        env:
+          NX_SELF_HOSTED_REMOTE_CACHE_SERVER: http://127.0.0.1:3000
+          NX_SELF_HOSTED_REMOTE_CACHE_ACCESS_TOKEN: ${{ steps.nx-cache-trust.outputs.token }}
+        run: node scripts/nx-remote-cache.mjs ready
+      - name: Bootstrap
+        shell: bash
+        run: just bootstrap
+      - name: Test the affected projects
+        shell: bash
+        run: just ci-test
+
+      - name: Report cache entries and task executions
+        if: always()
+        shell: bash
+        run: node scripts/nx-remote-cache.mjs report --job "$GITHUB_JOB" --out "$RUNNER_TEMP/nx-cache-report"
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.nx-cache-trust.outputs.promotable == 'true'
+        with:
+          name: nx-cache-entries-${{ github.job }}
+          path: ${{ runner.temp }}/nx-cache-report
+          retention-days: 7
+      - cancel: nx-cache
+
+  # The full history lets local git prove each saved base commit's ancestry, and the group
+  # serializes comment writers.
+  budgets:
+    needs: [lint, test-linux, test-windows, test-macos]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: write
+    concurrency:
+      group: budget-report-${{ github.event.pull_request.number || github.ref }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: nickderobertis/onebudgetspec-github-action@v0.3.0
+        with:
+          token: ${{ github.token }}
+          enforcement-exclude-labels: release-tail,host-variable
+          saved-results-artifacts: budget-check-results-*
+          omit-labels: not-measured-on-pr

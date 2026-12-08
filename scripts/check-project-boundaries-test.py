@@ -165,6 +165,51 @@ def cases() -> list[Case]:
             "cli-e2e (type:e2e) -> live",
         ),
         graph_case(
+            "the coverage aggregate -> the e2e units it merges",
+            CLEAN.with_tags("coverage", "type:aggregate", "lang:json")
+            .with_edge("coverage", "cli-e2e")
+            .with_edge("coverage", "core")
+            .nx_json(),
+            0,
+            "8 projects within their boundaries",
+        ),
+        graph_case(
+            "aggregate -> live",
+            CLEAN.with_tags("coverage", "type:aggregate", "lang:json")
+            .with_edge("coverage", "live")
+            .nx_json(),
+            1,
+            "coverage (type:aggregate) -> live (type:live)",
+        ),
+        graph_case(
+            "e2e -> aggregate",
+            CLEAN.with_tags("coverage", "type:aggregate", "lang:json")
+            .with_edge("cli-e2e", "coverage")
+            .nx_json(),
+            1,
+            "cli-e2e (type:e2e) -> coverage (type:aggregate)",
+        ),
+        graph_case(
+            "a budgets project carries its type alone",
+            CLEAN.with_tags("report-job", "type:budgets").nx_json(),
+            0,
+            "8 projects within their boundaries",
+        ),
+        graph_case(
+            "a budgets project with a lang tag",
+            CLEAN.with_tags("report-job", "type:budgets", "lang:json").nx_json(),
+            1,
+            "report-job: a type:budgets project holds no source",
+        ),
+        graph_case(
+            "budgets -> lib",
+            CLEAN.with_tags("report-job", "type:budgets")
+            .with_edge("report-job", "core")
+            .nx_json(),
+            1,
+            "report-job (type:budgets) -> core (type:lib)",
+        ),
+        graph_case(
             "missing lang tag",
             CLEAN.with_tags("core", "type:lib").nx_json(),
             1,

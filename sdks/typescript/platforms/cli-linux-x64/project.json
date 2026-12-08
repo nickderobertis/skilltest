@@ -3,5 +3,8 @@
   "name": "@skill-test/cli-linux-x64",
   "projectType": "library",
   "tags": ["type:carrier", "lang:typescript"],
-  "targets": {}
+  "targets": {},
+  "namedInputs": {
+    "testInputs": ["npmTestInputs"]
+  }
 }

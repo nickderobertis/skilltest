@@ -2,7 +2,7 @@
   "$schema": "../../node_modules/nx/schemas/project-schema.json",
   "name": "skilltest-pytest-e2e",
   "projectType": "application",
-  "tags": ["type:e2e", "lang:python"],
+  "tags": ["type:e2e", "lang:python", "host:posix"],
   "implicitDependencies": ["skilltest-pytest"],
   "namedInputs": {
     "default": [
@@ -10,6 +10,19 @@
       "sharedGlobals",
       "{workspaceRoot}/pyproject.toml",
       "{workspaceRoot}/uv.lock"
+    ],
+    "testInputs": [
+      "pythonTestInputs",
+      "{projectRoot}/**/*",
+      "{workspaceRoot}/rustfmt.toml",
+      "{workspaceRoot}/clippy.toml",
+      "{workspaceRoot}/rust-toolchain.toml",
+      "{workspaceRoot}/.cargo/config.toml",
+      "{workspaceRoot}/deny.toml",
+      "{workspaceRoot}/nx.json",
+      "{workspaceRoot}/biome.json",
+      "{workspaceRoot}/tests/fixtures/**/*",
+      "!{workspaceRoot}/tests/fixtures/contract/**/*"
     ]
   },
   "targets": {
@@ -21,18 +34,31 @@
           "target": "build"
         }
       ],
-      "outputs": ["{projectRoot}/coverage"],
+      "outputs": ["{projectRoot}/coverage/.coverage"],
       "options": {
         "command": "rm -rf coverage && SKILLTEST_BIN=\"$PWD/../../target/debug/skilltest\" SKILLTEST_PROVIDER=\"$PWD/../../target/debug/skilltest-fake-provider\" COVERAGE_FILE=coverage/.coverage uv run pytest --cov=skilltest_pytest --cov-config=../../pyproject.toml --cov-report=",
         "cwd": "{projectRoot}"
-      }
+      },
+      "inputs": [
+        "testInputs",
+        "^testInputs",
+        {
+          "runtime": "node -p process.platform"
+        }
+      ]
     },
     "lint": {
       "executor": "nx:run-commands",
       "options": {
         "command": "uv run ruff check .",
         "cwd": "{projectRoot}"
-      }
+      },
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/.github/ci-tool-versions",
+        "{workspaceRoot}/rust-toolchain.toml"
+      ]
     },
     "format-check": {
       "executor": "nx:run-commands",
@@ -53,7 +79,13 @@
       "options": {
         "command": "uv run ty check",
         "cwd": "{projectRoot}"
-      }
+      },
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/.github/ci-tool-versions",
+        "{workspaceRoot}/rust-toolchain.toml"
+      ]
     }
   }
 }

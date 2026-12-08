@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/nx/schemas/project-schema.json",
   "name": "release-contract",
-  "tags": ["type:contract", "lang:bash"],
+  "tags": ["type:contract", "lang:bash", "host:posix"],
   "metadata": {
     "description": "The cross-repository release contracts release-platforms.toml and release-targets.toml (at the root, where other repositories read them): `lint` holds them against what publish.yml publishes and the docs that restate the release checksum names."
   },
@@ -10,7 +10,8 @@
       "{projectRoot}/**/*",
       "{workspaceRoot}/release-platforms.toml",
       "{workspaceRoot}/release-targets.toml"
-    ]
+    ],
+    "testInputs": ["cargoTestInputs"]
   },
   "targets": {
     "lint": {
@@ -22,7 +23,13 @@
           "bash scripts/check-release-checksum-docs.sh"
         ],
         "parallel": false
-      }
+      },
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/.github/ci-tool-versions",
+        "{workspaceRoot}/rust-toolchain.toml"
+      ]
     }
   }
 }

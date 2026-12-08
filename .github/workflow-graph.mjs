@@ -1,11 +1,12 @@
-import { execFileSync, spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
 // Private interpreter for this repository's workflow contract; unknown routing is fatal.
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { data, Evaluator, Lexer, Parser } from "@actions/expressions";
 import { truthy } from "@actions/expressions/result";
 import YAML from "yaml";
 import { array, object, string, workflow } from "./validation.mjs";
+
+/** The workflows this model reads: the release path, which no pull request exercises. */
+export const RELEASE_WORKFLOWS = ["publish.yml", "release.yml", "semantic-release.yml"];
 
 /** @param {unknown} v @returns {import('@actions/expressions/data/expressiondata').ExpressionData} */
 function value(v) {
@@ -72,75 +73,18 @@ export function stepEnv(step, ctx) {
     ]),
   );
 }
-export function loadGraph(directory = ".github/workflows") {
+/** @param {string[]} names @param {string} directory */
+export function loadGraph(names = RELEASE_WORKFLOWS, directory = ".github/workflows") {
   /** @type {import('./models.js').Graph} */
   const graph = {};
-  for (const name of readdirSync(directory)
-    .filter((n) => n.endsWith(".yml"))
-    .sort()) {
+  for (const name of names) {
     const doc = workflow(
       YAML.parse(readFileSync(`${directory}/${name}`, "utf8"), { uniqueKeys: true }),
     );
     if (!doc?.on || !doc.jobs) throw new Error(`${name}: invalid workflow`);
     graph[name] = doc;
   }
-  const external = object(
-    JSON.parse(readFileSync(".github/reusable-workflows.json", "utf8")),
-    "reusable workflow lock",
-  );
-  for (const [call, rawLock] of Object.entries(external)) {
-    const lock = object(rawLock, "reusable lock entry");
-    const path = string(lock.path, "lock.path");
-    const digest = string(lock.sha256, "lock.sha256");
-    string(lock.commit, "lock.commit");
-    let src = readFileSync(path, "utf8");
-    for (const rawAnnotation of array(lock.annotations ?? [], "local annotations")) {
-      const annotation = object(rawAnnotation, "local annotation");
-      const before = string(annotation.before, "annotation site");
-      const reason = string(annotation.reason, "annotation rationale");
-      const indent = before.slice(0, before.length - before.trimStart().length);
-      const marker = `${indent}# llmlint: ignore[comments_earn_their_place] ${reason}`;
-      const annotated = `${marker}\n${before}`;
-      if (src.split(annotated).length !== 2)
-        throw new Error("upstream annotation moved, duplicated or missing");
-      src = src.replace(annotated, before);
-    }
-    if (createHash("sha256").update(src).digest("hex") !== digest)
-      throw new Error(`reusable workflow digest mismatch: ${call}`);
-    graph[call] = workflow(YAML.parse(src.toString()));
-  }
   return graph;
-}
-export function sourceDigest() {
-  const files = execFileSync(
-    "git",
-    [
-      "ls-files",
-      "--cached",
-      "--others",
-      "--exclude-standard",
-      "-z",
-      ".github",
-      "scripts/stage-release-product.sh",
-      "scripts/check-release-identity.sh",
-      "scripts/stage-and-verify-release-product.py",
-      "scripts/verify-release-archive.sh",
-      "scripts/smoke-python-bundle.sh",
-      "scripts/smoke-npm-bundle.sh",
-      "release-platforms.toml",
-      "release-targets.toml",
-      "screencomp.toml",
-      "bun.lock",
-      "package.json",
-    ],
-    { encoding: "utf8" },
-  )
-    .split("\0")
-    .filter((file) => Boolean(file) && file !== ".github/budgets.yaml")
-    .sort();
-  const hash = createHash("sha256");
-  for (const file of files) hash.update(file).update(readFileSync(file));
-  return hash.digest("hex");
 }
 /** @param {string} pattern @param {string} text */
 function glob(pattern, text) {
@@ -240,16 +184,8 @@ export function matrixRows(matrix = {}) {
 function needsList(needs) {
   return typeof needs === "string" ? [needs] : (needs ?? []);
 }
-/** @param {import('./models.js').Graph} graph @param {string} file @param {import('./models.js').Scenario} scenario @param {import('./models.js').Classification} classification @param {Record<string,import('./models.js').Result>} overrides @param {string[]} stack @param {Record<string,unknown>} inputs @returns {import('./models.js').ResolvedRun} */
-export function resolveRun(
-  graph,
-  file,
-  scenario,
-  classification,
-  overrides = {},
-  stack = [],
-  inputs = {},
-) {
+/** @param {import('./models.js').Graph} graph @param {string} file @param {import('./models.js').Scenario} scenario @param {Record<string,import('./models.js').Result>} overrides @param {string[]} stack @param {Record<string,unknown>} inputs @returns {import('./models.js').ResolvedRun} */
+export function resolveRun(graph, file, scenario, overrides = {}, stack = [], inputs = {}) {
   if (stack.includes(file))
     throw new Error(`workflow call cycle: ${[...stack, file].join(" -> ")}`);
   const wf = graph[file];
@@ -293,20 +229,6 @@ export function resolveRun(
       runs &&= outcomes.every((o) => o === "success");
     /** @type {import('./models.js').Result} */
     let result = runs ? "success" : "skipped";
-    if (runs && file === "ci.yml" && id === "mac-result") {
-      const step = (job.steps ?? []).find((candidate) => candidate.run);
-      if (step?.run !== "node .github/required-result.mjs")
-        throw new Error("unresolved required result command");
-      // The carrier reads only what its workflow, job and step wire into env,
-      // with the step's own values winning as on a runner.
-      const jobEnv = stepEnv({ env: { ...wf.env, ...job.env } }, ctx);
-      ctx.env = jobEnv;
-      const outcome = spawnSync("bash", ["-c", step.run], {
-        env: { ...process.env, ...jobEnv, ...stepEnv(step, ctx) },
-        encoding: "utf8",
-      });
-      result = outcome.status === 0 ? "success" : "failure";
-    }
     const resolvedMatrix = Object.fromEntries(
       Object.entries(job.strategy?.matrix ?? {}).map(([key, axis]) => {
         if (typeof axis !== "string") return [key, axis];
@@ -344,15 +266,7 @@ export function resolveRun(
             ]),
           );
           Object.assign(callInputs, job.with ?? {});
-          const sub = resolveRun(
-            graph,
-            callee,
-            scenario,
-            classification,
-            overrides,
-            [...stack, file],
-            callInputs,
-          );
+          const sub = resolveRun(graph, callee, scenario, overrides, [...stack, file], callInputs);
           rows.push(...sub.rows.map((row) => ({ ...row, caller: `${file}:${id}` })));
           if (Object.values(sub.results).some((r) => r.result === "failure")) result = "failure";
         }
@@ -389,110 +303,7 @@ export function resolveRun(
         if (runs && outcome !== "success") result = outcome;
       }
     }
-    /** @type {Record<string,string>} */
-    let outputs = {};
-    if (id === "policy" && result === "success") {
-      if (
-        // biome-ignore lint/suspicious/noTemplateCurlyInString: a literal GitHub Actions expression, compared with the workflow YAML's own text
-        job.outputs?.macosRequired !== "${{ steps.classify.outputs.macosRequired }}" ||
-        !(job.steps ?? []).some(
-          (step) =>
-            step.id === "classify" &&
-            step.run?.startsWith("node .github/macos-policy.mjs classify --event "),
-        )
-      )
-        throw new Error("unresolved production policy output mapping");
-      outputs = { macosRequired: String(classification.macosRequired) };
-    }
-    if (file.startsWith("nickderobertis/screencomp/") && id === "arches" && result === "success") {
-      if (
-        // biome-ignore lint/suspicious/noTemplateCurlyInString: a literal GitHub Actions expression, compared with the workflow YAML's own text
-        job.outputs?.matrix !== "${{ steps.read.outputs.matrix }}" ||
-        !(job.steps ?? []).some(
-          (step) => step.id === "read" && step.run?.includes("screencomp arches --format json"),
-        )
-      )
-        throw new Error("unresolved screencomp matrix producer");
-      const arches = JSON.parse(
-        execFileSync(
-          process.env.SCREENCOMP_BIN ??
-            (existsSync(".github/.tools/screencomp") ? ".github/.tools/screencomp" : "screencomp"),
-          ["arches", "--format", "json"],
-          { encoding: "utf8" },
-        ),
-      );
-      const actualArches = array(arches, "screencomp arches output").map((v) =>
-        string(v, "screencomp arch"),
-      );
-      if (!actualArches.length) throw new Error("empty screencomp architecture matrix");
-      outputs = {
-        matrix: inputs.arches
-          ? string(inputs.arches, "arches input")
-          : JSON.stringify(actualArches),
-      };
-    }
-    results[id] = { result, outputs };
+    results[id] = { result, outputs: {} };
   }
   return { rows, results };
-}
-/** @param {import('./models.js').Graph} graph @param {import('./models.js').Scenario} scenario @param {import('./models.js').Classification} classification */
-export function scenarioRuns(graph, scenario, classification) {
-  const runs = [];
-  for (const [file, wf] of Object.entries(graph))
-    if (triggered(wf, scenario))
-      runs.push({ workflow: file, ...resolveRun(graph, file, scenario, classification) });
-  return runs;
-}
-/**
- * The fields of a scenario its triggers read, recorded in telemetry so a reporter
- * can re-derive which workflows it fires without re-running the scenario.
- * @param {import('./models.js').Scenario} scenario @returns {import('./models.js').ScenarioTrigger}
- */
-export function triggerOf(scenario) {
-  return {
-    event_name: scenario.event_name,
-    ref: scenario.ref,
-    action: scenario.action,
-    changed: scenario.changed,
-    base_ref: scenario.pull_request?.base?.ref,
-    workflow_run_name: scenario.workflow_run?.name,
-    workflow_run_head_branch: scenario.workflow_run?.head_branch,
-  };
-}
-/**
- * Holds recorded declarations to the committed workflows: each scenario's
- * workflows are exactly those its trigger fires, and each run declares exactly
- * its workflow's jobs, so a record cannot omit a run or a job together with its
- * declaration.
- * @param {import('./models.js').Telemetry} telemetry @param {import('./models.js').Graph} graph
- */
-export function reconcileTelemetry(telemetry, graph) {
-  for (const scenario of telemetry.scenarios) {
-    const { trigger } = scenario;
-    const fires = Object.keys(graph).filter((file) =>
-      triggered(graph[file], {
-        event_name: trigger.event_name,
-        ref: trigger.ref,
-        action: trigger.action,
-        changed: trigger.changed,
-        pull_request: { base: { ref: trigger.base_ref } },
-        workflow_run: {
-          name: trigger.workflow_run_name,
-          head_branch: trigger.workflow_run_head_branch,
-        },
-      }),
-    );
-    if (fires.join(",") !== [...scenario.workflows].sort().join(","))
-      throw new Error(
-        `stale telemetry: ${scenario.label} records [${scenario.workflows.join(", ")}] but the committed workflows fire [${fires.join(", ")}]`,
-      );
-  }
-  // llmlint: ignore[boundary_inputs_validated, contracts_have_one_source_or_a_drift_gate] the brief requires the budget reporters to read recorded telemetry and never re-run a scenario; a row's runner, requested state and matrix multiplicity exist only by evaluating each job's conditions and matrix for that event, which is the scenario run github-workflows:test performs (asserting Mac rows per route) and binds to the tree by sourceDigest; the reporter checks every declaration it can without that evaluation.
-  for (const run of telemetry.runs) {
-    const declared = Object.keys(graph[run.workflow]?.jobs ?? {}).sort();
-    if (declared.join(",") !== [...run.declaredJobs].sort().join(","))
-      throw new Error(
-        `stale telemetry: ${run.id} declares [${run.declaredJobs.join(", ")}] but ${run.workflow} declares [${declared.join(", ")}]`,
-      );
-  }
 }

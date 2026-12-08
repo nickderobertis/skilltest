@@ -9,7 +9,13 @@
       "command": "cargo test -p skilltest-live-judge-api --test live_api_judge -- --ignored --nocapture"
     },
     "lint": {
-      "command": "cargo clippy -p skilltest-live-judge-api --all-targets -- -D warnings"
+      "command": "cargo clippy -p skilltest-live-judge-api --all-targets -- -D warnings",
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/.github/ci-tool-versions",
+        "{workspaceRoot}/rust-toolchain.toml"
+      ]
     },
     "format-check": {
       "command": "cargo fmt -p skilltest-live-judge-api --check"
@@ -17,5 +23,8 @@
     "format": {
       "command": "cargo fmt -p skilltest-live-judge-api"
     }
+  },
+  "namedInputs": {
+    "testInputs": ["cargoTestInputs"]
   }
 }

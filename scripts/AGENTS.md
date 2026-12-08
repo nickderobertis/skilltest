@@ -14,4 +14,8 @@ sets `set -euo pipefail` and names its fix on failure.
   `check-script-tests.sh` fails while a script has none.
 - Workflows call these scripts by path; moving one is a workflow change.
 - The release journey that builds for real is `release-packaging`
-  (`scripts/release-packaging`); `budgets-gate` is its own project.
+  (`scripts/release-packaging`); `budgets-gate` and `install-smoke` are their
+  own projects.
+- `actions-budget-figures.sh`, `coverage-unit.sh`, `gate-time.sh` and the
+  `.mjs` files beside them are the create-repo composer's bytes: never edit or
+  reformat them (the `format` targets skip them); re-run the composer instead.
