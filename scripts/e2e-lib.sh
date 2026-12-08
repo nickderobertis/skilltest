@@ -54,7 +54,7 @@ e2e_skilltest_bin() {
   fi
   local bin="$root/target/debug/skilltest"
   if [ ! -x "$bin" ]; then
-    (cd "$root" && cargo build -p skilltest-cli --quiet) >&2 || fail "could not build skilltest"
+    (cd "$root" && cargo build -p skilltest-cli --quiet) >&2 || fail "could not build skilltest (cargo's error is above); fix the build, or point \$SKILLTEST_BIN at a built binary, then rerun"
   fi
   printf '%s' "$bin"
 }
@@ -64,7 +64,7 @@ e2e_skilltest_bin() {
 #   H_BIN        the harness CLI binary that must be on PATH
 #   H_MODEL      model passed to `--model` (override with SKILLTEST_E2E_MODEL)
 #   H_AUTH_ENV   the env var that must hold the harness's credential
-#   H_EXTRA_ENV  extra KEY=VALUE env the harness needs (space separated; may be empty)
+#   H_EXTRA_ENV  extra KEY=VALUE env the harness needs (an array, one pair each; may be empty)
 #   H_DRIVABLE   1 if the installed oneharness can deliver the skill to this
 #                harness, else 0
 #   H_BLOCKED    when H_DRIVABLE=0, the precise upstream reason (shown on SKIP)
@@ -89,7 +89,7 @@ e2e_skilltest_bin() {
 # H_BLOCKED reason otherwise. See docs/e2e.md.
 e2e_harness_config() {
   local id="$1"
-  H_EXTRA_ENV=""
+  H_EXTRA_ENV=()
   H_BLOCKED=""
   H_MOCK="none"
   H_MOCK_BLOCKED=""
@@ -118,7 +118,7 @@ e2e_harness_config() {
       H_BIN="goose"
       H_MODEL="${SKILLTEST_E2E_MODEL:-gpt-5-mini}"
       H_AUTH_ENV="OPENAI_API_KEY"
-      H_EXTRA_ENV="GOOSE_PROVIDER=openai GOOSE_MODEL=${SKILLTEST_E2E_MODEL:-gpt-5-mini}"
+      H_EXTRA_ENV=(GOOSE_PROVIDER=openai "GOOSE_MODEL=${SKILLTEST_E2E_MODEL:-gpt-5-mini}")
       H_DRIVABLE=1
       H_MOCK="deny"
       ;;
@@ -169,7 +169,7 @@ e2e_harness_config() {
       # `max_tokens`, which the gpt-5 family rejects (it requires
       # `max_completion_tokens`).
       H_AUTH_ENV="OPENAI_API_KEY"
-      H_EXTRA_ENV="OPENAI_BASE_URL=${OPENAI_BASE_URL:-https://api.openai.com/v1} OPENAI_MODEL=${QWEN_E2E_MODEL:-gpt-4o-mini}"
+      H_EXTRA_ENV=("OPENAI_BASE_URL=${OPENAI_BASE_URL:-https://api.openai.com/v1}" "OPENAI_MODEL=${QWEN_E2E_MODEL:-gpt-4o-mini}")
       H_DRIVABLE=1
       H_MOCK="none"
       H_MOCK_BLOCKED="qwen's hooks fire only at user scope headlessly, so oneharness refuses the one-shot --mock-rules/--spy-file delivery (project hooks sit behind folder trust)"
@@ -227,7 +227,7 @@ e2e_run_smoke() {
   out="$(mktemp)" || fail "could not create a temporary report file; check that \$TMPDIR (or /tmp) is writable"
   # Harness-specific env (e.g. GOOSE_PROVIDER=openai) for this invocation only.
   local kv
-  for kv in $H_EXTRA_ENV; do export "${kv?}"; done
+  for kv in ${H_EXTRA_ENV[@]+"${H_EXTRA_ENV[@]}"}; do export "${kv?}"; done
   note "» running smoke on $id (model=$H_MODEL, judge=$E2E_JUDGE_PLATFORM/$E2E_JUDGE_MODEL)"
   local code=0
   "$bin" run "$case_file" \
@@ -240,7 +240,7 @@ e2e_run_smoke() {
   if [ "$code" -ne 0 ] && [ "$code" -ne 1 ]; then
     note "  stderr:"
     sed 's/^/    /' "$out.err" >&2 || true
-    fail "skilltest run errored (exit $code) for $id — see stderr above"
+    fail "skilltest run errored (exit $code) for $id — its stderr is above: fix the cause it names (exit 3 is the provider: credentials, quota or the $id CLI), then rerun"
   fi
   # shellcheck disable=SC2034  # consumed by e2e-harness.sh after this returns
   E2E_REPORT="$out"
@@ -253,11 +253,12 @@ e2e_assert_pass() {
   jq -e '.passed == true' "$report" >/dev/null 2>&1 ||
     {
       note "  report:"
-      jq '{passed, evals:[.runs[0].evals[]?|{passed,detail:.detail.kind}]}' "$report" 2>/dev/null | sed 's/^/    /'
-      fail "the live run did not pass"
+      jq '{passed, evals:[.runs[0].evals[]?|{passed,reason}]}' "$report" 2>/dev/null | sed 's/^/    /' ||
+        note "    (could not render $report; read it directly)"
+      fail "the live run did not pass; a failing eval's reason is above — fix what it names (the skill, the case or the harness), then rerun"
     }
   jq -e '[.runs[0].transcript.messages[]?|select(.role=="assistant")|.content]|join(" ")|ascii_downcase|contains("pong")' "$report" >/dev/null 2>&1 ||
-    fail "the assistant reply never contained \"pong\" (the harness may not have applied the skill)"
+    fail "the assistant reply never contained \"pong\", so the harness did not apply the skill; read the transcript in $report and check how oneharness delivers skills to this harness, then rerun"
   note "  ok: live run passed and the reply contained \"pong\""
 }
 
@@ -295,7 +296,7 @@ e2e_mock_phase() {
   local out
   out="$(mktemp)" || fail "could not create a temporary report file; check that \$TMPDIR (or /tmp) is writable"
   local kv
-  for kv in $H_EXTRA_ENV; do export "${kv?}"; done
+  for kv in ${H_EXTRA_ENV[@]+"${H_EXTRA_ENV[@]}"}; do export "${kv?}"; done
   note "» running mock phase on $id ($action via the real hook; model=$H_MODEL)"
   local code=0
   ONEHARNESS_MODE=bypass "$bin" run "$case_file" \
@@ -306,7 +307,7 @@ e2e_mock_phase() {
   if [ "$code" -ne 0 ] && [ "$code" -ne 1 ]; then
     note "  stderr:"
     sed 's/^/    /' "$out.err" >&2 || true
-    fail "skilltest mock run errored (exit $code) for $id — see stderr above"
+    fail "skilltest mock run errored (exit $code) for $id — its stderr is above: fix the cause it names (exit 3 is the provider: credentials, quota or the $id CLI), then rerun"
   fi
   e2e_assert_mock "$out" "$action" "$id"
 }
@@ -323,7 +324,8 @@ e2e_assert_mock() {
   jq -e --arg a "$action" '[.runs[0].mock_calls[]?|select(.action==$a)]|length >= 1' "$report" >/dev/null 2>&1 ||
     {
       note "  records:"
-      jq '.runs[0].mock_calls' "$report" 2>/dev/null | sed 's/^/    /'
+      jq '.runs[0].mock_calls' "$report" 2>/dev/null | sed 's/^/    /' ||
+        note "    (could not render $report; read it directly)"
       fail "no \"$action\" record — the hook never intercepted the marked call; check that oneharness installed its mock hook for $id and that the $id CLI honours hooks"
     }
   jq -e --arg a "$action" '[.runs[0].mock_calls[]?|select(.action==$a)][0].input|tostring|contains("MARKER")' "$report" >/dev/null 2>&1 ||

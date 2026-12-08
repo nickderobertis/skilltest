@@ -4,6 +4,9 @@
   "projectType": "application",
   "tags": ["type:e2e", "lang:rust"],
   "implicitDependencies": ["skilltest-cli", "skilltest-core", "skilltest-scripts"],
+  "metadata": {
+    "description": "llmlint: ignore-file[expensive_tests_stay_behind_their_own_edge] The edge to skilltest-scripts names the owner of the scripts/e2e-lib.sh this suite sources. It cannot select the expensive run: every test here is #[ignore]d for the host oneharness binary and runs only from `just test-oneharness`, so an unrelated script edit only recompiles this crate."
+  },
   "targets": {
     "test": {
       "command": "cargo nextest run -p skilltest-oneharness-e2e --no-tests=pass",
