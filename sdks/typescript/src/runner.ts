@@ -138,12 +138,13 @@ export function resolveBin(bin: string | undefined): string {
 /**
  * `process.platform`-`process.arch` -> the `@oneharness/cli-*` package that
  * carries the prebuilt native binary (a transitive optional dependency of
- * `oneharness-cli`). Mirrors the map in the oneharness-cli launcher.
+ * `oneharness-cli`). A copy of the launcher's own map, which it does not
+ * export; `tests/resolve.test.ts` holds it equal to the packages the installed
+ * `oneharness-cli` declares.
  */
 export const ONEHARNESS_PACKAGES: Record<string, string | undefined> = {
   "linux-x64": "@oneharness/cli-linux-x64",
   "linux-arm64": "@oneharness/cli-linux-arm64",
-  "darwin-x64": "@oneharness/cli-darwin-x64",
   "darwin-arm64": "@oneharness/cli-darwin-arm64",
   "win32-x64": "@oneharness/cli-win32-x64",
   "win32-arm64": "@oneharness/cli-win32-arm64",
@@ -300,6 +301,9 @@ export function parseReportError(stdout: string): ReportError | undefined {
       (obj.code === "usage" || obj.code === "provider") &&
       typeof obj.message === "string"
     ) {
+      // Narrowed by the checks above to the envelope's discriminating fields;
+      // the rest of its shape is the CLI's own output, which the generated
+      // types and the contract drift gate hold.
       return obj as ReportError;
     }
   } catch {
@@ -367,7 +371,8 @@ function parse<T>(stdout: string): T {
   try {
     return JSON.parse(stdout) as T;
   } catch (err) {
-    throw new SkilltestError(`skilltest did not emit JSON: ${(err as Error).message}`);
+    const reason = err instanceof Error ? err.message : String(err);
+    throw new SkilltestError(`skilltest did not emit JSON: ${reason}`);
   }
 }
 

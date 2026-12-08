@@ -54,7 +54,7 @@ export function discover(dir = ".", options: RunOptions = {}): void {
     entries = readdirSync(dir, { recursive: true, withFileTypes: true });
   } catch (err) {
     throw new Error(
-      `skilltest discover: cannot read directory \`${dir}\`: ${(err as Error).message}`,
+      `skilltest discover: cannot read directory \`${dir}\`: ${err instanceof Error ? err.message : String(err)}`,
     );
   }
   const cases = entries
