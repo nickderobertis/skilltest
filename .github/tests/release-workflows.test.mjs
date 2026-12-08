@@ -184,6 +184,12 @@ echo "$*" >>"$CALLS"
     assert.equal(unarmed.status, 0, unarmed.stderr);
     assert.equal(unarmed.calls, "", "it armed a pull request not known to be this repository's");
   }
+  const unnumbered = arm([
+    { number: "twelve", headRefName: "release-plz-lockstep", isCrossRepository: false },
+  ]);
+  assert.equal(unnumbered.status, 1, "a pull request gh did not number left the step green");
+  assert.match(unnumbered.stderr, /gh named 'twelve' as the release pull request, not a number/);
+  assert.equal(unnumbered.calls, "", "it armed a pull request gh did not number");
   const refused = arm(
     [{ number: 7, headRefName: "release-plz-lockstep", isCrossRepository: false }],
     { GH_REFUSES: "1" },
