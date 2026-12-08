@@ -21,7 +21,6 @@ import test from "node:test";
 // a scratch history, and scripts/set-version.sh moves every other manifest to it.
 const scratch = process.env.ONEPIPELINE_NODE_SCRATCH_DIR ?? process.env.TMPDIR ?? "/tmp";
 
-// The pinned release-plz, installed once into this clone; each copy reuses it.
 const releasePlz = execFileSync("bash", ["scripts/install-release-plz.sh"], {
   encoding: "utf8",
 }).trim();

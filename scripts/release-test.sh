@@ -367,6 +367,23 @@ release "$linux" -- publish build --tag "$tag" || fail "publish build failed wit
 extra_env=()
 refuses "a tarball packing another version" 1 "packs @skill-test/sdk@0.0.1, not @skill-test/sdk@$version" "$linux" crates -- publish publish --tag "$tag"
 never_ran "npm publish" "a publish of a tarball packing another version"
+sdk_tarball="$packages/npm/typescript/packed-0.0.0.tgz"
+pack_manifest() { # <package.json text>: the SDK's tarball, carrying that manifest
+  { rm -rf "$work/pack" && mkdir -p "$work/pack/package" && printf '%s\n' "$1" >"$work/pack/package/package.json" &&
+    tar -czf "$sdk_tarball" -C "$work/pack" package/package.json; } || fail "could not pack a manifest into $sdk_tarball"
+}
+pack_manifest "{\"name\": \"@skill-test/other\", \"version\": \"$version\"}"
+refuses "a tarball packing another package" 1 "packs @skill-test/other@$version, not @skill-test/sdk@$version" "$linux" crates -- publish publish --tag "$tag"
+pack_manifest '{"name": "@skill-test/sdk"}'
+refuses "a tarball whose manifest names no version" 1 "manifest has no string name and version" "$linux" crates -- publish publish --tag "$tag"
+: >"$sdk_tarball" || fail "could not truncate $sdk_tarball"
+refuses "a tarball that is no archive" 1 "holds no package/package.json" "$linux" crates -- publish publish --tag "$tag"
+never_ran "npm publish" "a publish of a tarball that is no archive"
+manifest="$repo/sdks/python/pyproject.toml"
+{ cp "$manifest" "$work/pyproject.kept" && sed -i.bak '/^name = /d' "$manifest"; } || fail "could not drop the project name from $manifest"
+refuses "a Python package that declares no name" 1 "sdks/python/pyproject.toml declares no [project] name" "$linux" crates -- publish publish --tag "$tag"
+never_ran "uv publish" "a publish of a Python package that declares no name"
+{ cp "$work/pyproject.kept" "$manifest" && rm -f "$manifest.bak"; } || fail "could not restore $manifest"
 release "$linux" -- publish build --tag "$tag" || fail "publish build failed"
 extra_env=(NEVER_INDEXED=1)
 refuses "a crate the index never serves" 1 "skilltest-core@$version on crates.io is not served after 2 attempts" "$linux" -- publish publish --tag "$tag"

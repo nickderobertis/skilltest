@@ -94,7 +94,6 @@ case "$job:$phase" in
   *) fail "'$job $phase' is no phase of a release job; $usage" "a build job has build, publish and verify; publish has those and available" 2 ;;
 esac
 
-# Per-target products, and the publish job's packages (target/ is ignored by git).
 products=products packages=target/release-packages
 host="$(rustc -vV | sed -n 's/^host: //p')" || host=""
 [ -n "$host" ] || fail "rustc did not report a host target" "install the toolchain rust-toolchain.toml pins (just bootstrap)"
@@ -182,7 +181,6 @@ trap cleanup EXIT
 consumer_python() { # <venv>: its interpreter, wherever the platform puts it
   if [ -e "$1/Scripts/python.exe" ]; then echo "$1/Scripts/python.exe"; else echo "$1/bin/python"; fi
 }
-# The Python SDK installed from PyPI on this host, running the CLI it bundles.
 verify_python_sdk() { # <target>
   run "create a consumer environment" uv venv --python 3.12 "$scratch/venv"
   run "install skilltest-sdk==$version from PyPI" bash scripts/await-registry-install.sh pypi "$1" "$version" "$scratch/venv"
