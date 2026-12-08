@@ -4,6 +4,7 @@
 # Nothing is tested here. references/ci.md states the job's accepted risk and how each leg's
 # last step keeps a family to two copies.
 # llmlint: ignore-file[contracts_have_one_source_or_a_drift_gate] The create-repo composer writes each leg's prune prefix beside the `cache-shared-key` it derives from, and these bytes are kept as composed. A prefix that stops matching deletes nothing: the prune keeps each matching family's newest entry, so drift only leaves superseded copies, which the `skilltest-cache-headroom` budget (the same three prefixes) then reports.
+# llmlint: ignore-file[comments_earn_their_place] The create-repo composer writes these comments (per-leg fork notes) the same in every composed repository, and this file is kept byte-identical to its output apart from the listed local steps, so a comment is not rewritten here; a wording change belongs in the composer's template.
 
 name: rust cache warm
 

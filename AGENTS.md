@@ -201,10 +201,7 @@ affected projects; its five jobs are the required checks `.github/governance.jso
 states. A push to `main` re-runs no gate: `budgets`, the Rust cache warm and the
 live suites only (`.github/AGENTS.md`; `just workflows-check` fails on drift).
 
-**To cut a release:** start `semantic-release.yml` on `main` by hand. It computes
-the version (pre-1.0: `feat:`/breaking → minor; `fix:`/`perf:`/`build:`/
-`refactor:`/`revert:` → patch), writes it via `scripts/set-version.sh`, commits
-`chore(release): X.Y.Z` and tags; the tag fires `publish.yml`. Versions are
+**To cut a release:** start `semantic-release.yml` on `main` by hand. Versions are
 never hand-edited ([`docs/releasing.md`](docs/releasing.md)).
 
 ## Conventions

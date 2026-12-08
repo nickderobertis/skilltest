@@ -2,21 +2,19 @@
 
 ## Routing
 
-`just workflows-check` (`scripts/check-workflow-routing.py`) simulates these
-events over the committed workflows and fails on drift.
+`just workflows-check` (`scripts/check-workflow-routing.py`) simulates each
+event over the committed workflows and fails on drift; `--report` prints what
+runs. What it holds, and why:
 
-- **Pull request — `ci.yml` alone, over the affected projects.** `lint` (the PR
-  title, notignored, `just lint`, `just supply-chain`, the judged lint, the
-  visual docs), `test-linux`, `test-windows` and `test-macos` (`just ci-test`,
-  the install-path smoke included) and `budgets`, each under 30 minutes, from
-  the pull request's own base (`NX_BASE`). Those five are the required checks
-  `governance.json` states; a person applies them to branch protection.
-- **Push to `main`.** `ci.yml` runs only `budgets` (the base history's
-  figures); `rust-cache-warm.yml` saves the Rust caches pull requests restore;
-  every `e2e-*.yml` live suite runs from its own push trigger, skipping the
-  `chore(release):` commit. No workflow re-runs the gate or starts the release.
-- **Release.** `semantic-release.yml` runs from `workflow_dispatch` on `main`;
-  its `v*` tag fires `publish.yml`, whose completion triggers `release.yml`.
+- **A pull request starts `ci.yml` alone.** Its five jobs are the required
+  checks `governance.json` states, which a person applies to branch
+  protection; a second pull-request workflow would be a check nothing requires.
+- **A push to `main` re-runs no gate.** The merged commit was proven as a pull
+  request, so the push records `budgets`, warms the Rust cache and runs the
+  live suites, each from its own trigger and never on the `chore(release):`
+  commit.
+- **Nothing starts a release but a person.** `semantic-release.yml` has only
+  its manual trigger; its tag fires the publish workflows.
 
 ## Composed files
 

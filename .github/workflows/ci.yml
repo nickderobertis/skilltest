@@ -9,6 +9,7 @@
 # is held by cutting work — affected-only selection, caches keyed on their inputs, no check
 # run twice, no needless `needs` — never by sharding a job.
 # llmlint: ignore-file[ci_invokes_gate_recipe_not_inline_stages] The create-repo composer writes this topology (references/ci.md): `just check` is split across `lint` and one `test-<os>` job per platform so no job repeats another's work, and each job still runs a justfile recipe (`just lint`, `just supply-chain`, `just ci-test`) that `just check`/`just gate` are composed from.
+# llmlint: ignore-file[comments_earn_their_place] The create-repo composer writes these comments (job banners and permission notes) the same in every composed repository, and this file is kept byte-identical to its output apart from the listed local steps, so a comment is not rewritten here; a wording change belongs in the composer's template.
 
 name: ci
 
