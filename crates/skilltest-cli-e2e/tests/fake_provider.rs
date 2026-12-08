@@ -124,6 +124,13 @@ fn judge_boolean_requires_all_backtick_substrings() {
         "messages": messages,
     });
     assert_eq!(response(&unpaired.to_string())["value"], Value::Bool(true));
+    // A needle of multibyte text does not swallow the pair that follows it.
+    let adjacent = json!({
+        "op": "judge", "kind": "boolean",
+        "criterion": "`é``appointment`",
+        "messages": [{ "role": "assistant", "content": "café" }],
+    });
+    assert_eq!(response(&adjacent.to_string())["value"], Value::Bool(false));
 }
 
 #[test]

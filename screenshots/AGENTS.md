@@ -22,12 +22,9 @@ so every scene renders the same way (`freeze --language ansi` on plain text). Th
 window styling (`freeze`'s theme) is what tints the rendered text; that is fixed
 and deterministic.
 
-**Consistent text size.** Every scene is rendered at a fixed window width
-(`freeze --width 835`, with `--wrap 92` folding the few over-wide lines — the
-itemized mock violation's observed-calls trail), so the gallery/README — which
-display each SVG at one fixed width — render the text at the same size on every
-card. Without this, auto-width made a narrow `init` scale up huge and a wide
-`json` shrink.
+**Consistent text size.** The gallery and README display every SVG at one fixed
+width, so every scene renders at one fixed window width: text is then the same
+size on every card. Keep the width fixed when adding a scene.
 
 **Path stability** (so the bytes/hashes are identical on every machine): the
 `run` and `mocks` scenes are captured from within `fixture/`, so the cases'
@@ -72,12 +69,6 @@ same **vendored JetBrains Mono font** — Pillow only, no `ttyd`/`ffmpeg`. Unlik
 the SVGs it is **not** hash-gated (a GIF isn't byte-reproducible across Pillow
 versions), so it is regenerated on demand (`just screenshots-gif`) and committed.
 Regenerate it when the run/report format changes (`crates/skilltest-core/src/report.rs`).
-
-## The strict gate
-
-CI (`fail-on-drift: true`) fails when a capture diverges from the canonical
-gallery; ordinary Git pushes capture nothing. screencomp is installed
-separately from `just screenshots-tools` (see its README); CI installs both.
 
 ## Changing the screenshots
 
