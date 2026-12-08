@@ -116,7 +116,7 @@ version from the commit history, writes it into every manifest + lockfile +
 `chore(release): X.Y.Z`, which merges itself once its checks pass. That merge is
 tagged `vX.Y.Z` and published as a GitHub Release, which starts
 [`release.yml`](../.github/workflows/release.yml) (binaries → registries →
-archives). `docs/releasing.md` has the mechanics.
+archives).
 
 - Since PRs are squash-merged, the **PR title** is the commit subject release-plz
   parses; `ci.yml`'s `lint` job enforces a conventional title.

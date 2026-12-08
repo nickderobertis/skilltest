@@ -12,7 +12,10 @@
 #
 # Quiet on success (prints the final wheel path); on failure prints the error.
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || {
+  echo "error: build-python-wheel.sh could not enter the repository root above $0; run it from a complete checkout" >&2
+  exit 1
+}
 
 target="${1:-}"
 binary="${2:-}"
@@ -27,7 +30,7 @@ if [ -z "$target" ] || [ -z "$binary" ]; then
   exit 2
 fi
 if [ ! -f "$binary" ]; then
-  echo "error: binary not found: $binary" >&2
+  echo "error: binary not found: $binary; build it with \`cargo build --release -p skilltest-cli --target $target\`, or pass the path of an existing skilltest binary" >&2
   exit 2
 fi
 
@@ -51,10 +54,15 @@ case "$target" in
 esac
 
 bindir="sdks/python/skilltest_sdk/_bin"
-cleanup() { rm -rf "$bindir"; }
+cleanup() {
+  rm -rf "$bindir" || echo "warning: could not remove $bindir; remove it by hand before building the pure wheel" >&2
+}
 trap cleanup EXIT
 
-mkdir -p "$bindir"
+mkdir -p "$bindir" || {
+  echo "error: could not create $bindir; check that sdks/python is writable" >&2
+  exit 1
+}
 install -m 0755 "$binary" "$bindir/$exe" || {
   echo "error: could not copy $binary into $bindir/$exe; check that sdks/python is writable" >&2
   exit 1
@@ -70,15 +78,18 @@ shopt -s nullglob
 wheels=("$outdir"/skilltest_sdk-*-py3-none-any.whl)
 pure="${wheels[0]:-}"
 if [ -z "$pure" ]; then
-  echo "error: expected a py3-none-any wheel in $outdir to retag" >&2
+  echo "error: uv build left no skilltest_sdk-*-py3-none-any.whl in $outdir to retag; run \`uv build --wheel --out-dir $outdir\` in sdks/python and read what it writes" >&2
   exit 1
 fi
-uvx --quiet wheel tags --platform-tag "$plat" --remove "$pure" >/dev/null
+uvx --quiet wheel tags --platform-tag "$plat" --remove "$pure" >/dev/null || {
+  echo "error: retagging $pure to $plat failed; run \`uvx wheel tags --platform-tag $plat --remove $pure\` to reproduce" >&2
+  exit 1
+}
 
 wheels=("$outdir"/skilltest_sdk-*-py3-none-"$plat".whl)
 final="${wheels[0]:-}"
 if [ -z "$final" ]; then
-  echo "error: retag to $plat did not produce a wheel" >&2
+  echo "error: the retag to $plat left no skilltest_sdk-*-py3-none-$plat.whl in $outdir; run \`uvx wheel tags --platform-tag $plat\` on a fresh py3-none-any wheel there and read what it names" >&2
   exit 1
 fi
 echo "built $final"

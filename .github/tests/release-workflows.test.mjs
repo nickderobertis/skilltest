@@ -333,23 +333,20 @@ print(json.dumps([bool(m.VERSION.fullmatch(v)) for v in json.loads(sys.argv[2])]
       }).status === 0,
   );
   // set-version.sh writes the version into the repository after validating it,
-  // so it runs from a scratch copy whose cargo stops it at its first write step.
+  // so it runs from a scratch copy with no manifest, which stops its first write.
   const root = mkdtempSync(
     join(process.env.ONEPIPELINE_NODE_SCRATCH_DIR ?? "/tmp", "set-version-"),
   );
   t.after(() => rmSync(root, { recursive: true, force: true }));
   mkdirSync(join(root, "scripts"));
-  mkdirSync(join(root, "bin"));
   writeFileSync(join(root, "scripts", "set-version.sh"), readFileSync("scripts/set-version.sh"));
-  writeFileSync(join(root, "bin", "cargo"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
   const writer = samples.map((v) => {
     const result = spawnSync("bash", [join(root, "scripts", "set-version.sh"), v], {
       cwd: root,
-      env: { ...process.env, PATH: `${join(root, "bin")}:${process.env.PATH}` },
       encoding: "utf8",
     });
-    assert.notEqual(result.status, 0, "the scratch copy must stop before writing a lockfile");
-    if (/refresh Cargo\.lock failed/.test(result.stderr)) return true;
+    assert.notEqual(result.status, 0, "the scratch copy must stop before writing a manifest");
+    if (/Cargo\.toml is missing or not writable/.test(result.stderr)) return true;
     assert.match(result.stderr, /is not a semver version|requires a semver version/);
     return false;
   });

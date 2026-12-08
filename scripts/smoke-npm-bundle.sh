@@ -26,19 +26,28 @@ fi
 cli="$(abspath "$cli_arg")"
 provider="$(abspath "$provider_arg")"
 
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || {
+  echo "error: smoke-npm-bundle.sh could not enter the repository root above $0; run it from a complete checkout" >&2
+  exit 1
+}
 
 if [ ! -f "$cli" ] || [ ! -f "$provider" ]; then
-  echo "error: cli or provider not found: $cli / $provider" >&2
+  echo "error: cli or provider not found: $cli / $provider; build both with \`cargo build -p skilltest-cli --features fake-provider\`, or pass the paths of existing binaries" >&2
   exit 2
 fi
 if command -v skilltest >/dev/null 2>&1; then
-  echo "error: a 'skilltest' is on PATH — the smoke could not prove the bundle is used" >&2
+  echo "error: a 'skilltest' is on PATH ($(command -v skilltest)) — the smoke could not prove the bundle is used; drop its directory from PATH and rerun" >&2
   exit 1
 fi
 
-work="$(mktemp -d)"
-trap 'rm -rf "$work"' EXIT
+work="$(mktemp -d)" || {
+  echo "error: could not create a scratch directory; check that ${TMPDIR:-/tmp} is writable and has free space" >&2
+  exit 1
+}
+cleanup() {
+  rm -rf "$work" || echo "warning: could not remove $work; remove it by hand" >&2
+}
+trap cleanup EXIT
 
 # 1. Stage the binary into the matching platform package and pack all three
 #    publishable packages. The platform package packs with `npm` so the binary

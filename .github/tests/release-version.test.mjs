@@ -325,7 +325,16 @@ test("a failed step names itself and moves nothing it has not finished", (t) => 
   assert.match(refused.stderr, /set-version\.sh could not move every manifest to /);
   copy.git("checkout", "--", ".");
 
-  // release-plz itself refusing (here: its configuration is gone).
+  // A manifest set-version.sh cannot write is named, with the script.
+  const manifest = join(copy.dir, "plugins", "vitest", "package.json");
+  chmodSync(manifest, 0o444);
+  const readOnly = copy.prepare();
+  chmodSync(manifest, 0o644);
+  assert.equal(readOnly.status, 1);
+  assert.match(readOnly.stderr, /plugins\/vitest\/package\.json is missing or not writable/);
+  assert.match(readOnly.stderr, /set-version\.sh could not move every manifest to /);
+  copy.git("checkout", "--", ".");
+
   rmSync(join(copy.dir, "release-plz.toml"));
   copy.git("commit", "--quiet", "--all", "-m", "chore: drop the release configuration");
   writeFileSync(join(copy.dir, "release-plz.toml"), "[workspace\n");
