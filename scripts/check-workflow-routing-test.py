@@ -159,6 +159,22 @@ CASES = (
         ("--governance", "{tmp}/governance.json"),
     ),
     Case(
+        "a visual-docs lane the capture does not write",
+        lambda _wf, tc: (tc.parent / "screencomp.toml").write_text(
+            '[capture]\narches = ["arm64"]\n'
+        ),
+        1,
+        "ci.yml:lint compares the visual docs for arch 'x64', which screencomp.toml does not capture (arm64)",
+        ("--screencomp", "{tmp}/screencomp.toml"),
+    ),
+    Case(
+        "a screencomp config with no capture lanes",
+        lambda _wf, tc: (tc.parent / "screencomp.toml").write_text("[comment]\n"),
+        2,
+        "screencomp.toml: needs a [capture] table with an `arches` list",
+        ("--screencomp", "{tmp}/screencomp.toml"),
+    ),
+    Case(
         "a package manager that left the CI pin behind",
         lambda _wf, tc: (tc.parent / "package.json").write_text(
             '{"packageManager": "bun@0.0.1"}'

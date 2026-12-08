@@ -315,12 +315,7 @@ upgrade:
     uv lock --upgrade && uv sync
     @just check all
 
-# --- Terminal screenshots (informational; never part of `check` or CI's gate) -
-# Deterministic SVGs of the real CLI output, rendered by `freeze` from a vendored
-# pinned font, gated/galleried/PR-commented by screencomp (see
-# screenshots/AGENTS.md). Regenerating is out of the gate; the visual-docs steps
-# of CI's `lint` job own the comparison; use screenshots-bless to refresh the baseline
-# locally after an intended change.
+# --- Terminal screenshots (informational; never part of `check`; screenshots/AGENTS.md)
 
 # Install the pinned screenshot renderer (`freeze`) on demand. Needs Go.
 screenshots-tools:

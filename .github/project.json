@@ -62,7 +62,7 @@
     "lint": {
       "executor": "nx:run-commands",
       "options": {
-        "command": "bunx biome lint .github/*.mjs .github/tests/*.mjs"
+        "command": "bunx biome lint --error-on-warnings .github/*.mjs .github/tests/*.mjs"
       },
       "inputs": [
         "default",

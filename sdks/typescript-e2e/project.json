@@ -24,7 +24,7 @@
     "lint": {
       "executor": "nx:run-commands",
       "options": {
-        "command": "bunx biome check {projectRoot}"
+        "command": "bunx biome check --error-on-warnings {projectRoot}"
       },
       "inputs": [
         "default",

@@ -66,6 +66,9 @@ GOVERNANCE = ROOT / ".github" / "governance.json"
 # release workflows the workspace manifest's `packageManager`.
 PINS = ROOT / ".github" / "ci-tool-versions"
 MANIFEST = ROOT / "package.json"
+# The visual-docs step names the capture lane screencomp.toml declares.
+SCREENCOMP = ROOT / "screencomp.toml"
+VISUAL_DOCS_ACTION = "nickderobertis/screencomp/visual-docs@"
 # Every live suite is an `e2e-*.yml` workflow; the set is derived from the files,
 # so a new one is held to the same routing without an edit here.
 LIVE_GLOB = "e2e-*.yml"
@@ -536,6 +539,36 @@ def bun_versions(pins: Path, manifest: Path) -> tuple[str, str]:
             raise WorkflowError(
                 f"{manifest.name}: needs a `packageManager` of the form bun@VERSION"
             )
+
+
+def visual_docs_arch_drift(raw: dict[str, object], config: Path) -> list[str]:
+    """Each visual-docs step's `arch` that screencomp.toml does not capture."""
+    match tomllib.loads(config.read_text()):
+        case {"capture": {"arches": [*arches]}} if all(
+            isinstance(a, str) for a in arches
+        ):
+            pass
+        case _:
+            raise WorkflowError(
+                f"{config.name}: needs a [capture] table with an `arches` list"
+            )
+    out = []
+    for name, doc in raw.items():
+        jobs = doc.get("jobs") if isinstance(doc, dict) else None
+        for job_id, job in (jobs if isinstance(jobs, dict) else {}).items():
+            steps = job.get("steps") if isinstance(job, dict) else None
+            for step in steps if isinstance(steps, list) else []:
+                match step:
+                    case {"uses": str(uses), "with": {"arch": arch}} if (
+                        uses.startswith(VISUAL_DOCS_ACTION) and arch not in arches
+                    ):
+                        out.append(
+                            f"{name}:{job_id} compares the visual docs for arch {arch!r}, which "
+                            f"{config.name} does not capture ({', '.join(arches)}); name one lane in both"
+                        )
+                    case _:
+                        pass
+    return out
 
 
 def load_raw(directory: Path) -> dict[str, object]:
@@ -1422,6 +1455,12 @@ def main(argv: list[str]) -> int:
         help="ci-tool-versions pinning the CI tools (default: the repo's)",
     )
     parser.add_argument(
+        "--screencomp",
+        type=Path,
+        default=SCREENCOMP,
+        help="screencomp.toml declaring the capture lanes (default: the repo's)",
+    )
+    parser.add_argument(
         "--manifest",
         type=Path,
         default=MANIFEST,
@@ -1437,6 +1476,7 @@ def main(argv: list[str]) -> int:
         recipes = nx_recipes(args.justfile)
         required = required_checks(args.governance)
         problems = violations(wfs, provisioned, recipes, required)
+        problems.extend(visual_docs_arch_drift(raw, args.screencomp))
         pinned, declared = bun_versions(args.pins, args.manifest)
         if pinned != declared:
             problems.append(

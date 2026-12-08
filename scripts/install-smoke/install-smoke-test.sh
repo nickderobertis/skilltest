@@ -11,8 +11,8 @@
 # installs it into a fresh environment and runs the bundled `skilltest.exe`
 # through the SDK's own resolution (sdks/python/scripts/verify_bundled.py).
 #
-# Quiet on success (one line per smoke); on failure the smoke's own output is
-# the diagnosis.
+# Quiet on success (one line); on failure the smoke's own output is the
+# diagnosis.
 set -euo pipefail
 cd "$(dirname "$0")/../.." || {
   echo "install-smoke: cannot enter the repository root above $0; run it from a complete checkout" >&2
@@ -37,8 +37,14 @@ if [ ! -f "$cli" ] || [ ! -f "$provider" ]; then
 fi
 
 if [ -z "$exe" ]; then
-  bash scripts/smoke-python-bundle.sh "$host" "$cli" "$provider"
-  bash scripts/smoke-npm-bundle.sh "$host" "$cli" "$provider"
+  for smoke in python npm; do
+    out="$(bash "scripts/smoke-$smoke-bundle.sh" "$host" "$cli" "$provider" 2>&1)" || {
+      printf '%s\n' "$out" >&2
+      echo "install-smoke: the $smoke bundle smoke failed; its output is above — rerun scripts/smoke-$smoke-bundle.sh $host $cli $provider to reproduce" >&2
+      exit 1
+    }
+  done
+  echo "install smoke ($host): the python and npm bundles each ran their bundled CLI"
   exit 0
 fi
 
