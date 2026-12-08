@@ -238,6 +238,23 @@ for tool, message in [
     )
     if result.returncode == 0 or message not in result.stderr:
         raise RuntimeError(f'expected stager failure {message}: {result.stderr}')
+# The npm bundle smoke replays a failed nx build and names its next action.
+tools = root / 'only-bunx'
+tools.mkdir()
+(tools / 'bunx').write_text('#!/bin/sh\necho "nx: injected build failure"\nexit 1\n')
+(tools / 'bunx').chmod(0o755)
+result = subprocess.run(
+    ['bash', 'scripts/smoke-npm-bundle.sh', target, str(binary), str(binary)],
+    capture_output=True,
+    text=True,
+    env={**os.environ, 'PATH': f"{tools}:{os.environ['PATH']}"},
+)
+if (
+    result.returncode == 0
+    or 'nx: injected build failure' not in result.stderr
+    or 'building @skill-test/sdk failed' not in result.stderr
+):
+    raise RuntimeError(f'expected smoke build failure with nx output replayed: {result.stderr}')
 binary.write_bytes(bytes(128))
 result = subprocess.run(
     ['bash', 'scripts/stage-release-product.sh', target, str(binary), str(root / 'failed-verify')],

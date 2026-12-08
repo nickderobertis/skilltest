@@ -47,8 +47,13 @@ trap 'rm -rf "$work"' EXIT
 #    rewrite to versions (npm would not).
 pkgdir="$(bash scripts/stage-npm-binary.sh "$target" "$cli")"
 # Their nx build targets, without the task dependencies: the CLI is the one given.
-bunx nx run @skill-test/sdk:build --exclude-task-dependencies >/dev/null
-bunx nx run @skill-test/vitest:build --exclude-task-dependencies >/dev/null
+for project in @skill-test/sdk @skill-test/vitest; do
+  built="$(bunx nx run "$project:build" --exclude-task-dependencies 2>&1)" || {
+    printf '%s\n' "$built" >&2
+    echo "error: building $project failed (nx's output is above); run \`bunx nx run $project:build --exclude-task-dependencies\` to reproduce (a missing node_modules fails it: run \`just bootstrap\`)" >&2
+    exit 1
+  }
+done
 if [ -n "${4:-}" ]; then
   cp "$4"/skill-test-cli-*.tgz "$work/" || {
     echo 'npm bundle smoke: cannot copy staged carrier; check that staging produced a readable tarball and scratch space is writable' >&2

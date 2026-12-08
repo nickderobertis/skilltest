@@ -137,16 +137,16 @@ contract-check:
 
 # Release-target gate (part of `just check`; every tier, uncached, so it runs
 # even when only release-targets.toml or a workflow changed): the
-# `release-contract` project's `check` — the declaration against what
+# `release-contract` project's `lint` — the declaration against what
 # publish.yml publishes, and the docs that state the release checksum names
-# against scripts/release-checksums.txt — then `skilltest-scripts`' `test`, every
+# against scripts/release-checksums.txt — then `skilltest-scripts`' `lint` and `test`, every
 # script's offline test (drift-gate mutations, the release probe with curl
 # doubled, the archive verifier, install.sh's journeys, publish.yml's
 # registry-install retries, …) and the gate that every script under scripts/ has
 # one, and `skilltest-scripts-git`'s, the tests that drive real Git (release.yml's
 # release-ensuring script, the affected tier's base derivation, that gate).
 release-targets-check:
-    @{{nx}} run-many -t check test -p release-contract skilltest-scripts skilltest-scripts-git --output-style=static
+    @{{nx}} run-many -t lint test -p release-contract skilltest-scripts skilltest-scripts-git --output-style=static
 
 # Workflow lint (part of `just check`; workspace-level, since no nx project owns
 # .github/workflows/): actionlint over every workflow, handing each `run:` script

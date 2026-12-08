@@ -14,7 +14,7 @@
     ]
   },
   "targets": {
-    "check": {
+    "lint": {
       "metadata": {
         "description": "The gate that every script under scripts/ is named by a committed test. It reads every tracked test in the repository through git ls-files, so it is uncached."
       },

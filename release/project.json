@@ -3,7 +3,7 @@
   "name": "release-contract",
   "tags": ["type:contract", "lang:bash"],
   "metadata": {
-    "description": "The cross-repository release contracts release-platforms.toml and release-targets.toml (at the root, where other repositories read them): `check` holds them against what publish.yml publishes and the docs that restate the release checksum names."
+    "description": "The cross-repository release contracts release-platforms.toml and release-targets.toml (at the root, where other repositories read them): `lint` holds them against what publish.yml publishes and the docs that restate the release checksum names."
   },
   "namedInputs": {
     "default": [
@@ -13,7 +13,7 @@
     ]
   },
   "targets": {
-    "check": {
+    "lint": {
       "executor": "nx:run-commands",
       "cache": false,
       "options": {
