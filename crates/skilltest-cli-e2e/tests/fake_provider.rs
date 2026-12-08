@@ -184,6 +184,38 @@ fn unknown_judge_kind_exits_nonzero_instead_of_judging_as_boolean() {
 }
 
 #[test]
+fn malformed_mock_rules_exit_nonzero_instead_of_letting_every_call_through() {
+    for (rules, names) in [
+        (json!(42), "`rules` list"),
+        (
+            json!({ "rules": [{ "action": { "deny": { "message": "no" } } }] }),
+            "mock rule 0 has no `match` object",
+        ),
+        (
+            json!({ "rules": [{ "match": { "event_contains": "rm" }, "action": { "block": {} } }] }),
+            "mock rule 0 has no `deny`, `rewrite` or `stub` action",
+        ),
+    ] {
+        let request = json!({
+            "op": "respond",
+            "skill": { "instructions": "fake-tool: bash rm -rf /tmp/x\n" },
+            "mocks": { "rules": rules },
+        });
+        let out = run(&request.to_string());
+        assert!(
+            !out.status.success(),
+            "stdout: {}",
+            String::from_utf8_lossy(&out.stdout)
+        );
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            stderr.contains(names),
+            "names the fault ({names}): {stderr}"
+        );
+    }
+}
+
+#[test]
 fn respond_with_mocks_applies_rules_and_reports_records() {
     // A `mocks` block on the request: the compiled ruleset is applied to each
     // scripted call (first match wins), records carry the ORIGINAL inputs, the

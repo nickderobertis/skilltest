@@ -34,7 +34,9 @@ use std::io::Read;
 
 use serde::Deserialize;
 use serde_json::{json, Value};
-use skilltest_core::mock::{decide, stub_command, AppliedAction, STUB_SEQUENCE_MARKER};
+use skilltest_core::mock::{
+    decide, stub_command, validate_rules, AppliedAction, STUB_SEQUENCE_MARKER,
+};
 use skilltest_core::{Message, Role};
 
 /// One protocol request, owned: the fields these rules read. Parsed rather
@@ -68,9 +70,19 @@ struct Skill {
 #[derive(Deserialize)]
 struct Mocks {
     /// The compiled ruleset, `null` for a spy-only run. Kept as JSON because
-    /// `skilltest_core::mock::decide` takes the ruleset in its wire form.
-    #[serde(default)]
+    /// `skilltest_core::mock::decide` takes the ruleset in its wire form;
+    /// checked on the way in, since `decide` lets a call through when a rule
+    /// does not fit.
+    #[serde(default, deserialize_with = "compiled_rules")]
     rules: Option<Value>,
+}
+
+fn compiled_rules<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Option<Value>, D::Error> {
+    let rules = Option::<Value>::deserialize(de)?;
+    if let Some(rules) = &rules {
+        validate_rules(rules).map_err(serde::de::Error::custom)?;
+    }
+    Ok(rules)
 }
 
 /// What a `judge` request asks for; a numeric judgement carries its scale.

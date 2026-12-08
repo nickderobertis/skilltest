@@ -800,6 +800,35 @@ pub fn decide<'r>(
     None
 }
 
+/// Check that a compiled ruleset has the shape [`decide`] reads: a `rules`
+/// list whose every entry carries a `match` object and an action [`decide`]
+/// can apply. [`decide`] lets a call through when a rule does not fit, so a
+/// caller that takes a ruleset from outside checks it here first.
+///
+/// # Errors
+/// [`Error::Invalid`] naming the first part that does not fit.
+pub fn validate_rules(rules: &Value) -> Result<()> {
+    let list = rules
+        .get("rules")
+        .and_then(Value::as_array)
+        .ok_or_else(|| {
+            Error::Invalid("mock rules must be an object holding a `rules` list".into())
+        })?;
+    for (index, rule) in list.iter().enumerate() {
+        if !rule.get("match").is_some_and(Value::is_object) {
+            return Err(Error::Invalid(format!(
+                "mock rule {index} has no `match` object"
+            )));
+        }
+        if rule.get("action").and_then(parse_action).is_none() {
+            return Err(Error::Invalid(format!(
+                "mock rule {index} has no `deny`, `rewrite` or `stub` action that can be applied"
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// Whether a compiled oneharness `MatchSpec` covers the call.
 fn compiled_rule_matches(spec: &Value, tool: Option<&str>, input: Option<&Value>) -> bool {
     if let Some(want) = spec.get("tool").and_then(Value::as_str) {
@@ -1479,6 +1508,41 @@ mod tests {
         let empty = MockSet::build(&[], &[], true).unwrap();
         let err = empty.records_for("ghost", &[]).unwrap_err();
         assert!(err.to_string().contains("declared: none"), "{err}");
+    }
+
+    #[test]
+    fn validate_rules_accepts_what_build_compiles_and_names_what_does_not_fit() {
+        // Every action a declaration compiles to, a stub sequence included.
+        let set = set(r#"
+- match: { contains: "git push" }
+  stub: ok
+- match: { tool: bash }
+  stub: [first, { output: second, exit_code: 2 }]
+- match: { contains: "rm -rf" }
+  deny: blocked
+- match: { tool: read }
+  rewrite: { file_path: /tmp/fixture }
+"#);
+        validate_rules(set.rules().unwrap()).unwrap();
+        for (rules, names) in [
+            (json!(42), "`rules` list"),
+            (json!({ "rules": {} }), "`rules` list"),
+            (
+                json!({ "rules": [{ "action": { "deny": { "message": "no" } } }] }),
+                "mock rule 0 has no `match` object",
+            ),
+            (
+                json!({ "rules": [{ "match": {}, "action": { "deny": {} } }] }),
+                "mock rule 0 has no `deny`, `rewrite` or `stub` action",
+            ),
+            (
+                json!({ "rules": [{ "match": {} }] }),
+                "mock rule 0 has no `deny`, `rewrite` or `stub` action",
+            ),
+        ] {
+            let err = validate_rules(&rules).unwrap_err().to_string();
+            assert!(err.contains(names), "{rules}: {err}");
+        }
     }
 
     #[test]
