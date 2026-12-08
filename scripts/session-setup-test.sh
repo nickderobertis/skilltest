@@ -50,11 +50,19 @@ host_just="$(command -v just)" || {
 mkdir -p "$work/bin" "$work/with-just" "$work/bare" "$work/home" || setup_failed "the doubles and home directories"
 cat >"$work/bin/uv" <<'DOUBLE' || setup_failed "the uv double"
 #!/usr/bin/env bash
-printf '%s\n' "$*" >>"$UV_LOG"
+# An install that cannot be logged or linked fails, as a real one would.
+set -euo pipefail
+printf '%s\n' "$*" >>"$UV_LOG" || {
+  echo "uv double: could not append to $UV_LOG" >&2
+  exit 1
+}
 case "$*" in
   *rust-just*)
     [ -z "${UV_FAIL_JUST:-}" ] || exit 1
-    mkdir -p "$HOME/.local/bin" && ln -sf "$HOST_JUST" "$HOME/.local/bin/just"
+    { mkdir -p "$HOME/.local/bin" && ln -sf "$HOST_JUST" "$HOME/.local/bin/just"; } || {
+      echo "uv double: could not link just into $HOME/.local/bin" >&2
+      exit 1
+    }
     ;;
 esac
 DOUBLE

@@ -22,10 +22,11 @@ case "$target" in
     exit 2
     ;;
 esac
-cli="$(cd "$(dirname "$cli")" && pwd)/$(basename "$cli")" || {
+cli_dir="$(cd "$(dirname "$cli")" && pwd)" || {
   echo "smoke-readme-install: cannot resolve $cli; pass the path of the built skilltest binary" >&2
   exit 2
 }
+cli="$cli_dir/${cli##*/}"
 cd "$(dirname "$0")/.." || {
   echo "smoke-readme-install: cannot enter the repository root above $0; run it from a complete checkout" >&2
   exit 2
