@@ -34,7 +34,6 @@ describe("ordered stub responses", () => {
     );
 
     expect(report.passed).toBe(true);
-    // One recorded stub call per interception, with the original input.
     expect(status.callCount).toBe(4);
     for (const call of status.calls) {
       expect(call.action).toBe("stub");

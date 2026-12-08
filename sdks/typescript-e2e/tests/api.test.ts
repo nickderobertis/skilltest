@@ -65,7 +65,6 @@ describe("runSkill", () => {
     const report = await runSkill(caseFile("greet_pass.yaml"));
     expect(report.passed).toBe(true);
     expect(report.summary.runs).toBe(1);
-    // Deterministic mix-in check on top of the natural-language evals.
     const run = report.runs[0];
     expect(run).toBeDefined();
     if (!run) return;

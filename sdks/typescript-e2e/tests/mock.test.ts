@@ -29,9 +29,7 @@ describe("mocks and spies", () => {
     expect(push.calls[0]?.command).toBe("git push origin main");
     expect(push.calls[0]?.mocked).toBe(true);
     expect(push.calls[0]?.input).toMatchObject({ command: expect.stringContaining("origin") });
-    // The spy observes everything matching — including the mocked push.
     expect(git.callCount).toBe(2);
-    // And the canned output surfaced to the model.
     expect(report.runs[0]?.transcript.messages[1]?.content).toContain("Everything up-to-date");
   });
 
@@ -50,7 +48,6 @@ describe("mocks and spies", () => {
     expect(quiet.called).toBe(false);
     expect(quiet.observed).toContain("git push origin main");
     expect(shell.where({ tool: "bash", command: anything() }).callCount).toBe(3);
-    // Arbitrary predicates work locally on spies.
     expect(shell.where({ command: (v) => v.startsWith("git") }).callCount).toBe(2);
   });
 
