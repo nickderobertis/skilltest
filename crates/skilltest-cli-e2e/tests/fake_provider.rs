@@ -189,11 +189,19 @@ fn malformed_mock_rules_exit_nonzero_instead_of_letting_every_call_through() {
         (json!(42), "`rules` list"),
         (
             json!({ "rules": [{ "action": { "deny": { "message": "no" } } }] }),
-            "mock rule 0 has no `match` object",
+            "mock rule 0 is malformed: missing field `match`",
         ),
         (
             json!({ "rules": [{ "match": { "event_contains": "rm" }, "action": { "block": {} } }] }),
-            "mock rule 0 has no `deny`, `rewrite` or `stub` action",
+            "mock rule 0 is malformed: unknown variant `block`",
+        ),
+        (
+            json!({ "rules": [{ "match": { "tool": 7 }, "action": { "deny": { "message": "no" } } }] }),
+            "mock rule 0 is malformed: invalid type",
+        ),
+        (
+            json!({ "rules": [{ "match": { "event_regex": "(" }, "action": { "deny": { "message": "no" } } }] }),
+            "`event_regex` that is not a usable regex",
         ),
     ] {
         let request = json!({
