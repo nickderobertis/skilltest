@@ -44,8 +44,8 @@ default:
     @just --list
 
 # Set up the project from a clean clone: install nx + per-stack dependencies.
-# The root `bun install` covers nx and the whole TS workspace (both packages);
-# the root `uv sync` covers the uv workspace (both Python packages, one lock).
+# The root `bun install` covers nx and the whole TS workspace; the root
+# `uv sync` covers the whole uv workspace. Each has one lock.
 # Then the pinned pruner `pool-maintenance` runs (`pool-maintenance-tool`).
 # Every lock installs as committed and a stale one fails the bootstrap rather
 # than being re-resolved, so CI proves the locks; `just upgrade` refreshes them.
