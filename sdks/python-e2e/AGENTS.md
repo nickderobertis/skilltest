@@ -3,7 +3,8 @@
 Nx project `skilltest-sdk-e2e` (`type:e2e`, `lang:python`): the Python SDK's
 journeys through the **built** CLI and the fake provider — `run_skill`,
 streaming, code-defined cases, mocks/spies, config overrides, the real
-oneharness seam and the per-platform wheels. A uv workspace member that
+oneharness seam and the per-platform wheels — plus the host-tool journeys: the
+built wheel's typing marker, and that contract regeneration keeps it. A uv workspace member that
 publishes nothing (`package = false`) and depends on `skilltest-sdk`, so it
 runs against the installed workspace package.
 

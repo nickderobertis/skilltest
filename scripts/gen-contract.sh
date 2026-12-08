@@ -135,7 +135,10 @@ gen_python stream
 # from the modules that own them so a streamed event's `event` is the public
 # ToolEvent class rather than a structurally equal copy.
 py_sdk="$stage/sdks/python/skilltest_sdk"
-python3 schemas/share_python_models.py "$py_sdk/_stream.py" "$py_sdk/_report.py" "$py_sdk/_error.py"
+python3 schemas/share_python_models.py "$py_sdk/_stream.py" "$py_sdk/_report.py" "$py_sdk/_error.py" || {
+  echo "gen-contract: sharing the report and error models into $py_sdk/_stream.py failed (see above); fix schemas/share_python_models.py or the generated models it reads and run just gen-contract again" >&2
+  exit 1
+}
 (enter_python_sdk && uv run --quiet ruff check --select I,F401 --fix --quiet "$py_sdk/_stream.py" &&
   uv run --quiet ruff format --quiet "$py_sdk/_stream.py")
 

@@ -8,7 +8,7 @@ license = "MIT"
 authors = [{ name = "Nick DeRobertis" }]
 # The package ships inline type annotations; together with the empty
 # `py.typed` marker beside `__init__.py` this tells type checkers to use them
-# (PEP 561). Held to the built wheel by tests/test_wheel_typed.py.
+# (PEP 561). Held to the built wheel by plugins/pytest-e2e/tests/test_wheel_typed.py.
 classifiers = ["Typing :: Typed"]
 dependencies = [
     "skilltest-sdk==0.13.0",

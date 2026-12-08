@@ -15,7 +15,7 @@ import subprocess
 import zipfile
 from pathlib import Path
 
-PROJECT = Path(__file__).resolve().parents[1]
+PROJECT = Path(__file__).resolve().parents[3] / "plugins" / "pytest"
 PACKAGE = "skilltest_pytest"
 CLASSIFIER = "Classifier: Typing :: Typed"
 
@@ -44,10 +44,6 @@ def wheel_members(wheel: Path) -> set[str]:
         return set(zf.namelist())
 
 
-# Not a marker-deselected tier: this runs unconditionally in the project's `test`
-# target, which is its whole test tier by design (the SDKs shell out to the built CLI);
-# a pure-wheel build takes ~1s and reaches no external service.
-# llmlint: ignore[test_tiers_split_by_project_not_by_marker] unconditional in the project's own tier
 def test_wheel_ships_py_typed_marker_and_classifier(tmp_path: Path) -> None:
     wheel = build_wheel(PROJECT, tmp_path)
 

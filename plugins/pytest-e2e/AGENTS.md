@@ -2,7 +2,8 @@
 
 Nx project `skilltest-pytest-e2e` (`type:e2e`, `lang:python`): the pytest
 plugin's journeys through the **built** CLI and the fake provider — collecting
-`*.skilltest.yaml` files as items and a failing case's report. A uv workspace
+`*.skilltest.yaml` files as items and a failing case's report — plus the built
+wheel's typing marker (a real `uv build`). A uv workspace
 member that publishes nothing (`package = false`) and depends on
 `skilltest-pytest`.
 

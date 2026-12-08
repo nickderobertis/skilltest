@@ -8,9 +8,9 @@ of `*.skilltest.yaml` files as test items, built on — and re-exporting —
 
 - **What it proves.** `bunx nx run skilltest-pytest:test` is the fast tier:
   the publish step, the uv workspace's single lock (including that
-  `scripts/set-version.sh` moves both members and the lock) and the wheel's
-  typing marker. Collection and a failing case's report against the built CLI
-  are `skilltest-pytest-e2e` (`plugins/pytest-e2e`). `lint` (ruff),
+  `scripts/set-version.sh` moves both members and the lock). Collection, a
+  failing case's report against the built CLI and the built wheel's typing
+  marker are `skilltest-pytest-e2e` (`plugins/pytest-e2e`). `lint` (ruff),
   `format-check`, `typecheck` (ty), `build` (uv).
 - **Depends on.** `skilltest-sdk` only; it reaches the CLI through the SDK.
 

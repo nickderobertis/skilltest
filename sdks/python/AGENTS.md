@@ -9,8 +9,8 @@ contract into Pydantic models. No framework code — pytest support lives in
 
 - **What it proves.** `bunx nx run skilltest-sdk:test` is the fast tier, no
   CLI: the case and mock builders (against the kitchen-sink golden), the error
-  hierarchy against the contract, binary resolution and the wheel's typing
-  marker. Its journeys through the built CLI live in `skilltest-sdk-e2e`
+  hierarchy against the contract and binary resolution. Its journeys through
+  the built CLI and the host tools live in `skilltest-sdk-e2e`
   (`sdks/python-e2e`). `lint` (ruff), `format-check`, `typecheck` (ty), `build`
   (uv).
 - **Depends on.** `skilltest-cli` (the binary it wraps) and

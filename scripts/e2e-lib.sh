@@ -308,7 +308,7 @@ e2e_mock_phase() {
     sed 's/^/    /' "$out.err" >&2 || true
     fail "skilltest mock run errored (exit $code) for $id — see stderr above"
   fi
-  e2e_assert_mock "$out" "$action"
+  e2e_assert_mock "$out" "$action" "$id"
 }
 
 # Assert the interception really happened and the mock report passed: a record
@@ -316,9 +316,9 @@ e2e_mock_phase() {
 # preserved. For a stub, the reply text must carry the canned output and not
 # the live one, checked here because the judge cannot see tool output
 # (docs/e2e.md).
-# Args: <report-json-path> <expected-action>
+# Args: <report-json-path> <expected-action> <harness-id>
 e2e_assert_mock() {
-  local report="$1" action="$2"
+  local report="$1" action="$2" id="$3"
   jq -e --arg a "$action" '[.runs[0].mock_calls[]?|select(.action==$a)]|length >= 1' "$report" >/dev/null 2>&1 ||
     {
       note "  records:"

@@ -18,8 +18,6 @@ import { contains, matching, runSkill, spy, stub } from "@skill-test/sdk";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { bundledOneharness, FIXTURES } from "./helpers.js";
 
-// The `oneharness` binary the CLI drives: the SDK's bundled one, or undefined
-// (the suite skips) in a checkout without `bun install`.
 const ONEHARNESS_BIN = bundledOneharness();
 
 const OH_FIXTURES = join(FIXTURES, "oneharness");
@@ -74,7 +72,6 @@ describe.skipIf(!ONEHARNESS_BIN)("mocks through real oneharness", () => {
     // The canned output reached the (shimmed) model via the real responder's
     // printf rewrite, which the shim executed.
     expect(report.runs[0]?.transcript.messages[1]?.content).toContain("Everything up-to-date");
-    // Real oneharness usage flowed through.
     expect(report.runs[0]?.usage?.input_tokens ?? 0).toBeGreaterThan(0);
   });
 
@@ -114,15 +111,22 @@ describe.skipIf(!ONEHARNESS_BIN)("mocks through real oneharness", () => {
       });
       expect(report.passed).toBe(true);
       expect(report.runs[0]?.history_command).toContain(history);
-      const calls: { model: string }[] = readFileSync(log, "utf8")
+      const models = readFileSync(log, "utf8")
         .trim()
         .split("\n")
-        .map((line) => JSON.parse(line));
-      expect(calls.map((call) => call.model)).toEqual([
-        "fake-model",
-        "ts-override-judge",
-        "ts-override-judge",
-      ]);
+        .map((line) => {
+          const call: unknown = JSON.parse(line);
+          if (
+            typeof call !== "object" ||
+            call === null ||
+            !("model" in call) ||
+            typeof call.model !== "string"
+          ) {
+            throw new Error(`the fake harness logged a call without a string model: ${line}`);
+          }
+          return call.model;
+        });
+      expect(models).toEqual(["fake-model", "ts-override-judge", "ts-override-judge"]);
       const unrecorded = await runSkill(CASE, {
         config,
         configOverrides: { provider: { history: false, history_dir: history } },
