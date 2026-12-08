@@ -1274,3 +1274,57 @@ fn mock_assertions_refuse_malformed_reports_with_a_next_action() {
         "{text}"
     );
 }
+
+#[test]
+#[ignore = "host-tool tier (bash + jq, beside the oneharness suite); run via just test-oneharness"]
+fn harness_env_pairs_reach_the_skilltest_run_intact() {
+    let scratch = Scratch::new("harness-env");
+    let lib = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../scripts/e2e-lib.sh");
+    let seen = scratch.0.join("env.log");
+    // llmlint: ignore-block[e2e_not_mocked] The fact under test is the environment e2e-lib.sh hands the process it starts, which only that process can report, so a recorder takes the CLI's place here; the real CLI runs under this library in the codex mock-phase journeys above.
+    let recorder = scratch.0.join("skilltest");
+    std::fs::write(
+        &recorder,
+        r#"#!/bin/sh
+printf '%s|%s\n' "$GOOSE_PROVIDER" "$GOOSE_MODEL" >>"$ENV_LOG"
+echo '{"passed":true,"runs":[{"mock_calls":[{"action":"deny","input":{"command":"MARKER"}}]}]}'
+"#,
+    )
+    .unwrap();
+    // llmlint: ignore-end[e2e_not_mocked]
+    let made_executable = Command::new("chmod")
+        .arg("+x")
+        .arg(&recorder)
+        .status()
+        .expect("chmod runs");
+    assert!(made_executable.success());
+
+    // Goose takes its model from the environment, so a model name with a space
+    // in it must arrive as one value in both phases.
+    let out = Command::new("bash")
+        .arg("-c")
+        .arg(
+            r#"source "$1" && e2e_harness_config goose && e2e_run_smoke goose && e2e_mock_phase goose"#,
+        )
+        .arg("harness-env")
+        .arg(lib)
+        .env("SKILLTEST_BIN", &recorder)
+        .env("ENV_LOG", &seen)
+        .env("SKILLTEST_E2E_MODEL", "two words")
+        .env_remove("GOOSE_PROVIDER")
+        .env_remove("GOOSE_MODEL")
+        .output()
+        .expect("bash runs both phases");
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    assert_eq!(
+        std::fs::read_to_string(&seen).unwrap_or_default(),
+        "openai|two words\nopenai|two words\n",
+        "{text}"
+    );
+}
