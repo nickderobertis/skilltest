@@ -49,6 +49,9 @@ done
 
 # Pure wheel + sdist fallback, built with an empty _bin so they stay py3-none-any.
 rm -rf sdks/python/skilltest_sdk/_bin
-(cd sdks/python && rm -rf build && uv build --out-dir "$outdir" >/dev/null)
+(cd sdks/python && rm -rf build && uv build --out-dir "$outdir" >/dev/null) || {
+  echo "error: building the pure wheel and sdist in sdks/python failed; run \`uv build\` there to reproduce" >&2
+  exit 1
+}
 
 echo "python dist: $built platform wheel(s) + sdist + pure wheel in $outdir"

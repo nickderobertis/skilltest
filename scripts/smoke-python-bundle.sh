@@ -68,6 +68,10 @@ fi
 # workspace source in plugins/pytest/pyproject.toml resolves the SDK for
 # development only, and a wheel that shipped that instead of the pin would
 # install with no SDK at all.
+[ -d "$repo/plugins/pytest" ] || {
+  echo "error: $repo/plugins/pytest is missing; run the smoke from a complete checkout" >&2
+  exit 1
+}
 if ! build_output="$(cd "$repo/plugins/pytest" && uv build --wheel --out-dir "$work/dist" 2>&1)"; then
   echo "error: building the skilltest-pytest wheel failed" >&2
   echo "$build_output" >&2

@@ -224,7 +224,7 @@ e2e_run_smoke() {
   local bin
   bin="$(e2e_skilltest_bin)"
   local out
-  out="$(mktemp)"
+  out="$(mktemp)" || fail "could not create a temporary report file; check that \$TMPDIR (or /tmp) is writable"
   # Harness-specific env (e.g. GOOSE_PROVIDER=openai) for this invocation only.
   local kv
   for kv in $H_EXTRA_ENV; do export "${kv?}"; done
@@ -293,7 +293,7 @@ e2e_mock_phase() {
   local bin
   bin="$(e2e_skilltest_bin)"
   local out
-  out="$(mktemp)"
+  out="$(mktemp)" || fail "could not create a temporary report file; check that \$TMPDIR (or /tmp) is writable"
   local kv
   for kv in $H_EXTRA_ENV; do export "${kv?}"; done
   note "» running mock phase on $id ($action via the real hook; model=$H_MODEL)"
@@ -323,10 +323,10 @@ e2e_assert_mock() {
     {
       note "  records:"
       jq '.runs[0].mock_calls' "$report" 2>/dev/null | sed 's/^/    /'
-      fail "no \"$action\" record — the hook never intercepted the marked call"
+      fail "no \"$action\" record — the hook never intercepted the marked call; check that oneharness installed its mock hook for $id and that $H_BIN honours hooks"
     }
   jq -e --arg a "$action" '[.runs[0].mock_calls[]?|select(.action==$a)][0].input|tostring|contains("MARKER")' "$report" >/dev/null 2>&1 ||
-    fail "the intercepted record lost the original input"
+    fail "the intercepted record lost the original input; inspect .runs[0].mock_calls in $report and the oneharness mock spy log"
   if [ "$action" = "stub" ]; then
     local reply
     reply="$(jq -er '[.runs[0].transcript.messages[]?|select(.role=="assistant")|.content]|if all(type=="string") then join(" ") else error("an assistant message has non-text content") end' "$report")" ||

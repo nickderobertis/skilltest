@@ -51,7 +51,10 @@ mkdir -p "$stage/schemas" "$stage/sdks/python/skilltest_sdk" "$stage/sdks/typesc
 # The ruff formatter datamodel-codegen invokes discovers its config from the
 # *output* path, so pin one in the staging dir to keep --check and write
 # byte-identical. Must match [tool.ruff] in sdks/python/pyproject.toml.
-printf 'line-length = 100\ntarget-version = "py312"\n' >"$stage/ruff.toml"
+printf 'line-length = 100\ntarget-version = "py312"\n' >"$stage/ruff.toml" || {
+  echo "gen-contract: could not write $stage/ruff.toml; check the staging directory's permissions and run just gen-contract again" >&2
+  exit 1
+}
 
 cargo build -p skilltest-cli --quiet
 
@@ -152,11 +155,20 @@ BANNER
 
 gen_typescript() {
   local name="$1"
-  (cd sdks/typescript && bunx json2ts \
-    -i "$stage/schemas/$name.schema.json" \
-    -o "$stage/sdks/typescript/src/generated/$name.ts" \
-    --additionalProperties false \
-    --bannerComment "$ts_banner")
+  (
+    cd sdks/typescript || {
+      echo "gen-contract: cannot enter sdks/typescript; run just gen-contract from a complete checkout" >&2
+      exit 1
+    }
+    bunx json2ts \
+      -i "$stage/schemas/$name.schema.json" \
+      -o "$stage/sdks/typescript/src/generated/$name.ts" \
+      --additionalProperties false \
+      --bannerComment "$ts_banner"
+  ) || {
+    echo "gen-contract: generating the TypeScript $name model failed (see above); run just gen-contract again once it is fixed" >&2
+    exit 1
+  }
 }
 gen_typescript config
 gen_typescript config_overrides

@@ -124,12 +124,13 @@ main() {
   [ "$expected" = "$actual" ] ||
     err "checksum mismatch for $asset (its $checksum says $expected, the download hashes to $actual); re-download, or report the release"
 
-  tar -xzf "$tmp/$asset" -C "$tmp"
+  tar -xzf "$tmp/$asset" -C "$tmp" || err "could not unpack $asset from release $version; check free space in $tmp, or re-download"
   [ -f "$tmp/$BIN" ] || err "archive did not contain a '$BIN' binary"
 
-  mkdir -p "$INSTALL_DIR"
+  mkdir -p "$INSTALL_DIR" || err "could not create $INSTALL_DIR; set SKILLTEST_INSTALL_DIR to a writable directory"
   install -m 0755 "$tmp/$BIN" "$INSTALL_DIR/$BIN" 2>/dev/null ||
-    { cp "$tmp/$BIN" "$INSTALL_DIR/$BIN" && chmod 0755 "$INSTALL_DIR/$BIN"; }
+    { cp "$tmp/$BIN" "$INSTALL_DIR/$BIN" && chmod 0755 "$INSTALL_DIR/$BIN"; } ||
+    err "could not write $INSTALL_DIR/$BIN; set SKILLTEST_INSTALL_DIR to a writable directory"
 
   printf 'installed %s %s to %s/%s\n' "$BIN" "$version" "$INSTALL_DIR" "$BIN"
   case ":$PATH:" in

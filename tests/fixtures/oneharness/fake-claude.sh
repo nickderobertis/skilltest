@@ -104,7 +104,8 @@ while [ $i -lt ${#args[@]} ]; do
       fi
       i=$((i + 2))
       ;;
-    # Value-carrying flags we accept and ignore.
+    # Value-carrying flags: the schema shapes the structured reply, the model
+    # and mode go to the boundary log, and the output format is accepted as is.
     --json-schema)
       schema="${args[$((i + 1))]}"
       i=$((i + 2))

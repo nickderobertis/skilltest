@@ -55,13 +55,25 @@ if [ -n "${4:-}" ]; then
     exit 1
   }
 else
-  (cd "$pkgdir" && npm pack --pack-destination "$work" >/dev/null) || {
+  (
+    cd "$pkgdir" || {
+      echo "error: cannot enter the staged carrier $pkgdir; rerun scripts/stage-npm-binary.sh" >&2
+      exit 1
+    }
+    npm pack --pack-destination "$work" >/dev/null
+  ) || {
     echo "error: carrier packing failed; run npm pack in $pkgdir to reproduce" >&2
     exit 1
   }
 fi
 for pkg in sdks/typescript plugins/vitest; do
-  (cd "$pkg" && bun pm pack --quiet --destination "$work" >/dev/null) || {
+  (
+    cd "$pkg" || {
+      echo "error: cannot enter $pkg; run the smoke from a complete checkout" >&2
+      exit 1
+    }
+    bun pm pack --quiet --destination "$work" >/dev/null
+  ) || {
     echo "error: packing $pkg failed; run \`bun pm pack\` in $pkg to reproduce (a stale bun.lock workspace version fails it: run scripts/set-version.sh)" >&2
     exit 1
   }
@@ -71,21 +83,30 @@ done
 #    platform packages are unpublished, but they are optionalDependencies so npm
 #    skips the ones it cannot fetch; the host's is satisfied by its tarball.
 proj="$work/proj"
-mkdir -p "$proj"
-cp -r tests/fixtures/smoke "$proj/smoke"
-cat >"$proj/package.json" <<'JSON'
+fixture_failed() {
+  echo "error: could not build the consumer project under $proj ($1); check that $work is writable and has free space" >&2
+  exit 1
+}
+mkdir -p "$proj" || fixture_failed "its directory"
+cp -r tests/fixtures/smoke "$proj/smoke" || fixture_failed "the smoke case"
+cat >"$proj/package.json" <<'JSON' || fixture_failed "package.json"
 { "name": "bundle-smoke", "private": true, "type": "module" }
 JSON
-cat >"$proj/smoke.test.ts" <<'TS'
+cat >"$proj/smoke.test.ts" <<'TS' || fixture_failed "smoke.test.ts"
 import { skillTest } from "@skill-test/vitest";
 
 skillTest("bundled binary runs the greeter", "smoke/greet.skilltest.yaml");
 TS
-(cd "$proj" && npm install --no-audit --no-fund --no-save \
+if ! install_output="$(cd "$proj" && npm install --no-audit --no-fund --no-save \
   "$work"/skill-test-sdk-*.tgz \
   "$work"/skill-test-cli-*.tgz \
   "$work"/skill-test-vitest-*.tgz \
-  vitest >/dev/null 2>&1)
+  vitest 2>&1)"; then
+  echo "error: installing the packed tarballs into a fresh consumer project failed:" >&2
+  echo "$install_output" >&2
+  echo "hint: a missing @skill-test/* version usually means a stale bun.lock workspace version; run scripts/set-version.sh, then rerun the smoke" >&2
+  exit 1
+fi
 
 # 3. Run the case through the plugin. SKILLTEST_BIN unset + the deterministic fake.
 (cd "$proj" && env -u SKILLTEST_BIN SKILLTEST_PROVIDER="$provider" \
