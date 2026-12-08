@@ -73,7 +73,7 @@
     ]
   },
   "metadata": {
-    "description": "The release workflows' contract: release-plz.yml runs on a push to main and release.yml on the Release it publishes, so no pull request's CI exercises them. The `test` target resolves their routing, drives the release scripts they call, and runs `just release-version` with the pinned release-plz in a copy of the tree to hold every manifest, pin and lockfile to one version. llmlint: ignore-file[shell_test_tiers_stay_split] The release scripts' contracts (exit codes, the version grammar, commit identity, the version release-plz proposes) are observable only by running them, some against a scratch Git history; the tests are deterministic and reach no network, service or model."
+    "description": "The release workflows' contract: release-plz.yml runs on a push to main and release.yml on the Release it publishes, so no pull request's CI exercises them. The `test` target resolves their routing, drives the release scripts they call, and runs `just release-version` with the pinned release-plz in a copy of the tree to hold every manifest, pin and lockfile to one version. llmlint: ignore-file[shell_test_tiers_stay_split, expensive_tests_stay_behind_their_own_edge] The version journey is held in this `test` target so the release workflows' whole contract fails one required check, and it replays from the Nx cache unless a release input changed. The release scripts' contracts (exit codes, the version grammar, commit identity, the version release-plz proposes) are observable only by running them, some against a scratch Git history; the tests are deterministic and reach no network, service or model."
   },
   "targets": {
     "test": {

@@ -426,7 +426,26 @@ CASES = (
             '[[platform]]\ntarget = "x86_64-unknown-linux-gnu"\n'
         ),
         2,
-        "platforms.toml: every [[platform]] needs a string `target` and `job`",
+        "platforms.toml: every [[platform]] needs a non-empty string `target` and `job`",
+        ("--platforms", "{tmp}/platforms.toml"),
+    ),
+    Case(
+        "a platform with an empty job",
+        lambda _wf, tc: (tc.parent / "platforms.toml").write_text(
+            '[[platform]]\ntarget = "x86_64-unknown-linux-gnu"\njob = ""\n'
+        ),
+        2,
+        "platforms.toml: every [[platform]] needs a non-empty string `target` and `job`",
+        ("--platforms", "{tmp}/platforms.toml"),
+    ),
+    Case(
+        "a target two platforms declare",
+        lambda _wf, tc: (tc.parent / "platforms.toml").write_text(
+            '[[platform]]\ntarget = "x86_64-unknown-linux-gnu"\njob = "build-linux"\n'
+            * 2
+        ),
+        2,
+        "platforms.toml: `x86_64-unknown-linux-gnu` is declared by more than one [[platform]]",
         ("--platforms", "{tmp}/platforms.toml"),
     ),
     Case(

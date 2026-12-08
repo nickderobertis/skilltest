@@ -99,7 +99,9 @@ case "$name ${1:-}" in
   "uv venv")
     record "$@"
     venv="${*: -1}"
-    mkdir -p "$venv/bin" && ln -s "$(dirname "$0")/python" "$venv/bin/python" || exit 70
+    interpreter="$venv/bin/python"
+    [ -z "${WINDOWS_VENV:-}" ] || interpreter="$venv/Scripts/python.exe"
+    mkdir -p "$(dirname "$interpreter")" && ln -s "$(dirname "$0")/python" "$interpreter" || exit 70
     ;;
   "uv pip")
     record "$@"
@@ -304,6 +306,11 @@ download="https://github.com/nickderobertis/skilltest/releases/download/$tag"
 grep -Eq "^verify-release-archive.sh [^ ]+/archive $linux skilltest $version\$" "$calls" || fail "build-linux verify did not run the downloaded archive"
 grep -Eq "^await-registry-install.sh pypi $linux $version " "$calls" || fail "build-linux verify did not install the wheel from PyPI"
 grep -Eq "^python sdks/python/scripts/verify_bundled.py $version " "$calls" || fail "build-linux verify did not run the CLI the published wheel bundles"
+# Windows puts a virtual environment's interpreter under Scripts/.
+extra_env=(WINDOWS_VENV=1)
+release "$linux" release npm pypi -- build-linux verify --tag "$tag" || fail "build-linux verify failed in a consumer environment laid out as on Windows"
+grep -Eq "^python.exe sdks/python/scripts/verify_bundled.py $version " "$calls" || fail "build-linux verify did not run the wheel's CLI with the interpreter a Windows environment has"
+extra_env=()
 refuses "a Release that never serves the archive" 1 "is not served after 2 attempts 0s apart" "$linux" npm pypi -- build-linux verify --tag "$tag"
 refuses "verifying on a host the job does not build for" 2 "builds no target this host (aarch64-apple-darwin) can run" aarch64-apple-darwin release npm pypi -- build-linux verify --tag "$tag"
 

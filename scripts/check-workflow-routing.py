@@ -687,11 +687,15 @@ def release_platforms(path: Path) -> dict[str, JobId]:
     out: dict[str, JobId] = {}
     for row in rows:
         match row:
-            case {"target": str(target), "job": str(job)}:
+            case {"target": str(target), "job": str(job)} if target and job:
+                if target in out:
+                    raise WorkflowError(
+                        f"{path.name}: `{target}` is declared by more than one [[platform]]"
+                    )
                 out[target] = JobId(job)
             case _:
                 raise WorkflowError(
-                    f"{path.name}: every [[platform]] needs a string `target` and `job`"
+                    f"{path.name}: every [[platform]] needs a non-empty string `target` and `job`"
                 )
     return out
 

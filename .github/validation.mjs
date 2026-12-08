@@ -148,6 +148,9 @@ export function workflow(value) {
             if ("continue-on-error" in step || "timeout-minutes" in step)
               throw new Error("unresolved step outcome control");
             onlyFields(step, stepFields, `jobs.${id} step`);
+            if (step.background !== undefined && typeof step.background !== "boolean")
+              throw new Error(`jobs.${id} step.background: expected a boolean`);
+            optionalString(step.cancel, `jobs.${id} step.cancel`);
             return {
               id: optionalString(step.id, "step.id"),
               run: optionalString(step.run, "step.run"),

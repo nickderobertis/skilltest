@@ -332,6 +332,18 @@ test("workflow decoder refuses fields it does not model instead of dropping them
     ],
     [
       (w) => {
+        w.jobs["build-macos"].steps[0].background = "yes";
+      },
+      /step\.background: expected a boolean/,
+    ],
+    [
+      (w) => {
+        w.jobs["build-macos"].steps[0].cancel = "";
+      },
+      /step\.cancel: expected a nonempty string/,
+    ],
+    [
+      (w) => {
         w.jobs["build-macos"].steps[0]["continue-on-error"] = true;
       },
       /step outcome control/,

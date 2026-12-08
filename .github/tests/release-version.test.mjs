@@ -1,3 +1,4 @@
+// llmlint: ignore-file[shell_test_tiers_stay_split, expensive_tests_stay_behind_their_own_edge] The version every manifest takes is the one the pinned release-plz proposes, observable only by running it over a scratch history, and this project's test target is where the release workflows' contract is held; the runs are deterministic and reach no service or model; this run's acceptance criterion places the version journey in this project's `test` target, and a pull request that touches none of its inputs replays it from the Nx cache.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
@@ -20,7 +21,6 @@ import test from "node:test";
 // a scratch history, and scripts/set-version.sh moves every other manifest to it.
 const scratch = process.env.ONEPIPELINE_NODE_SCRATCH_DIR ?? process.env.TMPDIR ?? "/tmp";
 
-// llmlint: ignore[shell_test_tiers_stay_split] The version every manifest takes is the one the pinned release-plz proposes, observable only by running it over a scratch history, and this project's test target is where the release workflows' contract is held; the runs are deterministic and reach no service or model.
 // The pinned release-plz, installed once into this clone; each copy reuses it.
 const releasePlz = execFileSync("bash", ["scripts/install-release-plz.sh"], {
   encoding: "utf8",
