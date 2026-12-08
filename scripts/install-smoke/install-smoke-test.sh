@@ -7,7 +7,8 @@
 #   scripts/install-smoke/install-smoke-test.sh
 #
 # POSIX hosts run both bundle smokes (scripts/smoke-python-bundle.sh and
-# scripts/smoke-npm-bundle.sh). A Windows host builds the platform wheel,
+# scripts/smoke-npm-bundle.sh) and the install command README.md documents
+# (scripts/smoke-readme-install.sh). A Windows host builds the platform wheel,
 # installs it into a fresh environment and runs the bundled `skilltest.exe`
 # through the SDK's own resolution (sdks/python/scripts/verify_bundled.py).
 set -euo pipefail
@@ -41,7 +42,12 @@ if [ -z "$exe" ]; then
       exit 1
     }
   done
-  echo "install smoke ($host): the python and npm bundles each ran their bundled CLI"
+  out="$(bash scripts/smoke-readme-install.sh "$host" "$cli" 2>&1)" || {
+    printf '%s\n' "$out" >&2
+    echo "install-smoke: the README install command smoke failed; its output is above — rerun scripts/smoke-readme-install.sh $host $cli to reproduce" >&2
+    exit 1
+  }
+  echo "install smoke ($host): the python and npm bundles each ran their bundled CLI, and the README's install command installed it"
   exit 0
 fi
 
