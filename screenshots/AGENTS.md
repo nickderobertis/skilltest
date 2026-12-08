@@ -5,52 +5,24 @@ Deterministic SVG screenshots of skilltest's **real** CLI output, gated by
 **never part of `just check`**; the visual-docs steps of `ci.yml`'s `lint` job
 own the comparison on PRs.
 
-## What it is
+## Constraints a scene must keep
 
-`scripts/screenshots.sh` drives the **real release `skilltest` binary** against
-the bundled deterministic `skilltest-fake-provider` (the `fake-provider` feature)
-and the dedicated fixtures in `fixture/` — exactly as the e2e suite drives the
-built CLI — so the captured text is genuine CLI output; only the model is faked
-(no harness, no network, no cost). Each scene is rendered to an SVG by
-[`freeze`](https://github.com/charmbracelet/freeze).
-
-Every scene shows a real outcome, never a vacuous pass, so the script expects
-each scene's exit status and refuses any other.
-
-skilltest's human output is **plain text** (no ANSI colour, no `--color` flag),
-so every scene renders the same way (`freeze --language ansi` on plain text). The
-window styling (`freeze`'s theme) is what tints the rendered text; that is fixed
-and deterministic.
-
-**Consistent text size.** The gallery and README display every SVG at one fixed
-width, so every scene renders at one fixed window width: text is then the same
-size on every card. Keep the width fixed when adding a scene.
-
-**Path stability** (so the bytes/hashes are identical on every machine): the
-`run` and `mocks` scenes are captured from within `fixture/`, so the cases'
-relative `skill:` paths (and the `json` scene's `skill` field) stay relative
-(`cases/../skills/scheduler`), never a per-checkout absolute path. `validate` is
-captured from `fixture/` too, so the finding's skill path is the stable
-`skills/broken`. The fake provider emits no timestamps, usage, or session ids, so
-there is nothing else volatile to normalize.
-
-## Why it is byte-reproducible (and needs no container)
-
-screencomp gates on the **hash** of each image, so capture must be deterministic.
-Unlike a rasterized PNG (whose anti-aliasing drifts across CPUs), an SVG is pure
-layout math. We pin both inputs:
-
-- **`freeze` is version-pinned** (`just`'s `freeze-version`, the CI
-  `capture-command`, and `screenshots-tools` all agree on `0.2.2`).
-- **The font is vendored** (`fonts/JetBrainsMono-Regular.ttf`, OFL — see
-  `fonts/JetBrainsMono-OFL.txt`) and passed via `--font.file`, so freeze never
-  fetches one over the network (which also makes capture offline and fast). The
-  font is embedded into each SVG as base64, so the file renders the same on
-  GitHub and crates.io with nothing external to load.
-
-The result: identical bytes on every machine and runner, so a single `x64`
-lane and baseline cover everyone — the SVG only changes when the output's
-**content or formatting** changes, which is exactly what the gate should catch.
+- **Genuine output.** A scene is the release binary's own text against the
+  fake provider and `fixture/`; only the model is faked. Never hand-write or
+  post-edit a capture.
+- **A real outcome.** Every scene shows a result, never a vacuous pass, and
+  states the exit status it expects.
+- **One window width.** The gallery and README show every SVG at one width, so
+  a scene at another width renders its text at another size.
+- **No machine-specific bytes.** screencomp compares hashes, so a capture must
+  be identical on every machine: scenes run from within `fixture/` to keep
+  paths relative, and nothing volatile (timestamps, usage, session ids) may
+  reach the output. That is why one `x64` baseline covers every runner.
+- **Pinned renderer, vendored font.** A different `freeze` version or font
+  reflows every shot. The version is stated in three places that must agree
+  (`just`'s `freeze-version`, the CI `capture-command`, `screenshots-tools`);
+  the font is `fonts/JetBrainsMono-Regular.ttf` (OFL, licence beside it),
+  never fetched.
 
 ## Outputs
 
@@ -60,22 +32,14 @@ README's copies (`docs/screenshots/*.svg`) are committed; the capture itself
 
 ## The animated demo GIF (`docs/screenshots/demo.gif`)
 
-The SVGs are static; the README **hero** is an animated GIF of a typical run end
-to end — each case resolving from queued to passed/failed as its evals return,
-then clearing to reveal the genuine report. `scripts/demo-gif.py` drives the
-**real release binary** against the same `fixture/cases/` for its data (genuine
-cases, evals, and report), then reconstructs the frames and renders them with the
-same **vendored JetBrains Mono font** — Pillow only, no `ttyd`/`ffmpeg`. Unlike
-the SVGs it is **not** hash-gated (a GIF isn't byte-reproducible across Pillow
-versions), so it is regenerated on demand (`just screenshots-gif`) and committed.
-Regenerate it when the run/report format changes (`crates/skilltest-core/src/report.rs`).
+The README hero. It is **not** hash-gated — a GIF is not byte-reproducible
+across Pillow versions — so it is regenerated on demand (`just
+screenshots-gif`) and committed. Its data must stay the release binary's real
+report over `fixture/cases/`.
 
 ## Changing the screenshots
 
-Editing the report format (`crates/skilltest-core/src/report.rs`), the eval
-detail summaries (`eval.rs`), the CLI surface (`cli.rs`), the scaffold text
-(`scaffold.rs`), the fake provider (`fake_provider.rs`), the fixtures, or the
-scenes in `scripts/screenshots.sh` will change the SVGs. That is expected — run
-`just screenshots-bless` and commit the new baseline + `docs/screenshots/`.
-Bumping `freeze-version` or the vendored font reflows every shot; bless once and
-keep the three `freeze` version references in sync.
+A change to the report format, the eval detail summaries, the CLI surface, the
+scaffold text, the fake provider, the fixtures or the scenes changes the SVGs.
+That is expected: run `just screenshots-bless` and commit the new baseline and
+`docs/screenshots/`; regenerate the GIF when the run or report format changes.
