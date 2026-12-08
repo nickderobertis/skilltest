@@ -158,7 +158,7 @@ release job phase *args:
 # decides the next version and scripts/set-version.sh moves every manifest and
 # lockfile to it (scripts/prepare-release-version.sh), with the pinned release-plz.
 release-version:
-    @RELEASE_PLZ="$(bash scripts/install-release-plz.sh)" bash scripts/prepare-release-version.sh
+    @release_plz="$(bash scripts/install-release-plz.sh)" && RELEASE_PLZ="$release_plz" bash scripts/prepare-release-version.sh
 
 # What release-plz.yml runs after `release-plz release-pr`: opens the release pull
 # request of a release Nx selected and release-plz did not, or closes a stale one

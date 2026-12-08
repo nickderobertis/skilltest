@@ -392,6 +392,15 @@ test("a failed step names itself and moves nothing it has not finished", (t) => 
   assert.equal(absent.status, 2);
   assert.match(absent.stderr, /is not runnable; install the version/);
 
+  // An installer that fails stops the recipe, even with a release-plz on PATH to fall back to.
+  const uninstalled = copy.prepare({
+    RELEASE_PLZ_DOWNLOAD_BASE: "http://example.invalid",
+    PATH: `${dirname(releasePlz)}:${join(copy.dir, "target", "tools", "bin")}:${process.env.PATH}`,
+  });
+  assert.notEqual(uninstalled.status, 0);
+  assert.match(uninstalled.stderr, /neither an https:\/\/ nor a file:\/\/\/ URL/);
+  assert.equal(uninstalled.stdout, "");
+
   // A tree an earlier preparation left bumped would be read as the baseline.
   writeFileSync(join(copy.dir, "README.md"), "edited\n");
   const dirty = copy.prepare();
