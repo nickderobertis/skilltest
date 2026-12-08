@@ -10,9 +10,6 @@
 # scripts/smoke-npm-bundle.sh). A Windows host builds the platform wheel,
 # installs it into a fresh environment and runs the bundled `skilltest.exe`
 # through the SDK's own resolution (sdks/python/scripts/verify_bundled.py).
-#
-# Quiet on success (one line); on failure the smoke's own output is the
-# diagnosis.
 set -euo pipefail
 cd "$(dirname "$0")/../.." || {
   echo "install-smoke: cannot enter the repository root above $0; run it from a complete checkout" >&2

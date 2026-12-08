@@ -7,8 +7,6 @@
 # a body that fails fails the gate with the body's own status and checks no
 # budget; a record over the line warns and still passes; and with no record the
 # budget's measurement fails rather than reporting a figure.
-#
-# Quiet on success, one line. On failure it prints what the wrapper said.
 set -euo pipefail
 cd "$(dirname "$0")/.." || {
   echo "gate-time-test: cannot enter the repository root from $0; run it from a complete checkout" >&2
@@ -51,6 +49,14 @@ gate() {
   bash "$work/repo/scripts/gate-time.sh" "$@" >"$work/out" 2>&1 || status=$?
 }
 
+# Whether the wrapper's last output holds $1; an output that cannot be read fails.
+said() {
+  local found=0
+  grep -Fq -- "$1" "$work/out" || found=$?
+  [ "$found" -le 1 ] || fail "could not read the wrapper's output at $work/out"
+  return "$found"
+}
+
 # A passing body: recorded, and within the budget.
 gate bash -c 'echo body-ran'
 [ "$status" -eq 0 ] || fail "a passing gate body exited $status, expected 0"
@@ -58,7 +64,7 @@ grep -Fq body-ran "$work/out" || fail "the wrapper did not run the gate body it 
 [ "$(jq -r '.schema_version, .exit' "$record" | tr '\n' ' ')" = "1 0 " ] ||
   fail "a passing gate left no schema_version 1, exit 0 record at .gate-time.json"
 grep -Fq "skilltest-gate-time" "$work/out" || fail "the wrapper did not check skilltest-gate-time against the record"
-if grep -Fq "warning" "$work/out"; then fail "a gate of under a second was reported over its 1800 s budget"; fi
+if said "warning"; then fail "a gate of under a second was reported over its 1800 s budget"; fi
 
 # --check reads the same record again and runs nothing.
 before="$(cat "$record")" || fail "could not read the gate record $record the passing gate just wrote"
@@ -70,7 +76,7 @@ gate --check
 gate bash -c 'exit 7'
 [ "$status" -eq 7 ] || fail "a gate body exiting 7 made the wrapper exit $status, expected 7"
 [ "$(jq -r .exit "$record")" = 7 ] || fail "a failing gate was not recorded with its exit status"
-if grep -Fq "skilltest-gate-time" "$work/out" && ! grep -Fq "gate failed" "$work/out"; then
+if said "skilltest-gate-time" && ! said "gate failed"; then
   fail "a failing gate still had its wall clock checked"
 fi
 grep -Fq "gate failed (exit 7)" "$work/out" || fail "a failing gate does not say it failed or what to do next"

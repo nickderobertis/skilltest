@@ -7,8 +7,6 @@
 # the token to check, with no figure written; and an invocation the script
 # cannot read exits 2 before any read. The script is a verbatim copy of the
 # create-repo skill's, whose own suite covers its release figures.
-#
-# Quiet on success, one line. On failure it prints what the script said.
 set -euo pipefail
 cd "$(dirname "$0")/.." || {
   echo "actions-budget-figures-test: cannot enter the repository root from $0; run it from a complete checkout" >&2

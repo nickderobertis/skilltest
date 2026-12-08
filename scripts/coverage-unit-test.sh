@@ -6,8 +6,6 @@
 # invocation the script cannot read — no arguments, a unit without `--`, a name
 # a generated command cannot carry, an unknown tool, a match-everything ignore
 # rule — exits 2 with its usage or the fix, before it builds or clears anything.
-#
-# Quiet on success, one line. On failure it prints what the script said.
 set -euo pipefail
 cd "$(dirname "$0")/.." || {
   echo "coverage-unit-test: cannot enter the repository root from $0; run it from a complete checkout" >&2
