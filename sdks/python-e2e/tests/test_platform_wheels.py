@@ -1,9 +1,9 @@
 """The release's wheel scripts build one correctly tagged wheel per platform.
 
-``publish.yml``'s PyPI job runs ``scripts/build-python-dist.sh`` over the
-per-target binaries, which calls ``scripts/build-python-wheel.sh`` once per
-target, then builds the pure wheel and sdist. These tests run those scripts
-as the job does — over a scratch copy of the uv workspace, so nothing is
+``scripts/build-python-dist.sh`` runs ``scripts/build-python-wheel.sh`` — the
+script each release job stages its target's wheel with — once per target, then
+builds the pure wheel and sdist. These tests run those scripts over a scratch
+copy of the uv workspace, so nothing is
 written into this tree — with a stand-in file per target, and read the zips:
 each platform wheel must carry its platform tag and exactly its bundled binary
 (``skilltest.exe`` on Windows, the name the runner resolves there), and the pure

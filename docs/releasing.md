@@ -3,42 +3,54 @@
 How a skilltest release is cut, versioned and published: the mechanics you need
 only when you touch the release path.
 
-## The release commit and the tag
+## From a merged commit to a published release
 
-semantic-release reads the commits since the last release, computes the next
-version, writes it into every manifest + lockfile + `CHANGELOG.md` via
-`scripts/set-version.sh`, commits `chore(release): X.Y.Z` and pushes tag
-`vX.Y.Z`. It never publishes; a registry hiccup must not block the binary
-release, or vice versa.
+Nothing is started by hand. Every push to `main` runs `release-plz.yml`:
+
+1. **The release pull request.** release-plz (`release-plz.toml`) reads the
+   Conventional Commits since the last `v*` tag and writes the next version into
+   the Cargo manifests and `CHANGELOG.md`; `just release-version` then moves
+   every other manifest, pin and lockfile to it through `scripts/set-version.sh`,
+   and release-plz opens or updates the pull request `chore(release): X.Y.Z`
+   carrying all of it. The workflow arms auto-merge on that pull request and no
+   other, so it merges once the required checks pass.
+2. **The tag and the Release.** On the push of that merge, release-plz tags
+   `vX.Y.Z` and publishes the GitHub Release with the changelog section.
+3. **Publishing.** The published Release starts `release.yml`. One job per
+   platform builds its targets, runs what it built, publishes its archive, npm
+   carrier and wheel, then installs them back from the Release and the
+   registries; `publish` waits for all of them and publishes the crates, the
+   Python packages and the npm packages. Each step is one phase of `just release
+   <job> <phase> --tag vX.Y.Z` (`scripts/release.sh`), and every phase skips what
+   a registry already serves, so a failed job is re-run as it is.
 
 - The `chore(release): X.Y.Z` commit differs from the commit it releases only in
-  version strings, so every live suite skips it (job-level guards, not
-  `[skip ci]`, which would also muzzle the tag workflows).
-- The `vX.Y.Z` tag fires `publish.yml` (native binaries → staged products →
-  registries). Its completion triggers Linux-only `release.yml`, which uploads
-  archives from that exact run and head, even when a registry fails, with both
-  checksum names `scripts/release-checksums.txt` declares
-  (`skilltest-<target>.tar.gz.sha256` and the `skilltest-<target>.sha256` older
-  releases carry). It creates the GitHub Release from the tag's `CHANGELOG.md`
-  section when semantic-release's GitHub step has not, so the binaries never
-  depend on that step. The one Darwin target (Apple Silicon) and its bundle
-  installation proofs run in one Mac build job. No gate is repeated.
-- **The release lever.** `semantic-release.yml` takes `workflow_dispatch` on
-  `main` (`gh workflow run semantic-release.yml --ref main`): it releases main's
-  head. No push starts it; it is a person's decision for a commit that already
-  passed PR CI.
-- A manual `v*` tag remains a re-publish escape hatch: it fires `publish.yml` and
-  its downstream archive upload, and `publish.yml` skips any version already
-  live, so re-fired tags are idempotent.
+  version strings, so every live suite skips it (job-level guards).
+- Publishing a GitHub Release for an existing tag by hand re-runs `release.yml`;
+  that is the re-publish fallback.
+- Each archive is uploaded with both checksum names
+  `scripts/release-checksums.txt` declares (`skilltest-<target>.tar.gz.sha256`
+  and the `skilltest-<target>.sha256` older releases carry).
+- **Windows arm64 is cross-compiled** by `build-windows` on the x64 runner, so
+  its archive is held to its contents and nothing runs it before it ships.
+- **A change to the SDKs or plugins alone releases too.** release-plz decides
+  from the commits that touch the two crates. When it proposes nothing, `just
+  release-version` asks Nx: a releasing commit since the last tag that affects a
+  project `release-targets.toml` publishes (`nx show projects --affected`, one
+  commit at a time) starts the same lockstep release, and `just release-pr` opens
+  its pull request from the branch `release-plz-lockstep`. Nx's graph decides what
+  a commit affects, so a change to a root file every project reads counts. When
+  crates changed as well, release-plz's version stands.
 
 ## Version policy (pre-1.0)
 
-`feat:` and any `BREAKING CHANGE` → **minor**; `fix:`/`perf:`/`build:`/
+`feat:` and any breaking change → **minor**; `fix:`/`perf:`/`build:`/
 `refactor:`/`revert:` → **patch**; `chore`/`docs`/`ci`/`test` → no release. The
-major is held at `0` by the `releaseRules` in `.releaserc.json` (a breaking change
-bumps the minor, not to 1.0) until we consciously go 1.0 by removing that rule.
+major is held at `0` because release-plz bumps the minor for a breaking change
+below 1.0 (`features_always_increment_minor`, with the API-diff check off so
+only commit types decide); `release_commits` is the list of releasing types.
 `ci.yml`'s `lint` job enforces a conventional PR title, because the squash
-subject is what semantic-release parses.
+subject is what release-plz parses.
 
 The lockstep version is never hand-edited. `scripts/set-version.sh X.Y.Z` exists
 to set or realign the baseline by hand; it also keeps the cross-package pins in
@@ -54,40 +66,45 @@ fails while they disagree with package.json).
 - **Declared** in `release-targets.toml`, which onevcs reads to hold another
   repository's plan until skilltest releases; its probe is
   `scripts/release-probe.sh`, and `scripts/check-release-targets.sh` fails `just
-  check` when the declaration and `publish.yml` disagree. Target ids and short
-  names are named by other repositories' plans, so a rename, addition or removal
-  is a deliberate cross-repository change, never a side effect.
+  check` when the declaration and `scripts/release.sh` disagree. Target ids and
+  short names are named by other repositories' plans, so a rename, addition or
+  removal is a deliberate cross-repository change, never a side effect.
 - **Platforms** are declared once, in `release-platforms.toml` (Linux and Windows
   on x86_64 and arm64; macOS on Apple Silicon only, Intel macOS having been
-  discontinued). To add or drop one, edit that file and let `just
-  release-targets-check` name every matrix, script and npm-side list that must
-  follow. Its npm package names are ones `node-sdk` covers, so they are part of
-  the cross-repository contract above.
+  discontinued), each with the `release.yml` job that builds it. To add or drop
+  one, edit that file and let `just release-targets-check` name every job, script
+  and npm-side list that must follow. Its npm package names are ones `node-sdk`
+  covers, so they are part of the cross-repository contract above.
+- **Budgets.** `release.yml`'s last step reports the `release-tail` budgets of
+  `budgets.yaml` for the release it just published. It never blocks a release.
 
 ## Credentials
 
-- **Why a PAT.** `semantic-release.yml` pushes the bump commit + tag with
-  `RELEASE_PAT` (sourced from the `GH_TOKEN` gh-secrets item). The default
-  `GITHUB_TOKEN` can neither push to protected `main` nor trigger the downstream
-  tag workflows; a real PAT does both.
+- **Why a PAT.** `release-plz.yml` opens the release pull request, tags and
+  publishes the Release with `RELEASE_PLZ_TOKEN`: what the default `GITHUB_TOKEN`
+  creates starts no workflow, so neither `ci.yml` on the pull request nor
+  `release.yml` on the Release would run. Without the secret the workflow's
+  release steps are skipped. Auto-merge also needs "Allow auto-merge" on in the
+  repository's settings.
 - **Tokens** come from the `gh-secrets.json` manifest — `CARGO_REGISTRY_TOKEN`,
-  `PYPI_API_TOKEN`, `NPM_TOKEN` (publishing) and `RELEASE_PAT` (versioning). Each
-  publish job targets the `release` GitHub Environment, so adding required
-  reviewers under Settings → Environments → release gives a manual approval gate
-  before any publish (no rules = no-op).
+  `PYPI_API_TOKEN`, `NPM_TOKEN` (publishing) and `RELEASE_PLZ_TOKEN` (versioning).
 
 ## Per-registry specifics
 
 - **crates.io** must publish `skilltest-core` before `skilltest-cli` and wait for
-  it to be indexed (cargo ≥1.66 blocks for this; the job polls as a backstop).
+  it to be indexed (cargo blocks for this; the phase polls as a backstop).
   The published `skilltest` crate ships a single binary — `skilltest-fake-provider`
   is gated behind the non-default `fake-provider` feature
   (`crates/skilltest-cli/AGENTS.md`).
-- **npm** packages are scoped to the **`skill-test` org**. Each is packed with
-  `bun pm pack`, which rewrites `@skill-test/vitest`'s `workspace:*` dependency
-  (and the SDK's platform pins) to the real version from `bun.lock`, then the
-  tarball is published with `npm publish --access public` (`--access public` is
-  required for scoped packages, and is also set via `publishConfig`). The release
-  journey in `.github/tests/release-journey.mjs` asserts no packed manifest keeps
-  a `workspace:` pin.
-- **PyPI** builds from `[project]` metadata (`plugins/pytest/AGENTS.md`).
+- **npm** packages are scoped to the **`skill-test` org**. The platform carriers
+  publish from their build jobs, before the SDK whose `optionalDependencies` pin
+  them. The SDK and the vitest plugin are packed with `bun pm pack`, which
+  rewrites `@skill-test/vitest`'s `workspace:*` dependency (and the SDK's
+  platform pins) to the real version from `bun.lock`, then the tarball is
+  published with `npm publish --access public` (`--access public` is required
+  for scoped packages, and is also set via `publishConfig`). The release journey
+  in `.github/tests/release-journey.mjs` asserts no packed manifest keeps a
+  `workspace:` pin.
+- **PyPI** builds from `[project]` metadata (`plugins/pytest/AGENTS.md`). Each
+  build job uploads its platform wheel; `publish` uploads the pure wheel and
+  sdist every other platform falls back to, then the pytest plugin.

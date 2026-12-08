@@ -116,7 +116,7 @@ def test_a_requirement_added_to_either_member_makes_the_one_lock_stale(
 def test_set_version_moves_both_members_and_the_one_lock(tmp_path: Path) -> None:
     """The release path keeps the single lock current.
 
-    `scripts/set-version.sh` is what semantic-release runs to write the lockstep
+    `scripts/set-version.sh` is what the release runs to write the lockstep
     version, and one `uv lock` at the root is now all it runs for Python. Drive
     the real script over a copy of the tracked tree and require the bump to land
     in both members *and* in the one lock — `uv lock --check` afterwards is the

@@ -20,15 +20,18 @@ workflows — and asserts the routing:
   from the pull request's own base (`NX_BASE` in the workflow `env`);
 * an ordinary push to main runs only `budgets` in `ci.yml`, the Rust cache warm
   and every live e2e suite, each from its own push trigger; no pull request
-  starts a live suite, and the release workflow is never started by a push;
-* the `chore(release):` commit runs no live suite, while the `v*` tag still
-  fires publish.yml and neither ci.yml nor a live suite;
+  starts a live suite; `release-plz.yml` runs on that push too, and
+  `release.yml` on no push at all;
+* the `chore(release):` commit runs `release-plz.yml`, which tags it, and no
+  live suite; the `v*` tag starts no workflow, and the GitHub Release
+  release-plz publishes starts `release.yml` alone;
 * every step running a `just` recipe that reaches Nx (read from the justfile)
   comes after its job installs the pinned bun and the locked workspace, so it
   works on a fresh runner;
-* release.yml ensures the tag's GitHub Release exists before it uploads to it,
-  and publish.yml's Windows install proof waits on each registry until the
-  matrix target's own platform package and wheel installed.
+* each release.yml job runs its own phases of `just release <job> <phase>` in
+  order, `publish` waits for every build job, each platform
+  release-platforms.toml ships names a release.yml job and a target the
+  toolchain provisions, and no step overrides the registry waiter's bound.
 
 Then it re-runs those assertions over deliberately broken copies of the
 workflows, each of which must fail — a gate nobody has watched fail is not known
@@ -55,6 +58,7 @@ import yaml
 ROOT = Path(__file__).resolve().parent.parent
 WORKFLOWS = ROOT / ".github" / "workflows"
 TOOLCHAIN = ROOT / "rust-toolchain.toml"
+PLATFORMS = ROOT / "release-platforms.toml"
 JUSTFILE = ROOT / "justfile"
 HARNESS_PROJECTS = (
     ROOT / "live" / "harness"
@@ -62,8 +66,8 @@ HARNESS_PROJECTS = (
 HARNESS_RUN = re.compile(r"\bjust test-harness ([A-Za-z0-9_-]+)")
 REPO = "nickderobertis/skilltest"
 GOVERNANCE = ROOT / ".github" / "governance.json"
-# Bun has two readers: the composed workflows install the pin, the live and
-# release workflows the workspace manifest's `packageManager`.
+# Bun has two readers: the composed workflows install the pin, the live
+# workflows the workspace manifest's `packageManager`.
 PINS = ROOT / ".github" / "ci-tool-versions"
 MANIFEST = ROOT / "package.json"
 # The visual-docs step names the capture lane screencomp.toml declares.
@@ -89,7 +93,9 @@ class WorkflowError(ValueError):
 
 WorkflowFile = NewType("WorkflowFile", str)  # a file name under .github/workflows
 JobId = NewType("JobId", str)  # a job's key under `jobs:`
-EventName = Literal["push", "pull_request", "workflow_dispatch", "workflow_run"]
+EventName = Literal[
+    "push", "pull_request", "workflow_dispatch", "workflow_run", "release"
+]
 
 
 TokenKind = Literal["str", "op", "ident"]
@@ -357,6 +363,7 @@ LIST_FILTERS: dict[str, frozenset[str]] = {
     "push": frozenset({"branches", "tags"}),
     "pull_request": frozenset({"types", "paths"}),
     "workflow_run": frozenset({"types", "workflows"}),
+    "release": frozenset({"types"}),
 }
 MAP_FILTERS = frozenset({"inputs", "secrets", "outputs"})
 
@@ -670,6 +677,29 @@ def toolchain_targets(path: Path) -> set[str]:
     return set(targets)
 
 
+def release_platforms(path: Path) -> dict[str, JobId]:
+    """Each Rust target release-platforms.toml ships, with the release.yml job building it."""
+    match tomllib.loads(path.read_text()):
+        case {"platform": list(rows)} if rows:
+            pass
+        case _:
+            raise WorkflowError(f"{path.name}: needs at least one [[platform]] table")
+    out: dict[str, JobId] = {}
+    for row in rows:
+        match row:
+            case {"target": str(target), "job": str(job)} if target and job:
+                if target in out:
+                    raise WorkflowError(
+                        f"{path.name}: `{target}` is declared by more than one [[platform]]"
+                    )
+                out[target] = JobId(job)
+            case _:
+                raise WorkflowError(
+                    f"{path.name}: every [[platform]] needs a non-empty string `target` and `job`"
+                )
+    return out
+
+
 def matrix_targets(wfs: dict[WorkflowFile, Workflow]) -> dict[str, set[str]]:
     """Each Rust target a build matrix names — as a `target` axis or in `include`
     rows — with the workflows naming it."""
@@ -682,15 +712,6 @@ def matrix_targets(wfs: dict[WorkflowFile, Workflow]) -> dict[str, set[str]]:
                 *(axis if isinstance(axis, list) else []),
                 *(r.get("target") for r in (rows if isinstance(rows, list) else [])),
             ]
-            # Darwin builds in its own job, not a matrix instance; read its targets from the step.
-            if wf.filename == "publish.yml" and job.id == "darwin":
-                named.extend(
-                    t
-                    for step in job.steps
-                    for t in re.findall(
-                        r"\b(?:x86_64|aarch64)-apple-darwin\b", step.run or ""
-                    )
-                )
             for target in named:
                 match target:
                     case None:
@@ -759,6 +780,15 @@ def push_main(message: str) -> Event:
     )
 
 
+def release_published(tag: str) -> Event:
+    return Event(
+        f"release published {tag}",
+        "release",
+        f"refs/tags/{tag}",
+        {"action": "published", "release": {"tag_name": tag}},
+    )
+
+
 def push_tag(tag: str) -> Event:
     return Event(
         f"push tag {tag}",
@@ -818,6 +848,10 @@ def triggered(wf: Workflow, event: Event) -> bool:
             if "paths" in on[kind] and not _touches(on[kind]["paths"], event.changed):
                 return False
             return event.payload["action"] in types
+        case "release" if "release" in on:
+            # Unfiltered, every release activity fires it.
+            declared = on["release"].get("types")
+            return not isinstance(declared, list) or event.payload["action"] in declared
         case "push" if "push" in on:
             # Unfiltered, a push of any branch or tag fires it; with a `branches`
             # or `tags` filter, only the refs the present filters match.
@@ -970,58 +1004,57 @@ def _first_line(job: Job, needle: str) -> int | None:
     return next((i for i, line in enumerate(lines) if needle in line), None)
 
 
-# The release-pipeline steps that must not regress to waiting on, or trusting,
-# a step that can lie: semantic-release's GitHub step, or an install that
-# succeeded without the platform package.
-ENSURE_RELEASE = "bash scripts/ensure-github-release.sh"
-AWAIT_INSTALL = 'bash scripts/await-registry-install.sh {registry} "$TARGET"'
+RELEASE = WorkflowFile("release.yml")
+RELEASE_PLZ = WorkflowFile("release-plz.yml")
+RELEASE_CALL = re.compile(r"^just release (\S+) (\S+) --tag \"\$TAG\"$", re.M)
+BUILD_PHASES = ("build", "publish", "verify")
+# `publish` first confirms the registries serve what every build job published.
+PUBLISH_JOB = JobId("publish")
+PUBLISH_PHASES = ("available", *BUILD_PHASES)
 
 
-def release_pipeline(wfs: dict[WorkflowFile, Workflow]) -> list[str]:
-    """Where release.yml or publish.yml's verify-windows no longer converge on their own."""
-    bad = []
-    upload = wfs.get(
-        WorkflowFile("release.yml"), Workflow(WorkflowFile(""), {}, {})
-    ).jobs.get(JobId("upload"))
-    if upload is None:
-        return ["release.yml has no `upload` job to publish the archives"]
-    ensured, uploaded = (
-        _first_line(upload, ENSURE_RELEASE),
-        _first_line(upload, "gh release upload"),
-    )
-    if ensured is None or uploaded is None or ensured > uploaded:
-        bad.append(
-            f"release.yml:upload does not run `{ENSURE_RELEASE}` before `gh release upload`"
-        )
-    verify = wfs.get(
-        WorkflowFile("publish.yml"), Workflow(WorkflowFile(""), {}, {})
-    ).jobs.get(JobId("verify-windows"))
-    if verify is None:
-        return [*bad, "publish.yml has no `verify-windows` job"]
-    for registry, runs in (
-        ("pypi", "verify_bundled.py"),
-        ("npm", "verify-bundled.mjs"),
-    ):
-        command = AWAIT_INSTALL.format(registry=registry)
-        step = next((st for st in verify.steps if st.run and command in st.run), None)
-        waited, ran = _first_line(verify, command), _first_line(verify, runs)
-        if step is None or waited is None or ran is None or waited > ran:
-            bad.append(
-                f"publish.yml:verify-windows does not run `{command}` before {runs}"
-            )
-        elif step.env.get("TARGET", "").replace(" ", "") != "${{matrix.target}}":
-            bad.append(
-                f"publish.yml:verify-windows runs `{command}` without TARGET set to the matrix target"
-            )
-    bad += [
-        f"publish.yml:verify-windows overrides {key}; the install bound is the script's own default"
-        for st in verify.steps
-        for key in st.env
-        if key.startswith("SKILLTEST_REGISTRY_")
+def release_pipeline(
+    wfs: dict[WorkflowFile, Workflow], platforms: dict[str, JobId]
+) -> list[str]:
+    """Where release.yml no longer runs each job's own release phases to completion."""
+    release = wfs.get(RELEASE)
+    if release is None:
+        return [f"{RELEASE} is missing: nothing publishes a release"]
+    bad = [
+        f"release-platforms.toml builds {target} in `{job}`, which is not a {RELEASE} job"
+        for target, job in sorted(platforms.items())
+        if job not in release.jobs
     ]
+    builders = set(platforms.values())
+    for job in release.jobs.values():
+        calls = [c for st in job.steps for c in RELEASE_CALL.findall(st.run or "")]
+        expected = PUBLISH_PHASES if job.id == PUBLISH_JOB else BUILD_PHASES
+        if calls != [(job.id, phase) for phase in expected]:
+            bad.append(
+                f'{RELEASE}:{job.id} does not run `just release {job.id} <phase> --tag "$TAG"` '
+                f"for exactly {', '.join(expected)}, in that order"
+            )
+        if job.id != PUBLISH_JOB and job.id not in builders:
+            bad.append(
+                f"{RELEASE}:{job.id} builds no platform release-platforms.toml names"
+            )
+        bad += [
+            f"{RELEASE}:{job.id} overrides {key}; the install bound is the script's own default"
+            for st in job.steps
+            for key in st.env
+            if key.startswith("SKILLTEST_REGISTRY_")
+        ]
+    publish = release.jobs.get(PUBLISH_JOB)
+    if publish is None:
+        bad.append(f"{RELEASE} has no `{PUBLISH_JOB}` job")
+    else:
+        bad += [
+            f"{RELEASE}:{PUBLISH_JOB} does not wait for `{job}`"
+            for job in sorted(set(release.jobs) - {PUBLISH_JOB} - set(publish.needs))
+        ]
     helper = (ROOT / "scripts" / "await-registry-install.sh").read_text()
     bad += [
-        f"scripts/await-registry-install.sh no longer defaults to `{default}`; verify-windows' bound is 10 attempts 30 s apart"
+        f"scripts/await-registry-install.sh no longer defaults to `{default}`; a release's install bound is 10 attempts 30 s apart"
         for default in (
             "${SKILLTEST_REGISTRY_ATTEMPTS:-10}",
             "${SKILLTEST_REGISTRY_INTERVAL:-30}",
@@ -1041,11 +1074,12 @@ def violations(
     provisioned: set[str],
     recipes: frozenset[str],
     required: tuple[str, ...],
+    platforms: dict[str, JobId],
     lane_root: Path = HARNESS_PROJECTS,
 ) -> list[str]:
-    """Every way the workflows break the routing, given the toolchain's targets, Nx recipes, required checks and lanes."""
+    """Every way the workflows break the routing, given the toolchain's targets, Nx recipes, required checks, release platforms and lanes."""
     bad: list[str] = nx_without_install(wfs, recipes)
-    bad += release_pipeline(wfs)
+    bad += release_pipeline(wfs, platforms)
     # Every per-harness lane a workflow runs is a live project of its own.
     bad += [
         f"{wf} runs `just test-harness {hid}`, but live/harness/{hid}/project.json does not exist"
@@ -1059,15 +1093,17 @@ def violations(
     if not lives:
         bad.append(f"no live suite ({LIVE_GLOB}) exists to route")
 
-    # The toolchain provisions exactly the targets the build matrices name.
+    # The toolchain provisions exactly the targets a release job or a build matrix names.
     built = matrix_targets(wfs)
+    for target, job in platforms.items():
+        built.setdefault(target, set()).add(f"{RELEASE}:{job}")
     bad += [
         f"{target} is built by {', '.join(sorted(by))} but missing from rust-toolchain.toml's targets"
         for target, by in sorted(built.items())
         if target not in provisioned
     ]
     bad += [
-        f"rust-toolchain.toml provisions {t}, which no build matrix names"
+        f"rust-toolchain.toml provisions {t}, which no release platform or build matrix names"
         for t in sorted(provisioned - set(built))
     ]
 
@@ -1134,7 +1170,8 @@ def violations(
         ]
 
     # An ordinary push to main: the base history's budget record, the cache warm
-    # and every live suite; nothing a pull request already proved, and no release.
+    # and every live suite, plus release-plz; nothing a pull request already proved,
+    # and no publishing.
     feat = push_main("feat: something (#99)")
     runs = simulate(wfs, feat)
     ran = _ran(runs, WorkflowFile(PR_WORKFLOW))
@@ -1149,29 +1186,20 @@ def violations(
         for live in lives
         if not _ran(runs, live)
     ]
-    if "semantic-release.yml" in runs:
-        bad.append(f"{feat.label}: semantic-release.yml is triggered by the push")
+    if not _ran(runs, RELEASE_PLZ):
+        bad.append(f"{feat.label}: {RELEASE_PLZ} does not run")
+    if _ran(runs, RELEASE):
+        bad.append(f"{feat.label}: {RELEASE} is triggered by the push")
 
-    # The one manual lever: a person may release main's head by hand.
-    lever = WorkflowFile("semantic-release.yml")
-    if not _ran(simulate(wfs, dispatch(lever)), lever):
-        bad.append(
-            "workflow_dispatch semantic-release.yml: the manual release lever does not run on main"
-        )
-    elsewhere = Event(
-        f"workflow_dispatch {lever} on a feature branch",
-        "workflow_dispatch",
-        "refs/heads/topic",
-        dispatch=lever,
-    )
-    if _ran(simulate(wfs, elsewhere), lever):
-        bad.append(f"{elsewhere.label}: the manual release lever runs off main")
-
-    # The release commit: no live suite again; the tag still fires the builds.
-    rel = push_main("chore(release): 0.13.0 [bot]")
+    # The release commit: release-plz tags it, and no live suite runs again.
+    rel = push_main("chore(release): 0.13.0")
     runs = simulate(wfs, rel)
+    if not _ran(runs, RELEASE_PLZ):
+        bad.append(f"{rel.label}: {RELEASE_PLZ} does not run, so nothing tags it")
     bad += [
-        f"{rel.label}: {wf} runs {_ran(runs, wf)}" for wf in lives if _ran(runs, wf)
+        f"{rel.label}: {wf} runs {_ran(runs, wf)}"
+        for wf in (RELEASE, *lives)
+        if _ran(runs, wf)
     ]
     for wf, rs in runs.items():
         bad += [
@@ -1179,17 +1207,23 @@ def violations(
             for r in rs.values()
             if any(s.result != Result.SKIPPED for s in r.called.values())
         ]
+    # The tag starts nothing; the Release published on it starts release.yml alone.
     tag = push_tag("v0.13.0")
-    runs = simulate(wfs, tag)
-    bad += [
-        f"{tag.label}: {wf} does not run"
-        for wf in (WorkflowFile("publish.yml"),)
-        if not _ran(runs, wf)
-    ]
     bad += [
         f"{tag.label}: {wf} runs on the tag"
-        for wf in (WorkflowFile(PR_WORKFLOW), WorkflowFile(CACHE_WARM), *lives)
-        if _ran(runs, wf)
+        for wf, rs in simulate(wfs, tag).items()
+        if _ran({wf: rs}, wf)
+    ]
+    published = release_published("v0.13.0")
+    runs = simulate(wfs, published)
+    if RELEASE in wfs and sorted(_ran(runs, RELEASE)) != sorted(wfs[RELEASE].jobs):
+        bad.append(
+            f"{published.label}: {RELEASE} runs {_ran(runs, RELEASE)}, not every job"
+        )
+    bad += [
+        f"{published.label}: {wf} runs on the release"
+        for wf in runs
+        if wf != RELEASE and _ran(runs, wf)
     ]
 
     # Each live suite is still runnable by hand.
@@ -1260,22 +1294,20 @@ MUTATIONS: tuple[Mutation, ...] = (
         lambda d: _without_release_guard(_jobs(d, "e2e-goose.yml")["live"]),
     ),
     Mutation(
-        "the manual release lever without its main-branch guard",
-        lambda d: _jobs(d, "semantic-release.yml")["release"].update(
-            {
-                "if": _jobs(d, "semantic-release.yml")["release"]["if"].replace(
-                    "github.ref == 'refs/heads/main' &&", ""
-                )
-            }
-        ),
+        "release-plz off its push-to-main trigger",
+        lambda d: d[RELEASE_PLZ].update({True: {"workflow_dispatch": None}}),
     ),
     Mutation(
-        "semantic-release.yml without its manual lever",
-        lambda d: d["semantic-release.yml"][True].pop("workflow_dispatch"),
+        "release.yml started by the tag as well as the Release",
+        lambda d: d[RELEASE][True].update({"push": {"tags": ["v*"]}}),
     ),
     Mutation(
-        "semantic-release triggered on push",
-        lambda d: d["semantic-release.yml"].update({True: {"push": None}}),
+        "release.yml off the published Release",
+        lambda d: d[RELEASE][True]["release"].update({"types": ["created"]}),
+    ),
+    Mutation(
+        "a live suite started by the published Release",
+        lambda d: d["e2e-claude.yml"][True].update({"release": None}),
     ),
     Mutation(
         "a test job running on a push to main",
@@ -1318,12 +1350,6 @@ MUTATIONS: tuple[Mutation, ...] = (
         ),
     ),
     Mutation(
-        "a release target the toolchain lacks",
-        lambda d: _retarget(
-            _jobs(d, "publish.yml")["binaries"], "riscv64gc-unknown-linux-gnu"
-        ),
-    ),
-    Mutation(
         "a live suite reaching nx before installing the workspace",
         lambda d: _jobs(d, "e2e-judge-api.yml")["live"].update(
             steps=[
@@ -1334,34 +1360,42 @@ MUTATIONS: tuple[Mutation, ...] = (
         ),
     ),
     Mutation(
-        "release.yml uploading without first ensuring the release",
+        "a release job that skips its verify phase",
+        lambda d: _jobs(d, RELEASE)["build-macos"].update(
+            steps=[
+                st
+                for st in _jobs(d, RELEASE)["build-macos"]["steps"]
+                if "build-macos verify" not in st.get("run", "")
+            ]
+        ),
+    ),
+    Mutation(
+        "a release job publishing before it builds",
+        lambda d: _jobs(d, RELEASE)["build-linux"]["steps"].reverse(),
+    ),
+    Mutation(
+        "a release job running another job's phase",
         lambda d: [
-            s.update({"run": s["run"].replace(ENSURE_RELEASE, "true")})
-            for s in _jobs(d, "release.yml")["upload"]["steps"]
-            if ENSURE_RELEASE in s.get("run", "")
+            st.update({"run": st["run"].replace("build-windows", "build-linux")})
+            for st in _jobs(d, RELEASE)["build-windows"]["steps"]
+            if "run" in st
         ],
     ),
     Mutation(
-        "verify-windows installing from npm without waiting on the platform package",
-        lambda d: [
-            s.update(
-                {
-                    "run": s["run"].replace(
-                        AWAIT_INSTALL.format(registry="npm"), "npm install #"
-                    )
-                }
-            )
-            for s in _jobs(d, "publish.yml")["verify-windows"]["steps"]
-            if "run" in s
-        ],
+        "publish not waiting for a build job",
+        lambda d: _jobs(d, RELEASE)[PUBLISH_JOB]["needs"].remove("build-macos"),
     ),
     Mutation(
-        "verify-windows waiting on PyPI for another target's wheel",
-        lambda d: [
-            s["env"].update({"TARGET": "x86_64-unknown-linux-gnu"})
-            for s in _jobs(d, "publish.yml")["verify-windows"]["steps"]
-            if AWAIT_INSTALL.format(registry="pypi") in s.get("run", "")
-        ],
+        "a release job no platform builds in",
+        lambda d: _jobs(d, RELEASE).update(
+            {"build-extra": copy.deepcopy(_jobs(d, RELEASE)["build-linux"])}
+        ),
+    ),
+    Mutation(
+        "a release step overriding the registry waiter's bound",
+        lambda d: _jobs(d, RELEASE)["build-windows"]["steps"][-1].update(
+            {"env": {"SKILLTEST_REGISTRY_ATTEMPTS": "1"}}
+        ),
     ),
     Mutation(
         "a harness lane with no live project",
@@ -1379,6 +1413,7 @@ def blind_spots(
     provisioned: set[str],
     recipes: frozenset[str],
     required: tuple[str, ...],
+    platforms: dict[str, JobId],
 ) -> list[str]:
     """The mutations the contract fails to reject."""
     blind = []
@@ -1386,7 +1421,9 @@ def blind_spots(
         broken = copy.deepcopy(raw)
         mutation.apply(broken)
         try:
-            caught = bool(violations(parse_all(broken), provisioned, recipes, required))
+            caught = bool(
+                violations(parse_all(broken), provisioned, recipes, required, platforms)
+            )
         except WorkflowError:
             caught = True  # refusing to model the broken workflows also rejects them
         if not caught:
@@ -1401,8 +1438,9 @@ def report(wfs: dict[WorkflowFile, Workflow]) -> None:
         pull_request("synchronize", fork=True),
         pull_request("synchronize", changed=DOCS_CHANGE),
         push_main("feat: something (#99)"),
-        push_main("chore(release): 0.13.0 [bot]"),
+        push_main("chore(release): 0.13.0"),
         push_tag("v0.13.0"),
+        release_published("v0.13.0"),
     ]
     for event in events:
         print(f"== {event.label}")
@@ -1440,6 +1478,12 @@ def main(argv: list[str]) -> int:
         help="rust-toolchain.toml (default: the repo's)",
     )
     parser.add_argument(
+        "--platforms",
+        type=Path,
+        default=PLATFORMS,
+        help="release-platforms.toml (default: the repo's)",
+    )
+    parser.add_argument(
         "--justfile", type=Path, default=JUSTFILE, help="justfile (default: the repo's)"
     )
     parser.add_argument(
@@ -1475,16 +1519,21 @@ def main(argv: list[str]) -> int:
             report(wfs)
         recipes = nx_recipes(args.justfile)
         required = required_checks(args.governance)
-        problems = violations(wfs, provisioned, recipes, required)
+        platforms = release_platforms(args.platforms)
+        problems = violations(wfs, provisioned, recipes, required, platforms)
         problems.extend(visual_docs_arch_drift(raw, args.screencomp))
         pinned, declared = bun_versions(args.pins, args.manifest)
         if pinned != declared:
             problems.append(
                 f"{args.pins.name} pins bun {pinned} but {args.manifest.name} declares bun@{declared}; "
-                "the composed workflows install the first and the live and release workflows the second, "
+                "the composed workflows install the first and the live workflows the second, "
                 "so set `packageManager` to the pinned version"
             )
-        blind = [] if problems else blind_spots(raw, provisioned, recipes, required)
+        blind = (
+            []
+            if problems
+            else blind_spots(raw, provisioned, recipes, required, platforms)
+        )
     except (
         OSError,
         yaml.YAMLError,

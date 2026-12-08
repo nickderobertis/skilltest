@@ -26,7 +26,10 @@ fi
 cli="$(abspath "$cli_arg")"
 provider="$(abspath "$provider_arg")"
 
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || {
+  echo "error: smoke-python-bundle.sh could not enter the repository root above $0; run it from a complete checkout" >&2
+  exit 1
+}
 repo="$PWD"
 
 if [ ! -f "$cli" ] || [ ! -f "$provider" ]; then
@@ -41,8 +44,14 @@ if command -v skilltest >/dev/null 2>&1; then
   exit 1
 fi
 
-work="$(mktemp -d)"
-trap 'rm -rf "$work"' EXIT
+work="$(mktemp -d)" || {
+  echo "error: could not create a scratch directory; check that ${TMPDIR:-/tmp} is writable and has free space" >&2
+  exit 1
+}
+cleanup() {
+  rm -rf "$work" || echo "warning: could not remove $work; remove it by hand" >&2
+}
+trap cleanup EXIT
 
 if [ -n "${4:-}" ]; then
   { mkdir -p "$work/dist" && cp "$4"/*.whl "$work/dist/"; } || {
@@ -116,7 +125,10 @@ uv pip install --python "$work/venv" --no-deps "$plugin_wheel" >/dev/null
 
 # The case is self-contained — its own skill, no conftest above it — and runs
 # with SKILLTEST_BIN unset, so only the bundled binary can satisfy it.
-cp -r tests/fixtures/smoke "$work/cases"
+cp -r tests/fixtures/smoke "$work/cases" || {
+  echo "error: could not copy tests/fixtures/smoke into $work/cases; check that $work is writable and has free space" >&2
+  exit 1
+}
 env -u SKILLTEST_BIN SKILLTEST_PROVIDER="$provider" \
   "$work/venv/bin/python" -m pytest "$work/cases" -p skilltest_pytest -o addopts="" -q
 

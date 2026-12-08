@@ -14,10 +14,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join, resolve } from "node:path";
-import YAML from "yaml";
-import { evaluate } from "../workflow-graph.mjs";
 
-const root = process.cwd();
 if (process.argv.length !== 4 || !process.argv[2] || !process.argv[3])
   throw new Error(
     "usage: release-journey.mjs <existing-builder-scratch-dir> <declared-native-target>",
@@ -64,7 +61,9 @@ for (const path of [
   "scripts/release-checksums.txt",
   "scripts/stage-and-verify-release-product.py",
   "scripts/check-release-identity.sh",
-  "scripts/ensure-github-release.sh",
+  "scripts/release.sh",
+  // release.sh installs the workspace through `just bootstrap-node`.
+  "justfile",
 ])
   cpSync(path, join(fixture, path), {
     recursive: true,
@@ -93,37 +92,47 @@ const platforms = JSON.parse(
     { encoding: "utf8" },
   ),
 );
+// Every platform's products, staged outside the checkout: a release job's runner holds
+// only the targets it built, so each run below stages only its own job's.
+const staged = join(work, "transport-staged");
+rmSync(staged, { recursive: true, force: true });
 for (const p of platforms)
-  cpSync(join(work, "contracts", p.target, "products"), join(fixture, "products", p.target), {
-    recursive: true,
-  });
-rmSync(join(fixture, "products", native), { recursive: true });
-cpSync(join(work, "native-products"), join(fixture, "products", native), { recursive: true });
+  cpSync(
+    p.target === native
+      ? join(work, "native-products")
+      : join(work, "contracts", p.target, "products"),
+    join(staged, p.target),
+    { recursive: true },
+  );
+const jobs = [...new Set(platforms.map((p) => p.job))];
+const targetsOf = (job) => platforms.filter((p) => p.job === job).map((p) => p.target);
+/** Leave `products/` holding exactly what `job` built. */
+function stage(job) {
+  rmSync(join(fixture, "products"), { recursive: true, force: true });
+  for (const target of targetsOf(job))
+    cpSync(join(staged, target), join(fixture, "products", target), { recursive: true });
+}
 for (const path of ["sdks/typescript", "plugins/vitest"])
   symlinkSync(resolve(path, "node_modules"), join(fixture, path, "node_modules"), "dir");
 const version = JSON.parse(readFileSync("sdks/typescript/package.json", "utf8")).version;
-const notes = `## [${version}](https://github.com/nickderobertis/skilltest/compare/v0.0.0...v${version}) (2026-10-13)\n\n### Bug Fixes\n\n* the staged release`;
-writeFileSync(
-  join(fixture, "CHANGELOG.md"),
-  `# Changelog\n\n${notes}\n\n## [0.0.0] (2026-01-01)\n`,
-);
 const git = (...args) => execFileSync("git", args, { cwd: fixture, encoding: "utf8" }).trim();
 git("init", "--quiet");
 git("config", "user.email", "packaging@example.invalid");
 git("config", "user.name", "Packaging fixture");
 git("add", ".");
 git("commit", "--quiet", "-m", "staged release");
-const head = git("rev-parse", "HEAD");
 git("tag", `v${version}`);
 const tools = join(work, "transport-tools");
 rmSync(tools, { recursive: true, force: true });
 mkdirSync(tools);
 const real = Object.fromEntries(
-  ["git", "uv", "cargo"].map((command) => [
+  ["uv", "cargo", "bun"].map((command) => [
     command,
     execFileSync("bash", ["-c", `command -v ${command}`], { encoding: "utf8" }).trim(),
   ]),
 );
+// The registries and the forge are doubled; so are the dependency install and the nx build,
+// whose outputs the real builders left before this journey ran.
 const shim = `#!/usr/bin/env python3
 import json, os, pathlib, shutil, sys
 command=pathlib.Path(sys.argv[0]).name
@@ -132,16 +141,8 @@ log=pathlib.Path(os.environ['TRANSPORT_LOG'])
 def record():
     with log.open('a') as f: f.write(json.dumps({'command':command,'args':args})+'\\n')
 flags=int(os.environ['PUBLISHED_FLAGS'])
-if command=='git' and args[0]=='fetch': record();sys.exit(0)
 if command=='gh':
     record()
-    if args[:2]==['release','view']:
-        if os.environ.get('EXISTING_RELEASE')=='1':sys.exit(0)
-        if any(json.loads(line)['args'][:2]==['release','create'] for line in log.read_text().splitlines()):sys.exit(0)
-        sys.stderr.write('release not found\\n');sys.exit(1)
-    if args[:2]==['release','create']:
-        notes=args[args.index('--notes-file')+1]
-        pathlib.Path(os.environ['TRANSPORT_LOG']+'.notes').write_text(pathlib.Path(notes).read_text())
     if args[:2]==['release','upload']:
         if os.environ.get('UPLOAD_FAILS')=='1':sys.exit(1)
         for path in args[2:]:
@@ -149,88 +150,142 @@ if command=='gh':
     sys.exit(0)
 if command=='curl':
     url=' '.join(args)
-    if '/crates.io/' in url:
-        live=bool(flags & 1)
-        for line in log.read_text().splitlines():
-            call=json.loads(line)
-            if call['command']=='cargo' and call['args'][-1] in url:live=True
-        sys.exit(0 if live else 22)
-    sys.exit(0 if flags & 2 else 22)
-if command=='npm' and args[0]=='view':sys.exit(0 if flags & 4 else 1)
+    live=bool(flags & 1)
+    for line in log.read_text().splitlines():
+        call=json.loads(line)
+        if call['command']=='cargo' and call['args'][-1] in url:live=True
+    sys.exit(0 if live else 22)
+if command=='npm' and args[0]=='view':
+    if flags & 2:print(args[1].rsplit('@',1)[1])
+    sys.exit(0 if flags & 2 else 1)
 if command=='npm' and args[0]=='publish':
     packed=pathlib.Path(args[1])
     assert packed.is_file()
+    assert 'NODE_AUTH_TOKEN' in pathlib.Path(args[args.index('--userconfig')+1]).read_text()
     if not packed.name.startswith('skill-test-cli-'):shutil.copy(packed,os.environ['TRANSPORT_PACKS'])
     record();sys.exit(0)
 if command=='uv' and args[0]=='publish':
-    for path in args[1:]:assert pathlib.Path(path).is_file()
+    assert args[1:3]==['--check-url','https://pypi.org/simple/']
+    for path in args[3:]:assert pathlib.Path(path).is_file()
     record();sys.exit(0)
 if command=='cargo' and args[0]=='publish':record();sys.exit(0)
-if command=='cargo':os.chdir(os.environ['REAL_REPO_SOURCE'])
+if command=='bunx' or (command=='bun' and args[0]=='install'):sys.exit(0)
 os.execv(os.environ['REAL_'+command.upper()],[command,*args])
 `;
-for (const command of ["git", "gh", "curl", "npm", "uv", "cargo"]) {
+for (const command of ["gh", "curl", "npm", "uv", "cargo", "bun", "bunx"]) {
   const path = join(tools, command);
   writeFileSync(path, shim);
   chmodSync(path, 0o755);
 }
-const publish = YAML.parse(readFileSync(".github/workflows/publish.yml", "utf8")).jobs;
-const archive = YAML.parse(
-  readFileSync(".github/workflows/release.yml", "utf8"),
-).jobs.upload.steps.find((s) => s.run).run;
-const commands = {
-  crates: publish.crates.steps.find((s) => s.run?.includes("publish_crate skilltest-core")).run,
-  pypi: publish.pypi.steps.find((s) => s.run?.includes("on_pypi()")).run,
-  npm: publish.npm.steps.find((s) => s.run?.includes("published_npm()")).run,
-};
 const packs = join(work, "transport-packs");
 rmSync(packs, { recursive: true, force: true });
 mkdirSync(packs);
+const tokens = {
+  GH_TOKEN: "forge-credential",
+  NODE_AUTH_TOKEN: "npm-credential",
+  UV_PUBLISH_TOKEN: "pypi-credential",
+  CARGO_REGISTRY_TOKEN: "crates-credential",
+};
 const env = {
   ...process.env,
+  ...tokens,
   PATH: `${tools}:${process.env.PATH}`,
-  REAL_GIT: real.git,
   REAL_UV: real.uv,
   REAL_CARGO: real.cargo,
-  REAL_REPO_SOURCE: root,
+  REAL_BUN: real.bun,
   TRANSPORT_PACKS: packs,
-  HEAD: head,
-  TAG: `v${version}`,
   GITHUB_REPOSITORY: "nickderobertis/skilltest",
+  SKILLTEST_REGISTRY_INTERVAL: "0",
 };
-function run(command, flags, log) {
-  return spawnSync("bash", ["-c", command], {
+/** One phase of one release job, as release.yml's step runs it. */
+function release(job, phase, log, { flags = 0, tag = `v${version}`, extra = {} } = {}) {
+  return spawnSync("bash", ["scripts/release.sh", job, phase, "--tag", tag], {
     cwd: fixture,
     encoding: "utf8",
-    env: { ...env, PUBLISHED_FLAGS: String(flags), TRANSPORT_LOG: log },
-    timeout: 120000,
+    env: { ...env, ...extra, PUBLISHED_FLAGS: String(flags), TRANSPORT_LOG: log },
+    timeout: 300000,
   });
 }
-for (let flags = 0; flags < 8; flags++) {
-  const log = join(work, `publication-${flags}.jsonl`);
-  writeFileSync(log, "");
-  for (const command of Object.values(commands)) {
-    const result = run(command, flags, log);
-    assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
-  }
-  const calls = readFileSync(log, "utf8")
+const callsOf = (log) =>
+  readFileSync(log, "utf8")
     .trim()
     .split("\n")
     .filter(Boolean)
     .map((line) => JSON.parse(line));
-  assert.equal(calls.filter((c) => c.command === "cargo").length, flags & 1 ? 0 : 2);
-  assert.equal(calls.filter((c) => c.command === "uv").length, flags & 2 ? 0 : 2);
+const said = (result) => `${result.stdout}\n${result.stderr}`;
+
+// The publish job packs the SDK and both plugins once; every run below publishes those files.
+const buildLog = join(work, "publish-build.jsonl");
+writeFileSync(buildLog, "");
+let result = release("publish", "build", buildLog);
+assert.equal(result.status, 0, said(result));
+assert.equal(result.stdout, `release: publish build passed for v${version}\n`);
+assert.equal(readFileSync(buildLog, "utf8"), "", "the build phase published something");
+
+// Bit 1: crates.io already serves this version; bit 2: npm does. Each is skipped when served.
+const declaredAssets = (targets) =>
+  platforms
+    .filter((p) => targets.includes(p.target))
+    .flatMap((p) => {
+      const asset = `products/${p.target}/skilltest-${p.target}.${p.bin.endsWith(".exe") ? "zip" : "tar.gz"}`;
+      return [asset, `${asset}.sha256`, `products/${p.target}/skilltest-${p.target}.sha256`];
+    });
+for (let flags = 0; flags < 4; flags++) {
+  const log = join(work, `publication-${flags}.jsonl`);
+  writeFileSync(log, "");
+  for (const job of jobs) {
+    stage(job);
+    result = release(job, "publish", log, { flags });
+    assert.equal(result.status, 0, said(result));
+    assert.equal(
+      result.stdout,
+      `release: ${job} publish passed for v${version} (${targetsOf(job).join(" ")})\n`,
+    );
+  }
+  result = release("publish", "publish", log, { flags });
+  assert.equal(result.status, 0, said(result));
+  const calls = callsOf(log);
+  // No credential reaches a command line.
+  for (const token of Object.values(tokens)) assert.ok(!readFileSync(log, "utf8").includes(token));
+  // Exactly the declared archives and checksums reach the forge, each job's own.
+  const uploads = calls.filter((c) => c.command === "gh");
+  assert.deepEqual(
+    uploads.map((c) => c.args.slice(0, 6)),
+    jobs.map(() => [
+      "release",
+      "upload",
+      `v${version}`,
+      "--repo",
+      env.GITHUB_REPOSITORY,
+      "--clobber",
+    ]),
+  );
+  jobs.forEach((job, i) => {
+    assert.deepEqual(uploads[i].args.slice(6).sort(), declaredAssets(targetsOf(job)).sort());
+  });
+  assert.deepEqual(
+    calls.filter((c) => c.command === "cargo").map((c) => c.args.at(-1)),
+    flags & 1 ? [] : ["skilltest-core", "skilltest-cli"],
+  );
   // Every platform carrier, then the SDK and the vitest plugin.
   assert.equal(
     calls.filter((c) => c.command === "npm").length,
-    flags & 4 ? 0 : platforms.length + 2,
+    flags & 2 ? 0 : platforms.length + 2,
   );
-  if (!(flags & 2)) {
-    const wheels = readdirSync(join(fixture, "sdks/python/dist")).filter((n) => n.endsWith(".whl"));
-    for (const p of platforms) assert.ok(wheels.some((n) => n.endsWith(`-${p.wheel_tag}.whl`)));
-    assert.ok(wheels.some((n) => n.endsWith("-any.whl")));
-    assert.ok(readdirSync(join(fixture, "sdks/python/dist")).some((n) => n.endsWith(".tar.gz")));
-  }
+  // uv skips what PyPI already serves itself (--check-url), so every file is always offered:
+  // each platform's wheel, then the SDK's pure wheel and sdist and the pytest plugin's.
+  const offered = calls.filter((c) => c.command === "uv").flatMap((c) => c.args.slice(3));
+  const names = offered.map((path) => path.split("/").at(-1));
+  for (const p of platforms)
+    assert.ok(names.includes(`skilltest_sdk-${version}-py3-none-${p.wheel_tag}.whl`), p.target);
+  for (const name of [
+    `skilltest_sdk-${version}-py3-none-any.whl`,
+    `skilltest_sdk-${version}.tar.gz`,
+    `skilltest_pytest-${version}-py3-none-any.whl`,
+    `skilltest_pytest-${version}.tar.gz`,
+  ])
+    assert.ok(names.includes(name), `${name} not in ${names}`);
+  assert.equal(names.length, platforms.length + 4);
 }
 // The packed SDK and plugin name this release's version for every in-workspace
 // dependency, never a `workspace:` specifier.
@@ -260,100 +315,37 @@ for (const packed of readdirSync(packs)) {
   }
 }
 assert.deepEqual(packedNames.sort(), ["@skill-test/sdk", "@skill-test/vitest"]);
-const uploadLog = join(work, "archive-upload.jsonl");
-writeFileSync(uploadLog, "");
-const archiveIf = YAML.parse(readFileSync(".github/workflows/release.yml", "utf8")).jobs.upload.if;
-for (const conclusion of ["success", "failure"]) {
-  const decision = evaluate(archiveIf, {
-    github: {
-      event: {
-        workflow_run: {
-          event: "push",
-          head_branch: `v${version}`,
-          head_repository: { full_name: "nickderobertis/skilltest" },
-          conclusion,
-        },
-      },
-    },
-  });
-  assert.equal(typeof decision === "boolean" ? String(decision) : decision.coerceString(), "true");
-  const response = run(archive, 0, uploadLog);
-  assert.equal(response.status, 0, `${response.stdout}\n${response.stderr}`);
-}
-let result = run(archive, 0, uploadLog);
-assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
-const uploads = readFileSync(uploadLog, "utf8")
-  .trim()
-  .split("\n")
-  .map((line) => JSON.parse(line))
-  .filter((c) => c.command === "gh" && c.args[1] === "upload")
-  .flatMap((c) => c.args.filter((a) => a.startsWith("products/")));
-// Exactly the declared archives and checksums reach the forge, nothing else.
-const declaredAssets = platforms.flatMap((p) => {
-  const asset = `products/${p.target}/skilltest-${p.target}.${p.bin.endsWith(".exe") ? "zip" : "tar.gz"}`;
-  return [asset, `${asset}.sha256`, `products/${p.target}/skilltest-${p.target}.sha256`];
-});
-assert.deepEqual([...new Set(uploads)].sort(), declaredAssets.sort());
-// With no release yet, the upload job creates it from the tag's changelog
-// section before uploading, so the archives never wait on semantic-release.
-const ghCalls = readFileSync(uploadLog, "utf8")
-  .trim()
-  .split("\n")
-  .map((line) => JSON.parse(line))
-  .filter((c) => c.command === "gh");
-const created = ghCalls.findIndex((c) => c.args[1] === "create");
-assert.ok(created >= 0 && created < ghCalls.findIndex((c) => c.args[1] === "upload"));
-assert.deepEqual(ghCalls[created].args.slice(0, 6), [
-  "release",
-  "create",
-  `v${version}`,
-  "--verify-tag",
-  "--title",
-  `v${version}`,
-]);
-// The section runs to the next version heading, its blank line included.
-assert.equal(readFileSync(`${uploadLog}.notes`, "utf8"), `${notes}\n\n`);
+// Each failure below is one build job's publish phase over its own staged products.
+const first = platforms[0];
+const publishFirst = (log, options) => release(first.job, "publish", log, options);
+stage(first.job);
 // An undeclared asset staged in products stops the upload before any is sent.
-const stray = join(fixture, "products", platforms[0].target, "skilltest-undeclared.zip");
+const stray = join(fixture, "products", first.target, "skilltest-undeclared.zip");
 writeFileSync(stray, "not a declared release asset");
 const strayLog = join(work, "stray-asset.jsonl");
 writeFileSync(strayLog, "");
-result = run(archive, 0, strayLog);
-assert.notEqual(result.status, 0);
+result = publishFirst(strayLog);
+assert.equal(result.status, 1, said(result));
 assert.match(result.stderr, /skilltest-undeclared\.zip is not a declared release asset/);
-assert.ok(!readFileSync(strayLog, "utf8").includes('"upload"'));
+assert.equal(readFileSync(strayLog, "utf8"), "");
 rmSync(stray);
-const existingLog = join(work, "existing-release.jsonl");
-writeFileSync(existingLog, "");
-result = spawnSync("bash", ["-c", archive], {
-  cwd: fixture,
-  encoding: "utf8",
-  env: { ...env, PUBLISHED_FLAGS: "0", EXISTING_RELEASE: "1", TRANSPORT_LOG: existingLog },
-});
-assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
-const existingCalls = readFileSync(existingLog, "utf8")
-  .trim()
-  .split("\n")
-  .map((line) => JSON.parse(line));
-assert.ok(existingCalls.some((c) => c.command === "gh" && c.args[1] === "upload"));
-assert.ok(!existingCalls.some((c) => c.command === "gh" && c.args[1] === "create"));
-// A refused forge upload must fail the production upload command, not vanish inside find.
+// A refused forge upload fails the phase, and nothing is published after it.
 const failedUploadLog = join(work, "failed-upload.jsonl");
 writeFileSync(failedUploadLog, "");
-result = spawnSync("bash", ["-c", archive], {
-  cwd: fixture,
-  encoding: "utf8",
-  env: { ...env, PUBLISHED_FLAGS: "0", UPLOAD_FAILS: "1", TRANSPORT_LOG: failedUploadLog },
-});
-assert.notEqual(result.status, 0);
-assert.ok(
-  readFileSync(failedUploadLog, "utf8")
-    .trim()
-    .split("\n")
-    .map((line) => JSON.parse(line))
-    .some((c) => c.command === "gh" && c.args[1] === "upload"),
+result = publishFirst(failedUploadLog, { extra: { UPLOAD_FAILS: "1" } });
+assert.equal(result.status, 1, said(result));
+assert.match(result.stderr, /could not upload the archives to the v\S+ GitHub Release/);
+assert.deepEqual(
+  callsOf(failedUploadLog).map((c) => c.command),
+  ["gh"],
 );
-const wheelDir = join(fixture, "products", platforms[0].target);
+// A phase that cannot authenticate is refused before it reads a product.
+for (const token of ["GH_TOKEN", "NODE_AUTH_TOKEN", "UV_PUBLISH_TOKEN"]) {
+  result = publishFirst(failedUploadLog, { extra: { [token]: "" } });
+  assert.equal(result.status, 2, said(result));
+  assert.match(result.stderr, new RegExp(`${token} is empty`));
+}
+const wheelDir = join(fixture, "products", first.target);
 const wheelFile = join(
   wheelDir,
   readdirSync(wheelDir).find((n) => n.endsWith(".whl")),
@@ -362,7 +354,7 @@ const wheelBytes = readFileSync(wheelFile);
 rmSync(wheelFile);
 const wheelLog = join(work, "missing-wheel.jsonl");
 writeFileSync(wheelLog, "");
-result = run(commands.pypi, 0, wheelLog);
+result = publishFirst(wheelLog);
 assert.notEqual(result.status, 0);
 assert.match(result.stderr, /missing staged platform wheel/);
 assert.equal(readFileSync(wheelLog, "utf8"), "");
@@ -371,10 +363,7 @@ writeFileSync(wheelFile, wheelBytes);
 // any path is built from it.
 const declaration = join(fixture, "release-platforms.toml");
 const declarationText = readFileSync(declaration, "utf8");
-const escaping = declarationText.replace(
-  `npm_dir = "${platforms[0].npm_dir}"`,
-  'npm_dir = "../escape"',
-);
+const escaping = declarationText.replace(`npm_dir = "${first.npm_dir}"`, 'npm_dir = "../escape"');
 assert.notEqual(escaping, declarationText);
 writeFileSync(declaration, escaping);
 result = spawnSync(
@@ -458,7 +447,7 @@ else:
   );
   assert.equal(changed.status, 0, changed.stderr);
   writeFileSync(wheelLog, "");
-  result = run(commands.pypi, 0, wheelLog);
+  result = publishFirst(wheelLog);
   assert.notEqual(result.status, 0, mutation);
   assert.match(result.stderr, message);
   assert.equal(readFileSync(wheelLog, "utf8"), "");
@@ -468,12 +457,12 @@ else:
 // missing, re-checksummed or widened archive must refuse publication.
 const wheelArchive = join(
   wheelDir,
-  `skilltest-${platforms[0].target}.${platforms[0].bin.endsWith(".exe") ? "zip" : "tar.gz"}`,
+  `skilltest-${first.target}.${first.bin.endsWith(".exe") ? "zip" : "tar.gz"}`,
 );
 const wheelArchiveBytes = readFileSync(wheelArchive);
 const wheelChecksums = [
   `${wheelArchive}.sha256`,
-  join(wheelDir, `skilltest-${platforms[0].target}.sha256`),
+  join(wheelDir, `skilltest-${first.target}.sha256`),
 ];
 const wheelChecksumText = readFileSync(wheelChecksums[0], "utf8");
 for (const [mutation, message] of [
@@ -503,10 +492,23 @@ for checksum in checksums: open(checksum,'w').write(hashlib.sha256(open(path,'rb
       wheelArchive,
       ...wheelChecksums,
     ]);
-  writeFileSync(wheelLog, "");
-  result = run(commands.pypi, 0, wheelLog);
-  assert.notEqual(result.status, 0, mutation);
+  // The archive verifier runs first in the phase, so the wheel check's own refusal is
+  // read from the command the phase runs next.
+  result = spawnSync(
+    "python3",
+    [
+      "scripts/stage-and-verify-release-product.py",
+      "--check-wheels",
+      "products",
+      ...targetsOf(first.job),
+    ],
+    { cwd: fixture, encoding: "utf8" },
+  );
+  assert.equal(result.status, 1, mutation);
   assert.match(result.stderr, message);
+  writeFileSync(wheelLog, "");
+  result = publishFirst(wheelLog);
+  assert.equal(result.status, 1, mutation);
   assert.equal(readFileSync(wheelLog, "utf8"), "");
   writeFileSync(wheelArchive, wheelArchiveBytes);
   for (const checksum of wheelChecksums) writeFileSync(checksum, wheelChecksumText);
@@ -514,18 +516,17 @@ for checksum in checksums: open(checksum,'w').write(hashlib.sha256(open(path,'rb
 const extraWheel = join(wheelDir, "unexpected.whl");
 writeFileSync(extraWheel, wheelBytes);
 writeFileSync(wheelLog, "");
-result = run(commands.pypi, 0, wheelLog);
+result = publishFirst(wheelLog);
 assert.notEqual(result.status, 0);
 assert.match(result.stderr, /unexpected staged wheel/);
 assert.equal(readFileSync(wheelLog, "utf8"), "");
 rmSync(extraWheel);
 // Carrier metadata and archive corruption must fail at the actual publication boundary.
-const carrierPlatform = platforms[0];
 const carrier = join(
   fixture,
   "products",
-  carrierPlatform.target,
-  readdirSync(join(fixture, "products", carrierPlatform.target)).find((n) => n.endsWith(".tgz")),
+  first.target,
+  readdirSync(join(fixture, "products", first.target)).find((n) => n.endsWith(".tgz")),
 );
 const savedCarrier = readFileSync(carrier);
 execFileSync("python3", [
@@ -542,7 +543,7 @@ with tarfile.open(path,'w:gz') as t:
 ]);
 const carrierLog = join(work, "corrupt-carrier.jsonl");
 writeFileSync(carrierLog, "");
-result = run(commands.npm, 0, carrierLog);
+result = publishFirst(carrierLog);
 assert.notEqual(result.status, 0);
 assert.match(result.stderr, /carrier identity differs/);
 assert.equal(readFileSync(carrierLog, "utf8"), "");
@@ -576,7 +577,7 @@ with tarfile.open(path,'w:gz') as t:
     mutation,
   ]);
   writeFileSync(carrierLog, "");
-  result = run(commands.npm, 0, carrierLog);
+  result = publishFirst(carrierLog);
   assert.notEqual(result.status, 0, mutation);
   assert.match(result.stderr, message, mutation);
   assert.equal(readFileSync(carrierLog, "utf8"), "", mutation);
@@ -585,31 +586,44 @@ with tarfile.open(path,'w:gz') as t:
 const extraCarrier = join(fixture, "products", "skill-test-cli-extra.tgz");
 writeFileSync(extraCarrier, savedCarrier);
 writeFileSync(carrierLog, "");
-result = run(commands.npm, 0, carrierLog);
+result = publishFirst(carrierLog);
 assert.notEqual(result.status, 0);
 assert.match(result.stderr, /unexpected staged npm carrier/);
 assert.equal(readFileSync(carrierLog, "utf8"), "");
 rmSync(extraCarrier);
-const archiveName = `skilltest-${carrierPlatform.target}.${carrierPlatform.bin.endsWith(".exe") ? "zip" : "tar.gz"}`;
-const archivePath = join(fixture, "products", carrierPlatform.target, archiveName);
+const archiveName = `skilltest-${first.target}.${first.bin.endsWith(".exe") ? "zip" : "tar.gz"}`;
+const archivePath = join(fixture, "products", first.target, archiveName);
 const savedArchive = readFileSync(archivePath);
 writeFileSync(archivePath, Buffer.concat([savedArchive, Buffer.from("tampered")]));
-result = run(archive, 0, uploadLog);
-assert.notEqual(result.status, 0);
+writeFileSync(carrierLog, "");
+result = publishFirst(carrierLog);
+assert.equal(result.status, 1, said(result));
 assert.match(result.stderr, /checksum mismatch/);
+assert.equal(readFileSync(carrierLog, "utf8"), "");
 writeFileSync(archivePath, savedArchive);
 // A missing staged carrier must fail before any package can be substituted.
-const first = platforms[0];
-rmSync(join(fixture, "products", first.target), { recursive: true });
-result = run(commands.npm, 0, uploadLog);
-assert.notEqual(result.status, 0);
+rmSync(carrier);
+result = publishFirst(carrierLog);
+assert.equal(result.status, 1, said(result));
 assert.match(result.stderr, /missing or ambiguous npm carrier/);
-result = spawnSync("bash", ["-c", archive], {
-  cwd: fixture,
-  encoding: "utf8",
-  env: { ...env, HEAD: "0".repeat(40), PUBLISHED_FLAGS: "0", TRANSPORT_LOG: uploadLog },
-});
-assert.notEqual(result.status, 0);
+assert.equal(readFileSync(carrierLog, "utf8"), "");
+writeFileSync(carrier, savedCarrier);
+// Only the tagged commit releases: an unknown tag, a job no platform names and a phase
+// the job lacks are invalid invocations, and a checkout that moved past the tag is refused.
+for (const [job, phase, tag, message] of [
+  [first.job, "publish", "v999.0.0", /this checkout has no tag 'v999\.0\.0'/],
+  ["build-plan9", "publish", `v${version}`, /gives no platform the job 'build-plan9'/],
+  [first.job, "available", `v${version}`, /is no phase of a release job/],
+]) {
+  result = release(job, phase, carrierLog, { tag });
+  assert.equal(result.status, 2, said(result));
+  assert.match(result.stderr, message);
+}
+git("commit", "--quiet", "--allow-empty", "-m", "after the release");
+result = publishFirst(carrierLog);
+assert.equal(result.status, 1, said(result));
+assert.match(result.stderr, /is not this checkout at version/);
+assert.equal(readFileSync(carrierLog, "utf8"), "");
 console.log(
-  "release transport: actual publication/upload commands passed with only registry/forge transport doubled",
+  "release transport: every job's publish phase passed with only the registries and the forge doubled",
 );

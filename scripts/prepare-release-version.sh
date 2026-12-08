@@ -1,0 +1,191 @@
+#!/usr/bin/env bash
+# llmlint: ignore-file[new_code_lands_in_a_project] repo-level release glue that belongs to no Nx package; release-plz.yml runs it through `just release-version` (AGENTS.md: scripts/*.sh are orchestrator-independent glue).
+# Moves every manifest to the next release's version, before release-plz.yml
+# opens the release pull request.
+#
+# release-plz writes the Cargo manifests and CHANGELOG.md and has no hook for
+# anything else, so a pull request it opened alone would carry the Python and
+# npm packages at the previous version. This runs its `update` in the checkout,
+# reads the version it chose and hands it to scripts/set-version.sh; the
+# `release-plz release-pr` that follows then commits the whole tree
+# (release-plz.toml's `allow_dirty`).
+#
+# release-plz reads only the commits that touch the two crates. When it
+# proposes nothing, this asks Nx instead: a release-worthy commit since the
+# last release tag (release-plz.toml's `release_commits`) that affects a
+# project release-targets.toml publishes starts the same lockstep release, a
+# `feat` or a breaking change as a minor and anything else as a patch. It then
+# writes the changelog section too, and scripts/open-release-pr.sh opens the
+# pull request, which release-plz would not.
+#
+# Usage: prepare-release-version.sh
+#   RELEASE_PLZ names the release-plz binary; default `release-plz` on PATH.
+#
+# It records what it decided in target/release-proposal for `just release-pr`:
+# `release-plz X.Y.Z`, `nx X.Y.Z` or `none`. One line on success. Exit codes:
+# 0 every manifest is at the proposed version, or nothing proposed one; 1 a
+# step failed; 2 invalid invocation.
+set -euo pipefail
+
+fail() { # <problem> <next action> [status]
+  echo "prepare-release-version: $1; $2" >&2
+  exit "${3:-1}"
+}
+
+[ "$#" -eq 0 ] || fail "it takes no arguments and received $#" "run it bare, from any directory of the checkout" 2
+release_plz="${RELEASE_PLZ:-release-plz}"
+command -v "$release_plz" >/dev/null 2>&1 ||
+  fail "release-plz ('$release_plz') is not runnable" "install the version .github/ci-tool-versions pins (just release-plz-tool), or point RELEASE_PLZ at it" 2
+
+cd "$(dirname "$0")/.." || fail "cannot enter the repository root from $0" "run it from a complete checkout"
+
+# The lockstep version, as [workspace.package] states it.
+workspace_version() {
+  local version
+  version="$(sed -n 's/^version = "\([^"]*\)"$/\1/p' Cargo.toml | head -n 1)" ||
+    fail "could not read Cargo.toml" "restore it from git"
+  printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' ||
+    fail "Cargo.toml's [workspace.package] version is '$version', not X.Y.Z" "restore the released version there"
+  printf '%s' "$version"
+}
+
+# release-plz proposes from what differs from HEAD, so an earlier bump left in
+# the tree would be read as the baseline.
+dirty="$(git status --porcelain --untracked-files=no)" ||
+  fail "git could not read the checkout's status" "run it inside the repository's git checkout"
+[ -z "$dirty" ] ||
+  fail "the checkout has uncommitted changes to tracked files" "commit or restore them (git checkout -- .), then rerun"
+
+before="$(workspace_version)"
+if ! output="$("$release_plz" update 2>&1)"; then
+  printf '%s\n' "$output" >&2
+  fail "release-plz could not decide the next version" "fix what it reports above (release-plz.toml, or a v$before tag missing from this clone)"
+fi
+after="$(workspace_version)"
+
+record() { # <the proposal>
+  { mkdir -p target && printf '%s\n' "$1" >target/release-proposal; } ||
+    fail "could not write target/release-proposal" "check the checkout's permissions"
+}
+move_manifests() { # <version>
+  bash scripts/set-version.sh "$1" >/dev/null ||
+    fail "scripts/set-version.sh could not move every manifest to $1" "fix what it reports above, restore the checkout (git checkout -- .) and rerun"
+}
+
+if [ "$after" != "$before" ]; then
+  move_manifests "$after"
+  record "release-plz $after"
+  echo "prepare-release-version: every manifest moved from $before to $after"
+  exit 0
+fi
+
+# The Nx projects release-targets.toml publishes: the project beside each manifest.
+published="$(python3 -c '
+import json, pathlib, sys, tomllib
+with open("release-targets.toml", "rb") as f:
+    targets = tomllib.load(f).get("target")
+if not isinstance(targets, list) or not targets:
+    sys.exit("release-targets.toml declares no [[target]]")
+root = pathlib.Path.cwd()
+for target in targets:
+    manifest = target.get("manifest") if isinstance(target, dict) else None
+    if not isinstance(manifest, str) or not manifest:
+        sys.exit(f"a [[target]] has manifest = {manifest!r}")
+    project = (root / manifest).resolve().parent / "project.json"
+    if root not in project.parents:
+        sys.exit(f"the manifest {manifest!r} is outside this repository")
+    with open(project) as f:
+        name = json.load(f).get("name")
+    if not isinstance(name, str) or not name or "\n" in name:
+        sys.exit(f"{project.relative_to(root)} has name = {name!r}")
+    print(name)
+')" || fail "could not name the Nx project of each release-targets.toml target (reason above)" "give each target's manifest directory a project.json with a name"
+releasing="$(python3 -c '
+import tomllib
+with open("release-plz.toml", "rb") as f:
+    print(tomllib.load(f)["workspace"]["release_commits"])
+')" || fail "could not read release_commits from release-plz.toml (reason above)" "restore its [workspace] release_commits"
+
+affects_published() { # <base> <head>
+  local affected
+  affected="$(NX_DAEMON=false bunx nx show projects --affected --base="$1" --head="$2" --json 2>&1)" || {
+    printf '%s\n' "$affected" >&2
+    fail "nx could not name the projects affected between $1 and $2" "fix what it reports above (just bootstrap installs the workspace)"
+  }
+  local verdict
+  verdict="$(jq -r --arg published "$published" '
+    if type == "array" and all(.[]; type == "string")
+    then ($published | split("\n")) as $p | any(.[]; . as $name | $p | index($name))
+    else error("not an array of project names") end' <<<"$affected" 2>&1)" || {
+    printf '%s\n' "$affected" "$verdict" >&2
+    fail "nx's answer for the projects affected between $1 and $2 is not a JSON array of project names (it and jq's reason are above)" "run \`NX_DAEMON=false bunx nx show projects --affected --base=$1 --head=$2 --json\` and fix what it prints beside the array"
+  }
+  [ "$verdict" = true ]
+}
+
+tag="v$before"
+level=""
+if affects_published "$tag" HEAD; then
+  commits="$(git rev-list --reverse --no-merges "$tag..HEAD")" || fail "git could not list the commits since $tag" "fetch the full history (git fetch --unshallow)"
+  while read -r commit; do
+    [ -n "$commit" ] || continue
+    message="$(git log -1 --format=%B "$commit")" || fail "git could not read commit $commit" "repair the checkout (git fsck)"
+    subject="${message%%$'\n'*}"
+    grep -Eq -- "$releasing" <<<"$subject" || continue
+    affects_published "$commit^" "$commit" || continue
+    if grep -Eq '^feat|^[a-z]+(\([^)]*\))?!:' <<<"$subject" || grep -q '^BREAKING CHANGE:' <<<"$message"; then
+      level="minor"
+    elif [ -z "$level" ]; then
+      level="patch"
+    fi
+  done <<<"$commits"
+fi
+
+if [ -z "$level" ]; then
+  record none
+  echo "prepare-release-version: nothing proposes a release; every manifest stays at $before"
+  exit 0
+fi
+IFS=. read -r major minor patch <<<"$before"
+if [ "$level" = minor ]; then next="$major.$((minor + 1)).0"; else next="$major.$minor.$((patch + 1))"; fi
+
+# The section release-plz would have written, from its own grouping.
+python3 - "$tag" "$next" <<'PY' || fail "could not write $next's CHANGELOG.md section (reason above)" "restore CHANGELOG.md and release-plz.toml's [changelog] from git"
+import datetime, re, subprocess, sys, tomllib
+from pathlib import Path
+
+tag, version = sys.argv[1:]
+with open("release-plz.toml", "rb") as f:
+    config = tomllib.load(f)
+repo = config["workspace"]["repo_url"]
+parsers = config["changelog"]["commit_parsers"]
+# release-plz's own reading: commits newest first, a group per parser in name order,
+# and a breaking change (a `!` or a BREAKING CHANGE footer) marked.
+log = subprocess.run(
+    ["git", "log", "--no-merges", "--format=%s%x1f%b%x1e", f"{tag}..HEAD"],
+    check=True, capture_output=True, text=True,
+).stdout
+groups: dict[str, list[str]] = {}
+for entry in filter(None, (e.strip("\n") for e in log.split("\x1e"))):
+    subject, _, body = entry.partition("\x1f")
+    parser = next((p for p in parsers if re.search(p["message"], subject)), None)
+    parsed = re.fullmatch(r"[a-z]+(?:\(([^)]*)\))?(!)?: (.*)", subject)
+    if parser is None or parser.get("skip") or parsed is None:
+        continue
+    scope, bang, text = parsed.groups()
+    text = re.sub(r"\(#(\d+)\)$", rf"([#\1]({repo}/pull/\1))", text)
+    if bang or re.search(r"^BREAKING CHANGE:", body, re.M):
+        text = f"[**breaking**] {text}"
+    groups.setdefault(parser["group"], []).append(f"- *({scope})* {text}" if scope else f"- {text}")
+section = f"## [{version}]({repo}/compare/{tag}...v{version}) - {datetime.date.today().isoformat()}\n"
+for group in sorted(groups):
+    section += f"\n### {group}\n\n" + "\n".join(groups[group]) + "\n"
+path = Path("CHANGELOG.md")
+head, sep, rest = path.read_text().partition("\n## ")
+if not sep:
+    sys.exit("CHANGELOG.md has no release section to write above")
+path.write_text(f"{head}\n{section}{sep}{rest}")
+PY
+move_manifests "$next"
+record "nx $next"
+echo "prepare-release-version: every manifest moved from $before to $next, for a release Nx selected (no crate changed)"

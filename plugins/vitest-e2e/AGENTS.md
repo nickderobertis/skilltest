@@ -12,5 +12,5 @@ workspace package depending on `@skill-test/vitest` (`workspace:*`).
   aliases both packages to source so its LCOV joins the plugin's own in the
   root project's `coverage-typescript` (95% over the union). The child run in
   `tests/failing` resolves the built package, as a consumer would.
-  `packed-files.test.ts` packs the plugin as publish.yml does and reads what
+  `packed-files.test.ts` packs the plugin as the release does and reads what
   the tarball ships.

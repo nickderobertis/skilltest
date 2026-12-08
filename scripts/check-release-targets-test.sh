@@ -2,7 +2,7 @@
 # llmlint: ignore-file[new_code_lands_in_a_project] tests scripts/check-release-targets.sh, repo-level release glue that belongs to no Nx package; run workspace-wide from `just check` (AGENTS.md: scripts/*.sh are orchestrator-independent glue).
 # Test of scripts/check-release-targets.sh on a staged copy of what it reads: it
 # must be green unmodified, or no red means anything, and red naming the drift
-# on each way the declaration and publish.yml can disagree, since a gate nobody
+# on each way the declaration and scripts/release.sh can disagree, since a gate nobody
 # has watched fail is not known to work.
 #
 # Quiet on success, one line. On failure it prints what the gate said.
@@ -29,7 +29,7 @@ fail() {
 
 staged=(
   release-targets.toml
-  .github/workflows/publish.yml
+  scripts/release.sh
   scripts/check-release-targets.sh
   scripts/release-probe.sh
   scripts/stage-npm-binary.sh
@@ -50,7 +50,6 @@ staged=(
   scripts/build-python-wheel.sh
   scripts/stage-release-product.sh
   scripts/set-version.sh
-  .releaserc.json
 )
 
 stage() {
@@ -105,20 +104,20 @@ stage
 { mkdir -p "$work/repo/crates/skilltest-extra" &&
   printf '[package]\nname = "skilltest-extra"\n' >"$work/repo/crates/skilltest-extra/Cargo.toml"; } ||
   fail "could not write the extra crate's staged manifest; check that $work is writable"
-edit .github/workflows/publish.yml 's/^\( *\)publish_crate skilltest-cli$/&\
+edit scripts/release.sh 's/^\( *\)publish_crate skilltest-cli$/&\
 \1publish_crate skilltest-extra/'
-expect_red "publish.yml started publishing an undeclared crate" \
+expect_red "release.sh started publishing an undeclared crate" \
   "publishes 'crate:skilltest-extra'"
 
 stage
-edit .github/workflows/publish.yml '/^ *publish_pkg plugins\/vitest/d'
+edit scripts/release.sh '/^ *publish_npm plugins\/vitest/d'
 expect_red "a declared npm package stopped being published" \
-  "declares 'npm:@skill-test/vitest', which .github/workflows/publish.yml does not publish"
+  "declares 'npm:@skill-test/vitest', which scripts/release.sh does not publish"
 
 stage
 edit sdks/python/pyproject.toml 's/^name = "skilltest-sdk"$/name = "skilltest-sdk-renamed"/'
 expect_red "the Python SDK's manifest was renamed" \
-  "declares 'pypi:skilltest-sdk', which .github/workflows/publish.yml does not publish"
+  "declares 'pypi:skilltest-sdk', which scripts/release.sh does not publish"
 
 stage
 edit release-targets.toml '/"npm:@skill-test\/cli-darwin-arm64",/d'
@@ -129,11 +128,13 @@ stage
 edit release-targets.toml 's/^  "npm:@skill-test\/cli-darwin-arm64",$/&\
   "npm:@skill-test\/cli-freebsd-x64",/'
 expect_red "a covers entry names a package nothing publishes" \
-  "cover 'npm:@skill-test/cli-freebsd-x64', which .github/workflows/publish.yml does not publish"
+  "cover 'npm:@skill-test/cli-freebsd-x64', which scripts/release.sh does not publish"
 
 stage
-edit .github/workflows/publish.yml 's/^\( *\)aarch64-apple-darwin \\$/\1\\/'
-expect_red "the npm job stopped staging a committed platform package" \
+awk 'BEGIN { RS = ""; ORS = "\n\n" } !/target = "aarch64-apple-darwin"/' \
+  "$work/repo/release-platforms.toml" >"$work/next" || fail "could not drop the macOS platform from the staged declaration; check that $work is writable and has space, then rerun"
+replace release-platforms.toml
+expect_red "a committed platform package lost its platform" \
   "sdks/typescript/platforms/cli-darwin-arm64/package.json is committed but"
 
 stage
@@ -199,19 +200,28 @@ printf '{"name": "@skill-test/cli-linux-x64"}\n{"name": "@skill-test/other"\n' \
 expect_red "a platform manifest parsed only partway" 'is not JSON with a string "name"'
 
 stage
-edit .github/workflows/publish.yml '/^ *- { target: aarch64-pc-windows-msvc, /d'
-expect_red "publish.yml's binaries matrix lost a Windows target" \
-  "publish.yml's binaries matrix lacks 'aarch64-pc-windows-msvc	windows-11-arm	skilltest.exe'"
+edit .github/workflows/release.yml 's/^    runs-on: macos-latest$/    runs-on: macos-13/'
+expect_red "a release job moved off its platform's declared runner" \
+  "release.yml's build jobs lacks 'macos-latest	build-macos'"
 
 stage
-edit .github/workflows/release.yml '/bash scripts\/verify-staged-archives.sh products/d'
-expect_red "release.yml stopped verifying the staged archives before upload" \
-  "release.yml does not run scripts/verify-staged-archives.sh over products"
+edit release-platforms.toml 's/^job = "build-linux-arm64"$/job = "build-linux"/'
+expect_red "a platform named a job on another runner" \
+  "release.yml's build jobs has 'ubuntu-24.04-arm	build-linux-arm64', which release-platforms.toml does not declare"
 
 stage
-edit .github/workflows/publish.yml '/bash scripts\/verify-staged-archives.sh products/d'
-expect_red "publish.yml's products job stopped verifying the staged archives" \
-  "publish.yml's products job does not run scripts/verify-staged-archives.sh over products"
+edit release-platforms.toml '/^job = "build-macos"$/d'
+expect_red "a declared platform named no job" "[[platform]] 3 lacks one of"
+
+stage
+edit scripts/release.sh '/bash scripts\/verify-staged-archives.sh/d'
+expect_red "release.sh stopped verifying the staged archives before upload" \
+  "scripts/release.sh does not verify the staged archives before uploading them"
+
+stage
+edit scripts/release.sh '/publish_tarball ".npm_package"/d'
+expect_red "release.sh stopped publishing the platform carriers" \
+  "scripts/release.sh no longer publishes each platform's staged npm carrier"
 
 stage
 edit scripts/build-python-dist.sh 's/ x86_64-pc-windows-msvc aarch64-pc-windows-msvc"$/"/'
@@ -224,23 +234,11 @@ expect_red "build-python-wheel.sh lost the win_arm64 tag" \
   "build-python-wheel.sh's tag map lacks 'aarch64-pc-windows-msvc	win_arm64'"
 
 stage
-awk '/^  verify-windows:$/ { inside = 1 } !(inside && /- { target: x86_64-pc-windows-msvc, /)' \
-  "$work/repo/.github/workflows/publish.yml" >"$work/next" || fail "could not drop the x64 row from the staged install proof; check that $work is writable and has space, then rerun"
-replace .github/workflows/publish.yml
-expect_red "the release-time install proof stopped proving a Windows target" \
-  "publish.yml's verify-windows matrix lacks 'x86_64-pc-windows-msvc	windows-latest	skilltest.exe'"
-
-stage
 awk 'BEGIN { RS = ""; ORS = "\n\n" } !/target = "aarch64-pc-windows-msvc"/' \
   "$work/repo/release-platforms.toml" >"$work/next" || fail "could not drop the win_arm64 platform from the staged declaration; check that $work is writable and has space, then rerun"
 replace release-platforms.toml
 expect_red "a shipped Windows target was dropped from the platform declaration" \
-  "publish.yml's binaries matrix has 'aarch64-pc-windows-msvc	windows-11-arm	skilltest.exe', which release-platforms.toml does not declare"
-
-stage
-edit .github/workflows/publish.yml 's/^\( *\)x86_64-pc-windows-msvc aarch64-pc-windows-msvc; do$/\1x86_64-pc-windows-msvc; do/'
-expect_red "the npm job's loop lost a Windows target" \
-  "npm 'for target in' loop lacks 'aarch64-pc-windows-msvc'"
+  "build-python-dist.sh's targets has 'aarch64-pc-windows-msvc', which release-platforms.toml does not declare"
 
 stage
 jq 'del(.optionalDependencies["@skill-test/cli-win32-x64"])' "$work/repo/sdks/typescript/package.json" \
@@ -248,17 +246,6 @@ jq 'del(.optionalDependencies["@skill-test/cli-win32-x64"])' "$work/repo/sdks/ty
 replace sdks/typescript/package.json
 expect_red "the SDK's optionalDependencies lost a Windows platform package" \
   "optionalDependencies lacks '@skill-test/cli-win32-x64'"
-
-stage
-edit .releaserc.json '/"sdks\/typescript\/platforms\/cli-win32-arm64\/package.json",/d'
-expect_red ".releaserc.json stopped committing a Windows platform package's version" \
-  "@semantic-release/git assets lacks 'cli-win32-arm64'"
-
-stage
-printf '{"plugins": [\n' >"$work/repo/.releaserc.json" ||
-  fail "could not write the truncated release config; check that $work is writable and has space, then rerun"
-expect_red ".releaserc.json stopped being readable JSON" \
-  ".releaserc.json's @semantic-release/git assets cannot be read"
 
 stage
 edit scripts/stage-npm-binary.sh 's/^\( *\)x86_64-pc-windows-msvc) pkg="cli-win32-x64" ;;$/\1x86_64-pc-windows-msvc) pkg="cli-win32-arm64" ;;/'

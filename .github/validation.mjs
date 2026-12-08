@@ -63,7 +63,20 @@ const jobFields = new Set([
   "concurrency",
   "timeout-minutes",
 ]);
-const stepFields = new Set(["name", "id", "uses", "run", "with", "env", "if", "shell"]);
+// `background` and `cancel` start and stop a step that outlives its own turn (the Nx cache
+// sidecar); neither changes which jobs run or what they report.
+const stepFields = new Set([
+  "name",
+  "id",
+  "uses",
+  "run",
+  "with",
+  "env",
+  "if",
+  "shell",
+  "background",
+  "cancel",
+]);
 const strategyFields = new Set(["matrix", "fail-fast", "max-parallel"]);
 /** @param {Record<string,unknown>} raw @param {Set<string>} allowed @param {string} where */
 function onlyFields(raw, allowed, where) {
@@ -135,6 +148,9 @@ export function workflow(value) {
             if ("continue-on-error" in step || "timeout-minutes" in step)
               throw new Error("unresolved step outcome control");
             onlyFields(step, stepFields, `jobs.${id} step`);
+            if (step.background !== undefined && typeof step.background !== "boolean")
+              throw new Error(`jobs.${id} step.background: expected a boolean`);
+            optionalString(step.cancel, `jobs.${id} step.cancel`);
             return {
               id: optionalString(step.id, "step.id"),
               run: optionalString(step.run, "step.run"),

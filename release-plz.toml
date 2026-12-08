@@ -1,0 +1,70 @@
+# How release-plz versions skilltest (.github/workflows/release-plz.yml runs it).
+#
+# It decides the version and writes the Cargo manifests and CHANGELOG.md, nothing
+# else: scripts/prepare-release-version.sh hands that version to
+# scripts/set-version.sh, which moves every other manifest and lockfile, and
+# `allow_dirty` is what carries those edits into the release pull request.
+# The registries are release.yml's to publish to, never release-plz's.
+[workspace]
+# Stated here so the changelog's compare links never depend on a clone's remote.
+repo_url = "https://github.com/nickderobertis/skilltest"
+allow_dirty = true
+publish = false
+# Conventional Commit types alone decide the bump, as docs/releasing.md states it.
+semver_check = false
+features_always_increment_minor = true
+dependencies_update = false
+changelog_update = false
+git_tag_name = "v{{ version }}"
+git_tag_enable = false
+git_release_enable = false
+# The subject every live suite skips (`chore(release):`), so a release commit
+# starts no run the CD figures would count.
+pr_name = "chore(release): {{ version }}"
+# No other type cuts a release; without this the release commit itself would.
+release_commits = "^(feat|fix|perf|build|refactor|revert)(\\([^)]*\\))?!?:"
+
+# `git_only` reads the last release from the `v*` tag rather than crates.io, so
+# a release whose crates never reached the registry is still the baseline.
+[[package]]
+name = "skilltest-core"
+git_only = true
+
+# The one tag, GitHub Release and changelog of the lockstep version.
+[[package]]
+name = "skilltest-cli"
+git_only = true
+changelog_update = true
+changelog_path = "CHANGELOG.md"
+changelog_include = ["skilltest-core"]
+git_tag_enable = true
+git_release_enable = true
+git_release_name = "v{{ version }}"
+
+[[package]]
+name = "skilltest-cli-e2e"
+release = false
+
+[[package]]
+name = "skilltest-oneharness-e2e"
+release = false
+
+[[package]]
+name = "skilltest-live-claude"
+release = false
+
+[[package]]
+name = "skilltest-live-judge-api"
+release = false
+
+[changelog]
+commit_parsers = [
+  { message = "^feat", group = "Features" },
+  { message = "^fix", group = "Bug Fixes" },
+  { message = "^perf", group = "Performance" },
+  { message = "^refactor", group = "Refactoring" },
+  { message = "^build", group = "Build System" },
+  { message = "^docs", group = "Documentation" },
+  { message = "^revert", group = "Reverts" },
+  { message = ".*", skip = true },
+]

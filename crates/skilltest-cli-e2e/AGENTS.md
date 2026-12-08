@@ -14,9 +14,8 @@ deterministic `skilltest-fake-provider`. Only the model is faked.
   kitchen-sink case golden), `cli_errors.rs` (error classification, exit codes,
   hints), `fake_provider.rs` (the reference provider's protocol, malformed input
   included), `live_cases.rs` (the live suite's case files under the strict judge
-  readings that failed them in CI, the paid harness doubled), plus two repository-consistency gates: `pins.rs` (the oneharness
-  pin across the installer, recipe and both SDKs) and `release_assets.rs` (what
-  `scripts/set-version.sh` rewrites).
+  readings that failed them in CI, the paid harness doubled), plus one repository-consistency gate: `pins.rs` (the oneharness
+  pin across the installer, recipe and both SDKs).
 - **Depends on.** `skilltest-cli` (the binary under test), `skilltest-core`
   (`e2e.rs` constructs the kitchen-sink case in Rust) and `skilltest-contract`
   (the goldens). Nothing may depend on it, so it is reachable only from a change

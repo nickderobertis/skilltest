@@ -3,11 +3,11 @@
 Nx project `@skill-test/cli-linux-x64` (`type:carrier`, `lang:typescript`): the
 npm package that carries the prebuilt `skilltest` binary for linux-x64,
 `os`/`cpu`-scoped so a host installs only its own. It has no source and no
-targets, so it proves nothing itself; `bundle-smoke.yml` proves the binary it
+targets, so it proves nothing itself; `release.yml`'s `build-linux` job proves the binary it
 ships runs.
 
 - **Depends on.** Nothing. `@skill-test/sdk` depends on it (an
   `optionalDependencies` entry pinned `workspace:*`).
 - **Rules.** `bin/` is git-ignored and filled at publish time by
-  `scripts/stage-npm-binary.sh` (`publish.yml`); only `bin/` ships (`files`).
+  `scripts/stage-npm-binary.sh` (`release.yml`); only `bin/` ships (`files`).
   The version moves in lockstep through `scripts/set-version.sh` — never by hand.

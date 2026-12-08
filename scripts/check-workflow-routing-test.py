@@ -9,8 +9,8 @@
 The checker's own mutations prove its routing assertions can fail; this proves
 its command boundary: green on a copy of the committed workflows, exit 1 naming
 the drift when a copy breaks the routing, reaches Nx before installing the
-workspace, or the toolchain falls behind a build matrix, and exit 2 on input it
-cannot model — a malformed workflow, a malformed
+workspace, the toolchain falls behind a release platform, or a release job
+drops one of its phases, and exit 2 on input it cannot model — a malformed workflow, a malformed
 `if:` expression, unreadable TOML — or an unknown argument. Quiet on success,
 one line.
 """
@@ -97,7 +97,7 @@ CASES = (
             "true",
         ),
         1,
-        "chore(release): 0.13.0 [bot]): e2e-goose.yml runs ['live']",
+        "chore(release): 0.13.0): e2e-goose.yml runs ['live']",
     ),
     Case(
         "a test job running on a push to main",
@@ -296,9 +296,9 @@ CASES = (
     Case(
         "a matrix the model does not expand",
         lambda wf, _tc: _replace(
-            wf / "publish.yml",
-            "      matrix:\n",
-            "      matrix:\n        rust: [a, b]\n        os: [ubuntu-latest]\n",
+            wf / "release.yml",
+            "  build-linux:\n",
+            "  build-linux:\n    strategy:\n      matrix:\n        rust: [a, b]\n        os: [ubuntu-latest]\n",
         ),
         2,
         "must be one axis or only `include` rows",
@@ -357,30 +357,96 @@ CASES = (
     Case(
         "a matrix target that is not a string",
         lambda wf, _tc: _replace(
-            wf / "publish.yml", "{ target: x86_64-unknown-linux-gnu,", "{ target: 42,"
+            wf / "release.yml",
+            "  build-linux:\n",
+            "  build-linux:\n    strategy:\n      matrix:\n        include: [{ target: 42 }]\n",
         ),
         2,
         "names a non-string matrix target 42",
     ),
     Case(
-        "release.yml uploading without first ensuring the release",
+        "release-plz no longer running on a push to main",
         lambda wf, _tc: _replace(
-            wf / "release.yml",
-            'bash scripts/ensure-github-release.sh "$TAG" CHANGELOG.md\n',
-            "true\n",
+            wf / "release-plz.yml",
+            "  push:\n    branches: [main, 'cache-promote/**']\n",
+            "  workflow_dispatch:\n",
         ),
         1,
-        "release.yml:upload does not run `bash scripts/ensure-github-release.sh` before `gh release upload`",
+        "push to main (feat: something (#99)): release-plz.yml does not run",
     ),
     Case(
-        "verify-windows no longer waiting on the npm platform package",
+        "release.yml started by the tag as well as the Release",
         lambda wf, _tc: _replace(
-            wf / "publish.yml",
-            'bash scripts/await-registry-install.sh npm "$TARGET" "$version" consumer-npm\n',
-            '(cd consumer-npm && npm install "@skill-test/sdk@$version")\n',
+            wf / "release.yml",
+            "on:\n  release:\n",
+            "on:\n  push:\n    tags: ['v*']\n  release:\n",
         ),
         1,
-        'publish.yml:verify-windows does not run `bash scripts/await-registry-install.sh npm "$TARGET"`',
+        "push tag v0.13.0: release.yml runs on the tag",
+    ),
+    Case(
+        "a release job that no longer verifies what it published",
+        lambda wf, _tc: _replace(
+            wf / "release.yml",
+            'just release build-macos verify --tag "$TAG"',
+            "echo skipped",
+        ),
+        1,
+        'release.yml:build-macos does not run `just release build-macos <phase> --tag "$TAG"` for exactly build, publish, verify',
+    ),
+    Case(
+        "publish not waiting for a build job",
+        lambda wf, _tc: _replace(
+            wf / "release.yml",
+            "needs: [build-linux, build-linux-arm64, build-macos, build-windows]",
+            "needs: [build-linux, build-linux-arm64, build-macos]",
+        ),
+        1,
+        "release.yml:publish does not wait for `build-windows`",
+    ),
+    Case(
+        "a platform built in a job release.yml lacks",
+        lambda _wf, tc: (tc.parent / "platforms.toml").write_text(
+            '[[platform]]\ntarget = "x86_64-unknown-linux-gnu"\njob = "build-bsd"\n'
+        ),
+        1,
+        "release-platforms.toml builds x86_64-unknown-linux-gnu in `build-bsd`, which is not a release.yml job",
+        ("--platforms", "{tmp}/platforms.toml"),
+    ),
+    Case(
+        "a platform file with no platform",
+        lambda _wf, tc: (tc.parent / "platforms.toml").write_text(""),
+        2,
+        "platforms.toml: needs at least one [[platform]] table",
+        ("--platforms", "{tmp}/platforms.toml"),
+    ),
+    Case(
+        "a platform that names no job",
+        lambda _wf, tc: (tc.parent / "platforms.toml").write_text(
+            '[[platform]]\ntarget = "x86_64-unknown-linux-gnu"\n'
+        ),
+        2,
+        "platforms.toml: every [[platform]] needs a non-empty string `target` and `job`",
+        ("--platforms", "{tmp}/platforms.toml"),
+    ),
+    Case(
+        "a platform with an empty job",
+        lambda _wf, tc: (tc.parent / "platforms.toml").write_text(
+            '[[platform]]\ntarget = "x86_64-unknown-linux-gnu"\njob = ""\n'
+        ),
+        2,
+        "platforms.toml: every [[platform]] needs a non-empty string `target` and `job`",
+        ("--platforms", "{tmp}/platforms.toml"),
+    ),
+    Case(
+        "a target two platforms declare",
+        lambda _wf, tc: (tc.parent / "platforms.toml").write_text(
+            '[[platform]]\ntarget = "x86_64-unknown-linux-gnu"\njob = "build-linux"\n'
+            * 2
+        ),
+        2,
+        "platforms.toml: `x86_64-unknown-linux-gnu` is declared by more than one [[platform]]",
+        ("--platforms", "{tmp}/platforms.toml"),
     ),
     Case(
         "a called workflow without workflow_call",

@@ -4,7 +4,7 @@
  *
  * `tsconfig.build.json` writes `tsconfig.build.tsbuildinfo` beside the build in
  * `dist`, the directory `package.json`'s `files` ships; the same list excludes
- * that one file. This packs the plugin the way publish.yml does (`bun pm pack`)
+ * that one file. This packs the plugin the way the release does (`bun pm pack`)
  * from the build the test target's `^build` leaves behind, and reads the
  * tarball's members.
  */

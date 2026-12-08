@@ -11,27 +11,34 @@ What `just workflows-check` holds, and why:
   request, so the push records `budgets`, warms the Rust cache and runs the
   live suites, each from its own trigger and never on the `chore(release):`
   commit.
-- **Nothing starts a release but a person.** `semantic-release.yml` has only
-  its manual trigger; its tag fires the publish workflows.
+- **A push to `main` versions; only a published Release publishes.**
+  `release-plz.yml` runs on every push to `main`, the release commit included,
+  which is when it tags. `release.yml` starts from the Release that tag's
+  release-plz run publishes, never from a push or the tag, and each of its jobs
+  runs its own `just release <job> <phase>` phases in order.
 
 ## Composed files
 
-`ci.yml`, `rust-cache-warm.yml`, `ci-tool-versions`, `governance.json` and
+`ci.yml`, `rust-cache-warm.yml`, `release-plz.yml`, `release.yml`,
+`ci-tool-versions`, `governance.json`, `release-published-paths` and
 `reporting/` are what create-repo's `compose_repo_plan.py --ci-cd` writes. Do
 not restructure them by hand: re-run the composer and keep only the local
-edits — the `setup-uv` step in each Nx job, the screenshot-renderer step in
-`lint`, and the `llmlint: ignore` markers. `actionlint.yaml` ignores the two
-findings actionlint reports on `ci.yml`'s background steps, nothing else.
+edits — the `setup-uv` step in each Nx and release job, the screenshot-renderer
+step in `lint`, the `llmlint: ignore` markers, `release-plz.yml`'s `just
+release-version` and `just release-pr` steps with the tools and workspace
+install they need, and `release.yml`'s `UV_PUBLISH_TOKEN`. `actionlint.yaml` ignores the two
+findings actionlint reports on the composed workflows' background steps,
+nothing else.
 
 ## The `github-workflows` project
 
 Its `test` holds the release workflows, which no pull request exercises:
-`workflow-graph.mjs` resolves which jobs `publish.yml`, `release.yml` and
-`semantic-release.yml` run for an event, and the tests drive the release
-scripts those jobs call. Unknown workflow fields, calls, runners and
-expressions are errors, never dropped. The tag build spends one Apple Silicon
-job on the only Darwin target; publishing and archive transport use Linux, and
-the manual diagnostic input defaults off and never publishes.
+`workflow-graph.mjs` resolves which jobs `release-plz.yml` and `release.yml`
+run for an event, and the tests drive the release scripts those jobs call.
+Unknown workflow fields, calls, runners and expressions are errors, never
+dropped. `tests/release-version.test.mjs` runs `just release-version` with the
+pinned release-plz and the real Nx graph in a copy of the tree, and holds every
+manifest, pin and lockfile to the version proposed; it needs `just bootstrap`.
 
 The native packaging journey (`tests/release-journey.mjs`) belongs to
 release-packaging's explicit packaging edge.

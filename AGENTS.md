@@ -46,8 +46,8 @@ asking; surface the rest as follow-ups (see "After the main task").
 Composed from the `create-repo` skill's references (dero-skills v1.61.3, first
 composed at v1.47.3) — `compose_repo_plan.py --shape cli --language rust
 --language python --language typescript --language bash --releasing` plus
-`shapes/library.md` (the composer keeps only the last `--shape`), and the CI
-side of `--ci-cd . --shape cli --language rust --name skilltest --visual-docs`:
+`shapes/library.md` (the composer keeps only the last `--shape`), and
+`--ci-cd . --shape cli --language rust --name skilltest --visual-docs`:
 
 - **References composed:** base.md, project-graph.md, shapes/cli.md, shapes/library.md, languages/rust.md, languages/python.md, languages/typescript.md, languages/bash.md, intersections/rust-cli.md, intersections/python-cli.md, ci.md, llmlint.md, releasing.md, tools/onebudgetspec.md
 - **Always: `base.md`, `project-graph.md`, `ci.md`, `llmlint.md`,
@@ -68,16 +68,16 @@ side of `--ci-cd . --shape cli --language rust --name skilltest --visual-docs`:
   packages; `languages/bash.md` for `scripts/` and the live harness lane.
   `intersections/python-cli.md` has nothing to apply: the Python package wraps
   the Rust CLI and has no console entry point of its own.
-- **`releasing.md`** — Conventional Commits drive semantic-release; tags drive
-  the decoupled publish workflows (`docs/releasing.md`).
+- **`releasing.md`** — Conventional Commits drive release-plz, whose release
+  pull request merges itself; the GitHub Release it cuts drives `release.yml`
+  through `just release <job> <phase>` (`docs/releasing.md`).
 - **One workspace root per ecosystem** — `Cargo.toml`, the root `package.json`
   (one `bun.lock`) and the root `pyproject.toml` — never a lockfile per package.
 - **Excluded, and why.** `shapes/nextjs.md`, `shapes/web-app.md`,
   `shapes/react.md` — no web UI. `shapes/skills-repo.md` — skilltest *tests*
   skills but is not a skills repo. `shapes/asdf-plugin.md` — the CLI installs
   through `scripts/install.sh`, cargo and the bundling SDKs, not asdf.
-  `languages/terraform.md` — no infrastructure. release-plz and the `--ci-cd`
-  release side (its workflows and budgets) — releases use semantic-release.
+  `languages/terraform.md` — no infrastructure.
 
 **Coverage — every tier** (`just coverage`, the root project's targets): Rust
 at 96% lines, each crate's `test` writing LCOV through `scripts/coverage-unit.sh`
@@ -108,8 +108,8 @@ fast tier). `live/` is linted by every gate, run only by its own workflows (`doc
 | `package.json`, `bun.lock`, `pyproject.toml`, `uv.lock` | The bun and uv workspace roots; publish nothing. |
 | `tests/fixtures` | Sample skills and cases the e2e suites share (`tests/AGENTS.md`). |
 | `docs/` | Provider protocol, config/case schema, development, live-e2e and release references. |
-| `scripts/` | Repo-level glue (project `skilltest-scripts`: shfmt, shellcheck, each script's test and the untested-script gate): contract generation, the module-boundary and workflow-routing gates, the affected-tier base (`nx-base.sh`), the composed CI scripts (coverage units, gate time, Actions figures, the Nx remote cache), install/bundle/smoke/version scripts; `scripts/release-packaging` is the packaging journey, `scripts/budgets-gate` the budgets-gate test, `scripts/install-smoke` the install-path smoke. |
-| `.github/`, `budgets.yaml` | The workflows (`ci.yml` for pull requests, `rust-cache-warm.yml`, one `e2e-*.yml` per live suite; `semantic-release.yml`, tag-triggered `publish.yml` and its downstream `release.yml`), the pinned CI tools (`ci-tool-versions`), the required checks (`governance.json`), the budget report's own budgets (`reporting/`) and the `github-workflows` project; the root file holds the CI budgets. |
+| `scripts/` | Repo-level glue (project `skilltest-scripts`: shfmt, shellcheck, each script's test and the untested-script gate): contract generation, the module-boundary and workflow-routing gates, the affected-tier base (`nx-base.sh`), the composed CI scripts (coverage units, gate time, Actions figures, the Nx remote cache), install/bundle/smoke/version scripts; `scripts/release-packaging` is the packaging journey, `scripts/release-journeys` the release scripts' own, `scripts/budgets-gate` the budgets-gate test, `scripts/install-smoke` the install-path smoke. |
+| `.github/`, `budgets.yaml` | The workflows (`ci.yml` for pull requests, `rust-cache-warm.yml`, one `e2e-*.yml` per live suite; `release-plz.yml` on a push to `main` and `release.yml` on the Release it publishes), the pinned CI tools (`ci-tool-versions`), the required checks (`governance.json`), the budget report's own budgets (`reporting/`) and the `github-workflows` project; the root file holds the CI and CD budgets. |
 | `release-platforms.toml`, `release-targets.toml`, `release/` | The platforms a release ships and what it publishes — cross-repository contracts (`docs/releasing.md`) — and their `release-contract` project. |
 | `screenshots/`, `screencomp.toml`, `shots/baseline/` | Terminal screenshots, informational, never a gate (`screenshots/AGENTS.md`). |
 | `pool-maintenance/` | The warm-pool pruning recipe's declaration, its host budget and their tests. |
@@ -194,15 +194,17 @@ also uses distinct exit codes (`crates/skilltest-core/src/exit.rs`).
 
 **One lockstep version; conventional commits are its source of truth, not the
 manifests or the tag.** PRs are squash-merged, so the PR title (`ci.yml`'s `lint`
-job enforces it) is the subject semantic-release parses.
+job enforces it) is the subject release-plz parses.
 
 **Gate a given commit once.** A pull request runs `ci.yml` alone, over the
 affected projects; its five jobs are the required checks `.github/governance.json`
 states. A push to `main` re-runs no gate: `budgets`, the Rust cache warm and the
-live suites only (`.github/AGENTS.md`; `just workflows-check` fails on drift).
+live suites, plus `release-plz.yml` (`.github/AGENTS.md`; `just workflows-check`
+fails on drift).
 
-**To cut a release:** start `semantic-release.yml` on `main` by hand. Versions are
-never hand-edited ([`docs/releasing.md`](docs/releasing.md)).
+**Releases cut themselves:** a releasable commit on `main` opens the release pull
+request, which merges once its checks pass and publishes. Versions are never
+hand-edited ([`docs/releasing.md`](docs/releasing.md)).
 
 ## Conventions
 

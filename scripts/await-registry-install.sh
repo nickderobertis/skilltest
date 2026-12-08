@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Installs a just-published SDK from its registry the way a consumer does, and
 # retries until what installed is the target's bundled CLI, not merely the SDK.
-# publish.yml's verify-windows job runs it before running the bundled CLI.
+# Each `verify` phase of scripts/release.sh runs it before running the bundled CLI.
 #
 # Usage: await-registry-install.sh npm <target> <version> <consumer-dir>
 #        await-registry-install.sh pypi <target> <version> <venv-dir>
@@ -12,9 +12,8 @@
 #   pypi installs skilltest-sdk==<version> into the venv at <venv-dir> (it
 #        holds a pyvenv.cfg) until
 #        the installed wheel is the target's platform wheel (Tag:
-#        py3-none-<wheel_tag>): publish.yml's `uv publish` uploads the pure
-#        py3-none-any wheel first (it sorts first), so the index can offer it
-#        before the platform wheel arrives.
+#        py3-none-<wheel_tag>): the index can offer the pure py3-none-any
+#        wheel while a platform wheel is still arriving.
 #
 # Environment: SKILLTEST_REGISTRY_ATTEMPTS (default 10) and
 # SKILLTEST_REGISTRY_INTERVAL in seconds (default 30) bound the retries.
@@ -180,7 +179,7 @@ for ((i = 1; ; i++)); do
   fi
   if [ "$i" -ge "$attempts" ]; then
     printf '%s\n' "the last $registry install said:" "$said" >&2
-    err "$missing did not install from $registry after $attempts attempts ${interval}s apart; check that publish.yml's $registry job published it, then re-run this job"
+    err "$missing did not install from $registry after $attempts attempts ${interval}s apart; check that the release's publish phases published it to $registry, then re-run this job"
   fi
   sleep "$interval" || err "could not wait ${interval}s between attempts; check that sleep is on PATH, then re-run this job"
 done

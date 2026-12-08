@@ -9,7 +9,8 @@ glue — release, install, gate and contract-generation scripts, and
 sets `set -euo pipefail` and names its fix on failure.
 
 - `test` is uncached because most tests copy the whole tracked tree. A test
-  that drives a real host tool (Git) joins `skilltest-scripts-git` instead.
+  that drives a real host tool (Git) joins `skilltest-scripts-git` instead, and
+  a release script's journey `skilltest-scripts-release`.
 - A new script gets a `<name>-test.sh` beside it, added to a `test` target;
   `check-script-tests.sh` fails while a script has none.
 - Workflows call these scripts by path; moving one is a workflow change.

@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# llmlint: ignore-file[new_code_lands_in_a_project] repo-level release gate over release-targets.toml and .github/workflows/publish.yml, neither of which belongs to an Nx package; run workspace-wide from `just check` like scripts/gen-contract.sh --check (AGENTS.md: scripts/*.sh are orchestrator-independent glue).
+# llmlint: ignore-file[new_code_lands_in_a_project] repo-level release gate over release-targets.toml and scripts/release.sh, neither of which belongs to an Nx package; run workspace-wide from `just check` like scripts/gen-contract.sh --check (AGENTS.md: scripts/*.sh are orchestrator-independent glue).
 # Drift gate for release-targets.toml: what it declares against what this
 # repository really publishes.
 #
 # A consumer sequencing work across repositories reads release-targets.toml to
 # learn which skilltest artifact to wait on, and a target nobody declared grants
 # that consumer no hold at all — silently. So the published set is DERIVED from
-# publish.yml's publish calls and the manifests they read, never transcribed.
+# scripts/release.sh's publish calls (what release.yml's `just release` steps run)
+# and the manifests they read, never transcribed.
 #
 # A per-platform package is a `covers` entry of the target whose release ships
 # it, never a target of its own, and it must also be pinned in that target's
@@ -17,11 +18,10 @@
 # a declared or covered name nothing publishes — naming each drift and its fix.
 #
 # It also holds every per-platform list to release-platforms.toml, the one
-# statement of which platforms a release ships a binary for: the build matrices
-# of publish.yml and release.yml, publish.yml's Windows
-# install proof, the wheel scripts' target
-# list and tag map, the npm loop and stager, the platform packages, the covers,
-# the SDK's optionalDependencies, .releaserc.json's assets and set-version.sh.
+# statement of which platforms a release ships a binary for: release.yml's build
+# jobs and their runners, the wheel scripts' target list and tag map, the npm
+# stager, the platform packages, the covers, the SDK's optionalDependencies and
+# set-version.sh.
 # The schema itself is `onevcs release declaration`'s to enforce, so this reads
 # only the fields the comparison needs — and refuses those when they are not the
 # one quoted value (or list of them) the comparison would otherwise misread.
@@ -34,16 +34,20 @@ cd "$(dirname "$0")/.." || {
 }
 
 declarations="release-targets.toml"
-workflow=".github/workflows/publish.yml"
+publisher="scripts/release.sh"
 stager="scripts/stage-npm-binary.sh"
 platforms_file="release-platforms.toml"
 release_workflow=".github/workflows/release.yml"
 dist_script="scripts/build-python-dist.sh"
 wheel_script="scripts/build-python-wheel.sh"
 set_version="scripts/set-version.sh"
-releaserc=".releaserc.json"
 sdk_manifest="sdks/typescript/package.json"
 DECLARATION_SCHEMA_VERSION=3
+
+# $1 = a line, $2 = a newline list: whether the list holds that line. Reads the
+# list from a here-string: grep leaving a pipe at its first match would fail the
+# writer, and `pipefail` would report a line that is present as absent.
+in_list() { grep -Fxq -- "$1" <<<"$2"; }
 
 fails=0
 fail() {
@@ -77,20 +81,8 @@ json_name() {
   fi
 }
 
-# The jobs of publish.yml, one body each. $1 = job id.
-job_body() {
-  awk -v job="  $1:" '
-    $0 == job { inside = 1; next }
-    inside && /^  [A-Za-z0-9_-]+:$/ { exit }
-    inside { print }
-  ' "$workflow" || {
-    echo "check-release-targets: could not read $workflow; check its permissions" >&2
-    exit 1
-  }
-}
-
-for required in "$declarations" "$workflow" "$stager" "$platforms_file" "$release_workflow" \
-  "$dist_script" "$wheel_script" "$set_version" "$releaserc" "$sdk_manifest"; do
+for required in "$declarations" "$publisher" "$stager" "$platforms_file" "$release_workflow" \
+  "$dist_script" "$wheel_script" "$set_version" "$sdk_manifest"; do
   [ -f "$required" ] || {
     echo "check-release-targets: $required is missing; restore it from git — this gate derives the published set from it" >&2
     exit 1
@@ -209,174 +201,12 @@ while read -r dup; do
   [ -n "$dup" ] && fail "$declarations gives the short name '$dup' to more than one target; a consumer's plan selects a target by that name, so give each target its own"
 done < <(printf '%s' "$declared" | cut -f2 | sort | uniq -d)
 
-published="" # one "<id>\t<manifest>" per target-shaped artifact, in publish order
-platforms="" # one "<id>\t<manifest>" per per-platform npm package
-
-crates_job="$(job_body crates)"
-while read -r crate; do
-  [ -n "$crate" ] || continue
-  manifest=""
-  for candidate in crates/*/Cargo.toml; do
-    [ "$(toml_section_name "$candidate" package)" = "$crate" ] && manifest="$candidate"
-  done
-  if [ -z "$manifest" ]; then
-    fail "$workflow publishes crate '$crate' but no crates/*/Cargo.toml has that [package] name; fix the publish_crate call or the manifest"
-    continue
-  fi
-  published="${published}crate:${crate}	${manifest}
-"
-done < <(printf '%s\n' "$crates_job" | sed -n 's/^ *publish_crate \([A-Za-z0-9_-]*\) *$/\1/p')
-
-pypi_job="$(job_body pypi)"
-pypi_guards="$(printf '%s\n' "$pypi_job" | sed -n 's/.*on_pypi \([A-Za-z0-9._-]*\) ".*/\1/p')"
-while read -r dir; do
-  [ -n "$dir" ] || continue
-  manifest="$dir/pyproject.toml"
-  name="$([ -f "$manifest" ] && toml_section_name "$manifest" project || true)"
-  if [ -z "$name" ]; then
-    fail "$workflow publishes the Python project in '$dir' but $manifest has no [project] name; restore it or fix the pyproject_version call"
-    continue
-  fi
-  printf '%s\n' "$pypi_guards" | grep -Fxq -- "$name" ||
-    fail "$workflow publishes $manifest ('$name') but its on_pypi skip guard names a different project; make the on_pypi call name '$name'"
-  published="${published}pypi:${name}	${manifest}
-"
-done < <(printf '%s\n' "$pypi_job" | sed -n 's/.*pyproject_version \([^)]*\)).*/\1/p')
-
-npm_job="$(job_body npm)"
-# shellcheck disable=SC2016 # the workflow's literal text, matched as written
-grep -Fq 'npm publish "$packed" --access public' <<<"$npm_job" ||
-  fail "$workflow's npm job no longer publishes staged carriers; point this gate at its new publication path"
-grep -Fq "bash $stager" scripts/stage-release-product.sh ||
-  fail "the production packager no longer stages binaries through $stager; update the source of carrier names"
-targets="$(printf '%s\n' "$npm_job" | awk '
-  /for target in / { inside = 1; sub(/.*for target in /, "") }
-  inside { line = $0; done = sub(/; *do.*$/, "", line); gsub(/\\/, "", line); print line; if (done) exit }
-' | tr ' ' '\n' | sed '/^$/d')"
-[ -n "$targets" ] ||
-  fail "$workflow's npm job has no 'for target in ...' loop over the platform packages; point this gate's target extraction at its new shape"
-while read -r target; do
-  [ -n "$target" ] || continue
-  pkg="$(sed -n "s/^ *${target}) pkg=\"\\([^\"]*\\)\".*/\\1/p" "$stager")" || {
-    echo "check-release-targets: could not read $stager; check its permissions" >&2
-    exit 1
-  }
-  manifest="sdks/typescript/platforms/$pkg/package.json"
-  if [ -z "$pkg" ] || [ ! -f "$manifest" ]; then
-    fail "$workflow stages target '$target' but $stager maps it to no committed platform package; add its case arm and sdks/typescript/platforms/<pkg>/package.json"
-    continue
-  fi
-  name="$(json_name "$manifest")"
-  if [ -z "$name" ]; then
-    fail "$manifest is not JSON with a string \"name\", so the platform package it publishes cannot be named; restore its name"
-    continue
-  fi
-  platforms="${platforms}npm:${name}	${manifest}
-"
-done < <(printf '%s\n' "$targets")
-for manifest in sdks/typescript/platforms/*/package.json; do
-  [ -f "$manifest" ] || continue
-  printf '%s' "$platforms" | cut -f2 | grep -Fxq -- "$manifest" ||
-    fail "$manifest is committed but $workflow's npm job never stages it, so it is never published; add its rust target to that job's 'for target in' loop, or delete the package"
-done
-while read -r dir; do
-  [ -n "$dir" ] || continue
-  manifest="$dir/package.json"
-  name="$([ -f "$manifest" ] && json_name "$manifest" || true)"
-  if [ -z "$name" ]; then
-    fail "$workflow publishes the npm package in '$dir' but $manifest is missing or has no string name; restore it or fix the publish_pkg call"
-    continue
-  fi
-  published="${published}npm:${name}	${manifest}
-"
-done < <(printf '%s\n' "$npm_job" | sed -n 's/^ *publish_pkg \([^ ]*\).*$/\1/p')
-
-[ -n "$published" ] ||
-  fail "no published artifact could be derived from $workflow; its publish calls moved, so point this gate's extraction at their new shape"
-
-published_ids="$(printf '%s' "$published" | cut -f1)"
-platform_ids="$(printf '%s' "$platforms" | cut -f1)"
-
-while IFS=$'\t' read -r id manifest; do
-  [ -n "$id" ] || continue
-  if ! printf '%s\n' "$declared_ids" | grep -Fxq -- "$id"; then
-    fail "$workflow publishes '$id' (from $manifest) and $declarations declares no target for it, so a consumer waiting on it gets no hold; add a [[target]] with id = \"$id\" and manifest = \"$manifest\""
-    continue
-  fi
-  want="$(printf '%s' "$declared" | awk -F'\t' -v id="$id" '$1 == id { print $3 }')"
-  [ "$want" = "$manifest" ] ||
-    fail "$declarations gives '$id' manifest \"$want\" but $workflow publishes it from $manifest; set that target's manifest = \"$manifest\""
-done < <(printf '%s' "$published")
-
-while read -r id; do
-  [ -n "$id" ] || continue
-  printf '%s\n' "$published_ids" | grep -Fxq -- "$id" && continue
-  if printf '%s\n' "$platform_ids" | grep -Fxq -- "$id"; then
-    fail "$declarations declares per-platform package '$id' as a target; nothing depends on it by name, so move it into the covers list of the npm target whose optionalDependencies pin it"
-  else
-    fail "$declarations declares '$id', which $workflow does not publish; remove that [[target]], or restore whatever published it"
-  fi
-done < <(printf '%s\n' "$declared_ids")
-
-if [ "$(printf '%s\n' "$declared_ids" | grep -Fxf <(printf '%s\n' "$published_ids") || true)" != \
-  "$(printf '%s\n' "$published_ids" | grep -Fxf <(printf '%s\n' "$declared_ids") || true)" ]; then
-  fail "$declarations lists its targets in a different order than $workflow publishes them ($(printf '%s' "$published_ids" | tr '\n' ' ')); reorder the [[target]] entries to match"
-fi
-
-while IFS=$'\t' read -r id manifest; do
-  [ -n "$id" ] || continue
-  owner="$(printf '%s' "$covered" | awk -F'\t' -v id="$id" '$1 == id { print $2; exit }')"
-  if [ -z "$owner" ]; then
-    fail "$workflow publishes per-platform package '$id' (from $manifest) and no target covers it; add \"$id\" to the covers list of npm:@skill-test/sdk, whose optionalDependencies resolve it"
-    continue
-  fi
-  owner_manifest="$(printf '%s' "$declared" | awk -F'\t' -v id="$owner" '$1 == id { print $3 }')"
-  case "$owner_manifest" in
-    *.json)
-      pinned="$(jq -rs --arg n "${id#npm:}" 'if length == 1 then .[0].optionalDependencies[$n] | if type == "string" then . else "" end else "" end' "$owner_manifest" 2>/dev/null)" ||
-        pinned=""
-      ;;
-    *) pinned="" ;;
-  esac
-  [ -n "$pinned" ] ||
-    fail "$declarations has $owner cover '$id', but ${owner_manifest:-its manifest} does not pin it in optionalDependencies, so an install never resolves it; add \"${id#npm:}\": \"workspace:*\" there, or move the covers entry to the target that does pin it"
-done < <(printf '%s' "$platforms")
-
-while IFS=$'\t' read -r id owner; do
-  [ -n "$id" ] || continue
-  printf '%s\n' "$platform_ids" | grep -Fxq -- "$id" ||
-    fail "$declarations has $owner cover '$id', which $workflow does not publish; drop it from that covers list, or restore whatever published it"
-done < <(printf '%s' "$covered")
-
-while IFS=$'\t' read -r id _ manifest; do
-  case "$id:$manifest" in
-    npm:*.json) ;;
-    *) continue ;;
-  esac
-  [ -f "$manifest" ] || {
-    fail "$declarations names manifest $manifest for $id, which does not exist; point it at the package.json that publishes $id"
-    continue
-  }
-  if ! deps="$(jq -rs 'if length != 1 then error("it is not exactly one JSON document") else .[0] end | .optionalDependencies // {} | to_entries[]
-      | if (.value | type) != "string" then error("\(.key) is pinned by a non-string spec")
-        elif .value != "workspace:*" then error("\(.key) is pinned by \(.value), not workspace:*, so the SDK could install a platform binary from another release")
-        else .key end' "$manifest" 2>&1)"; then
-    fail "$manifest's optionalDependencies cannot be read ($deps); make it a JSON object of each platform package name to \"workspace:*\", which \`bun pm pack\` rewrites to this release's exact version"
-    continue
-  fi
-  while read -r dep; do
-    [ -n "$dep" ] || continue
-    printf '%s\n' "$platform_ids" | grep -Fxq -- "npm:$dep" ||
-      fail "$manifest pins '$dep' in optionalDependencies but $workflow never publishes it, so installs of $id cannot resolve it; publish it from the npm job's platform loop or drop the pin"
-  done <<<"$deps"
-done < <(printf '%s' "$declared")
-
-# One "<target>\t<runner>\t<bin>\t<wheel_tag>\t<npm_package>\t<npm_dir>" per
+# One "<target>\t<runner>\t<bin>\t<wheel_tag>\t<npm_package>\t<npm_dir>\t<job>" per
 # platform, or one "!\t<message>" per refusal. Parsed by Python's TOML reader;
 # every field must be one non-empty string.
 platform_rows="$(python3 -c '
 import sys, tomllib
-fields = ("target", "runner", "bin", "wheel_tag", "npm_package", "npm_dir")
+fields = ("target", "runner", "bin", "wheel_tag", "npm_package", "npm_dir", "job")
 names = "/".join(fields)
 try:
     with open(sys.argv[1], "rb") as f:
@@ -420,6 +250,172 @@ declared_cols() { printf '%s\n' "$platform_rows" | sed '/^$/d' | cut -f"$1"; }
 declared_targets="$(extract "$platforms_file's targets" declared_cols 1)" || exit 1
 declared_npm_packages="$(extract "$platforms_file's npm packages" declared_cols 5)" || exit 1
 declared_npm_dirs="$(extract "$platforms_file's npm dirs" declared_cols 6)" || exit 1
+published="" # one "<id>\t<manifest>" per target-shaped artifact, in publish order
+platforms="" # one "<id>\t<manifest>" per per-platform npm package
+
+# $1 = what is read, $2 = sed script. $publisher's matching lines.
+publish_calls() {
+  sed -n "$2" "$publisher" || {
+    echo "check-release-targets: could not read $publisher's $1; check its permissions or restore it from git" >&2
+    exit 1
+  }
+}
+crates="$(publish_calls "publish_crate calls" 's/^ *publish_crate \([A-Za-z0-9_-]*\) *$/\1/p')" || exit 1
+python_dirs="$(publish_calls "publish_python calls" 's/^ *publish_python \([^ ]*\) *$/\1/p')" || exit 1
+npm_dirs="$(publish_calls "publish_npm calls" 's/^ *publish_npm \([^ ]*\) *$/\1/p')" || exit 1
+while read -r crate; do
+  [ -n "$crate" ] || continue
+  manifest=""
+  for candidate in crates/*/Cargo.toml; do
+    [ "$(toml_section_name "$candidate" package)" = "$crate" ] && manifest="$candidate"
+  done
+  if [ -z "$manifest" ]; then
+    fail "$publisher publishes crate '$crate' but no crates/*/Cargo.toml has that [package] name; fix the publish_crate call or the manifest"
+    continue
+  fi
+  published="${published}crate:${crate}	${manifest}
+"
+done <<<"$crates"
+
+while read -r dir; do
+  [ -n "$dir" ] || continue
+  manifest="$dir/pyproject.toml"
+  name="$([ -f "$manifest" ] && toml_section_name "$manifest" project || true)"
+  if [ -z "$name" ]; then
+    fail "$publisher publishes the Python project in '$dir' but $manifest has no [project] name; restore it or fix the publish_python call"
+    continue
+  fi
+  published="${published}pypi:${name}	${manifest}
+"
+done <<<"$python_dirs"
+
+# Each build job publishes its platforms' carriers, named by $platforms_file.
+# shellcheck disable=SC2016 # the script's literal text, matched as written
+grep -Fq 'publish_tarball "$npm_package" "$products/$target"/skill-test-cli-*.tgz' "$publisher" ||
+  fail "$publisher no longer publishes each platform's staged npm carrier; point this gate at its new publication path"
+grep -Fq "bash $stager" scripts/stage-release-product.sh ||
+  fail "the production packager no longer stages binaries through $stager; update the source of carrier names"
+# shellcheck disable=SC2016 # the script's literal text, matched as written
+grep -Fq 'bash scripts/verify-staged-archives.sh "$products" "$version" --list-assets "${targets[@]}"' "$publisher" ||
+  fail "$publisher does not verify the staged archives before uploading them; run scripts/verify-staged-archives.sh over its job's targets and upload only the assets it lists"
+targets="$declared_targets"
+while read -r target; do
+  [ -n "$target" ] || continue
+  pkg="$(sed -n "s/^ *${target}) pkg=\"\\([^\"]*\\)\".*/\\1/p" "$stager")" || {
+    echo "check-release-targets: could not read $stager; check its permissions" >&2
+    exit 1
+  }
+  manifest="sdks/typescript/platforms/$pkg/package.json"
+  if [ -z "$pkg" ] || [ ! -f "$manifest" ]; then
+    fail "$platforms_file declares target '$target' but $stager maps it to no committed platform package; add its case arm and sdks/typescript/platforms/<pkg>/package.json"
+    continue
+  fi
+  name="$(json_name "$manifest")"
+  if [ -z "$name" ]; then
+    fail "$manifest is not JSON with a string \"name\", so the platform package it publishes cannot be named; restore its name"
+    continue
+  fi
+  platforms="${platforms}npm:${name}	${manifest}
+"
+done < <(printf '%s\n' "$targets")
+platform_manifests="$(printf '%s' "$platforms" | cut -f2)"
+for manifest in sdks/typescript/platforms/*/package.json; do
+  [ -f "$manifest" ] || continue
+  in_list "$manifest" "$platform_manifests" ||
+    fail "$manifest is committed but no $platforms_file platform stages it, so it is never published; declare its platform there, or delete the package"
+done
+while read -r dir; do
+  [ -n "$dir" ] || continue
+  manifest="$dir/package.json"
+  name="$([ -f "$manifest" ] && json_name "$manifest" || true)"
+  if [ -z "$name" ]; then
+    fail "$publisher publishes the npm package in '$dir' but $manifest is missing or has no string name; restore it or fix the publish_npm call"
+    continue
+  fi
+  published="${published}npm:${name}	${manifest}
+"
+done <<<"$npm_dirs"
+
+[ -n "$published" ] ||
+  fail "no published artifact could be derived from $publisher; its publish calls moved, so point this gate's extraction at their new shape"
+
+published_ids="$(printf '%s' "$published" | cut -f1)"
+platform_ids="$(printf '%s' "$platforms" | cut -f1)"
+
+while IFS=$'\t' read -r id manifest; do
+  [ -n "$id" ] || continue
+  if ! in_list "$id" "$declared_ids"; then
+    fail "$publisher publishes '$id' (from $manifest) and $declarations declares no target for it, so a consumer waiting on it gets no hold; add a [[target]] with id = \"$id\" and manifest = \"$manifest\""
+    continue
+  fi
+  want="$(printf '%s' "$declared" | awk -F'\t' -v id="$id" '$1 == id { print $3 }')"
+  [ "$want" = "$manifest" ] ||
+    fail "$declarations gives '$id' manifest \"$want\" but $publisher publishes it from $manifest; set that target's manifest = \"$manifest\""
+done < <(printf '%s' "$published")
+
+while read -r id; do
+  [ -n "$id" ] || continue
+  in_list "$id" "$published_ids" && continue
+  if in_list "$id" "$platform_ids"; then
+    fail "$declarations declares per-platform package '$id' as a target; nothing depends on it by name, so move it into the covers list of the npm target whose optionalDependencies pin it"
+  else
+    fail "$declarations declares '$id', which $publisher does not publish; remove that [[target]], or restore whatever published it"
+  fi
+done < <(printf '%s\n' "$declared_ids")
+
+if [ "$(printf '%s\n' "$declared_ids" | grep -Fxf <(printf '%s\n' "$published_ids") || true)" != \
+  "$(printf '%s\n' "$published_ids" | grep -Fxf <(printf '%s\n' "$declared_ids") || true)" ]; then
+  fail "$declarations lists its targets in a different order than $publisher publishes them ($(printf '%s' "$published_ids" | tr '\n' ' ')); reorder the [[target]] entries to match"
+fi
+
+while IFS=$'\t' read -r id manifest; do
+  [ -n "$id" ] || continue
+  owner="$(printf '%s' "$covered" | awk -F'\t' -v id="$id" '$1 == id { print $2; exit }')"
+  if [ -z "$owner" ]; then
+    fail "$publisher publishes per-platform package '$id' (from $manifest) and no target covers it; add \"$id\" to the covers list of npm:@skill-test/sdk, whose optionalDependencies resolve it"
+    continue
+  fi
+  owner_manifest="$(printf '%s' "$declared" | awk -F'\t' -v id="$owner" '$1 == id { print $3 }')"
+  case "$owner_manifest" in
+    *.json)
+      pinned="$(jq -rs --arg n "${id#npm:}" 'if length == 1 then .[0].optionalDependencies[$n] | if type == "string" then . else "" end else "" end' "$owner_manifest" 2>/dev/null)" ||
+        pinned=""
+      ;;
+    *) pinned="" ;;
+  esac
+  [ -n "$pinned" ] ||
+    fail "$declarations has $owner cover '$id', but ${owner_manifest:-its manifest} does not pin it in optionalDependencies, so an install never resolves it; add \"${id#npm:}\": \"workspace:*\" there, or move the covers entry to the target that does pin it"
+done < <(printf '%s' "$platforms")
+
+while IFS=$'\t' read -r id owner; do
+  [ -n "$id" ] || continue
+  in_list "$id" "$platform_ids" ||
+    fail "$declarations has $owner cover '$id', which $publisher does not publish; drop it from that covers list, or restore whatever published it"
+done < <(printf '%s' "$covered")
+
+while IFS=$'\t' read -r id _ manifest; do
+  case "$id:$manifest" in
+    npm:*.json) ;;
+    *) continue ;;
+  esac
+  [ -f "$manifest" ] || {
+    fail "$declarations names manifest $manifest for $id, which does not exist; point it at the package.json that publishes $id"
+    continue
+  }
+  if ! deps="$(jq -rs 'if length != 1 then error("it is not exactly one JSON document") else .[0] end | .optionalDependencies // {} | to_entries[]
+      | if (.value | type) != "string" then error("\(.key) is pinned by a non-string spec")
+        elif .value != "workspace:*" then error("\(.key) is pinned by \(.value), not workspace:*, so the SDK could install a platform binary from another release")
+        else .key end' "$manifest" 2>&1)"; then
+    fail "$manifest's optionalDependencies cannot be read ($deps); make it a JSON object of each platform package name to \"workspace:*\", which \`bun pm pack\` rewrites to this release's exact version"
+    continue
+  fi
+  while read -r dep; do
+    [ -n "$dep" ] || continue
+    in_list "npm:$dep" "$platform_ids" ||
+      fail "$manifest pins '$dep' in optionalDependencies but $publisher never publishes it, so installs of $id cannot resolve it; declare its platform in $platforms_file or drop the pin"
+  done <<<"$deps"
+done < <(printf '%s' "$declared")
+
 # Set operations over newline lists, in one awk each so a failure is the
 # command's own exit status rather than a process substitution's lost one.
 # $1 = A, $2 = B: the lines of A not in B, each once, in A's order.
@@ -470,68 +466,20 @@ compare_platforms() {
   done <<<"$dupes"
 }
 
-# A workflow matrix's one-line `- { target: T, os: R[, bin: B] }` rows as
-# "T\tR[\tB]". $1 = workflow, $2 = job id (empty: the whole file).
-matrix_rows() {
-  local body
-  if [ -n "$2" ]; then
-    body="$(awk -v job="  $2:" '
-      $0 == job { inside = 1; next }
-      inside && /^  [A-Za-z0-9_-]+:$/ { exit }
-      inside { print }
-    ' "$1")" || {
-      echo "check-release-targets: could not read $1; check its permissions" >&2
-      exit 1
-    }
-  else
-    body="$(cat "$1")" || {
-      echo "check-release-targets: could not read $1; check its permissions" >&2
-      exit 1
-    }
-  fi
-  printf '%s\n' "$body" | sed -n 's/^ *- { *target: *\([^ ,}]*\), *os: *\([^ ,}]*\)\(, *bin: *\([^ ,}]*\)\)\{0,1\} *}$/\1	\2	\4/p' | sed 's/	$//' || {
-    echo "check-release-targets: could not read $1's matrix rows (sed failed); check that sed is on PATH, then rerun" >&2
-    exit 1
-  }
+# release.yml's build jobs as "<runner>\t<job>": every job but `publish`, with
+# its literal runs-on.
+build_jobs() {
+  awk '
+    /^jobs:$/ { jobs = 1; next }
+    jobs && /^  [A-Za-z0-9_-]+:$/ { job = $1; sub(/:$/, "", job); next }
+    jobs && job != "" && job != "publish" && /^    runs-on: / { print $2 "\t" job }
+  ' "$release_workflow"
 }
-
-declared_builds="$(extract "$platforms_file's builds" declared_cols 1-3)" || exit 1
-matrix_fix="write one '- { target: <triple>, os: <runner>, bin: <file> }' row per $platforms_file platform, with its runner and bin"
-rows="$(matrix_rows "$workflow" binaries)" || exit 1
-# Darwin builds in its own Apple Silicon job; its targets are read from that
-# job's real upload artifact names (github-workflows:test checks its build step).
-darwin_runner="$(job_body darwin | sed -n 's/^ *runs-on: *\([^ ]*\)$/\1/p')" || {
-  echo 'check-release-targets: cannot extract Darwin runner; restore the literal runs-on field and verify sed is installed' >&2
-  exit 1
-}
-[ -n "$darwin_runner" ] || fail "$workflow has no literal Darwin runner; name the declared runner in its consolidated job"
-darwin_targets="$(job_body darwin | sed -n 's/^ *name: skilltest-\([^ ]*apple-darwin\)$/\1/p')" || {
-  echo 'check-release-targets: cannot extract Darwin artifacts; restore upload names and verify sed is installed' >&2
-  exit 1
-}
-while read -r target; do
-  [ -n "$target" ] || continue
-  rows="${rows}
-${target}\t${darwin_runner}\tskilltest"
-done <<<"$darwin_targets"
-rows="$(printf '%b\n' "$rows")"
-compare_platforms "$workflow's binaries matrix" "$declared_builds" "$rows" "$matrix_fix"
-# publish.yml's products job and release.yml's upload verify the staged
-# archives with verify-staged-archives.sh, which reads release-platforms.toml
-# itself, so neither restates the platform list. The executable graph contract
-# checks exact-run downloads.
-grep -Eq '^ +bash scripts/verify-staged-archives\.sh products ' < <(job_body products) ||
-  fail "$workflow's products job does not run scripts/verify-staged-archives.sh over products; verify every declared archive there before publishing"
-# shellcheck disable=SC2016 # the workflow's literal text, matched as written
-grep -Fq 'assets="$(bash scripts/verify-staged-archives.sh products "${TAG#v}" --list-assets)"' "$release_workflow" ||
-  fail "$release_workflow does not run scripts/verify-staged-archives.sh over products; verify every declared archive before uploading and upload only the assets it lists"
-
-windows_only() { printf '%s\n' "$declared_builds" | awk -F'\t' '$1 ~ /-windows-/'; }
-windows_builds="$(extract "$platforms_file's Windows builds" windows_only)" || exit 1
-what="$workflow's verify-windows matrix"
-rows="$(matrix_rows "$workflow" verify-windows)" || exit 1
-[ -n "$rows" ] || fail "$what has no one-line '- { target: ..., os: ..., bin: ... }' rows; restore that shape so this gate can read its platforms"
-compare_platforms "$what" "$windows_builds" "$rows" "it proves every declared Windows platform, and only those; $matrix_fix"
+runner_jobs() { printf '%s\n' "$platform_rows" | awk -F'\t' 'NF && !seen[$2, $7]++ { print $2 "\t" $7 }'; }
+declared_jobs="$(extract "$platforms_file's jobs" runner_jobs)" || exit 1
+workflow_jobs="$(extract "$release_workflow's build jobs" build_jobs)" || exit 1
+compare_platforms "$release_workflow's build jobs" "$declared_jobs" "$workflow_jobs" \
+  "give each declared platform the release.yml job that builds it as its job, and that job's runs-on as its runner"
 
 # $1 = file, $2 = sed script. The file's matching lines, or an exit naming it.
 read_lines() {
@@ -555,8 +503,6 @@ stager_dirs="$(read_lines "$stager" 's/^ *\([A-Za-z0-9_.-]*\)) pkg="\([^"]*\)" ;
 declared_target_dirs="$(extract "$platforms_file's npm dirs by target" declared_cols 1,6)" || exit 1
 compare_platforms "$stager's package map" "$declared_target_dirs" "$stager_dirs" \
   "give each declared target a '<target>) pkg=\"<npm_dir>\" ;;' arm with its declared npm_dir"
-
-compare_platforms "$workflow's npm 'for target in' loop" "$declared_targets" "$targets" "loop over every declared target"
 
 committed_packages=""
 for manifest in sdks/typescript/platforms/*/package.json; do
@@ -586,17 +532,6 @@ else
   fail "$sdk_manifest's optionalDependencies cannot be read ($optional); make it one JSON object whose optionalDependencies maps each platform package to a version spec"
 fi
 
-if assets="$(jq -rs 'if length != 1 then error("it is not exactly one JSON document") else .[0] end
-    | [.plugins[]? | select(type == "array" and .[0] == "@semantic-release/git")]
-    | if length == 1 then .[0][1].assets[] else error("it configures @semantic-release/git \(length) times, not once") end' "$releaserc" 2>&1)"; then
-  asset_dirs() { printf '%s\n' "$assets" | sed -n 's|^sdks/typescript/platforms/\([^/]*\)/package.json$|\1|p'; }
-  assets="$(extract "$releaserc's @semantic-release/git assets" asset_dirs)" || exit 1
-  compare_platforms "$releaserc's @semantic-release/git assets" "$declared_npm_dirs" "$assets" \
-    "list sdks/typescript/platforms/<npm_dir>/package.json for every declared platform, so the release commit carries its version"
-else
-  fail "$releaserc's @semantic-release/git assets cannot be read ($assets); restore that plugin entry with an assets list"
-fi
-
 grep -Fxq 'for pkg in sdks/typescript/platforms/*/package.json; do' "$set_version" ||
   fail "$set_version no longer versions every platform package through its 'for pkg in sdks/typescript/platforms/*/package.json; do' loop, so a declared platform's package can be left on the previous version; restore that loop"
 
@@ -604,4 +539,4 @@ if [ "$fails" -ne 0 ]; then
   printf 'check-release-targets: %d drift(s) between %s, %s and what they declare\n' "$fails" "$declarations" "$platforms_file" >&2
   exit 1
 fi
-echo "check-release-targets: every artifact publish.yml publishes is declared or covered, and every platform list matches $platforms_file"
+echo "check-release-targets: every artifact scripts/release.sh publishes is declared or covered, and every platform list matches $platforms_file"

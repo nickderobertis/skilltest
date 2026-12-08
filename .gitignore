@@ -24,6 +24,9 @@ node_modules/
 /sdks/typescript/platforms/*/bin/
 /sdks/python/skilltest_sdk/_bin/
 
+# What `just release <job> build` stages per target before its publish phase.
+/products/
+
 # screencomp: commit the digest baseline (shots/baseline/*.json) and the README
 # images (docs/screenshots/*.svg + demo.gif), but not the regenerated capture
 # trees (see screenshots/AGENTS.md).

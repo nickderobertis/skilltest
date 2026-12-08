@@ -68,12 +68,19 @@ bootstrap:
     cargo fetch --locked
     uv sync --locked
     @just pool-maintenance-tool
+    @just release-plz-tool
 
 # Install the pinned cargo-prune-superseded `pool-maintenance` runs, only when the
 # one on PATH is not already that release (pool-maintenance/declaration/
 # pool-maintenance-test.sh runs it directly and through `bootstrap`).
 pool-maintenance-tool:
     @[ "$(cargo-prune-superseded --version 2>/dev/null)" = "cargo-prune-superseded {{prune-superseded-version}}" ] || cargo install --locked cargo-prune-superseded --version {{prune-superseded-version}}
+
+# Install the release-plz .github/ci-tool-versions pins into this clone
+# (scripts/install-release-plz.sh), for `release-version` and the
+# `github-workflows` test that drives it. Not on Windows, where neither runs.
+release-plz-tool:
+    @{{ if os_family() == "windows" { "true" } else { "bash scripts/install-release-plz.sh >/dev/null" } }}
 
 # Install nx and the TS workspace exactly as locked — the slice of `bootstrap` a
 # CI job needs to run an nx recipe (the live suites) without the Python stack.
@@ -139,6 +146,26 @@ ci-warm:
     @{{nx}} show projects --with-target test-compile | grep -q . || { echo "ci-warm: no project declares a test-compile target; add one beside each Rust project's test target" >&2; exit 1; }
     {{nx}} run-many --skip-nx-cache -t build test-compile coverage-build --exclude={{live}}
 
+# One phase of one release job (docs/releasing.md): `just release <job> <phase>
+# --tag <tag>`, where <job> is a build job of .github/workflows/release.yml (build-linux,
+# build-linux-arm64, build-macos, build-windows) or `publish`, and <phase> is `build`,
+# `publish`, `verify` or `available`. Each build job builds its platform's artifacts once,
+# installs and runs those files, publishes them and verifies them from the registries.
+release job phase *args:
+    @bash scripts/release.sh {{job}} {{phase}} {{args}}
+
+# What release-plz.yml runs before it opens the release pull request: release-plz
+# decides the next version and scripts/set-version.sh moves every manifest and
+# lockfile to it (scripts/prepare-release-version.sh), with the pinned release-plz.
+release-version:
+    @release_plz="$(bash scripts/install-release-plz.sh)" && RELEASE_PLZ="$release_plz" bash scripts/prepare-release-version.sh
+
+# What release-plz.yml runs after `release-plz release-pr`: opens the release pull
+# request of a release Nx selected and release-plz did not, or closes a stale one
+# (scripts/open-release-pr.sh). Needs GH_TOKEN and a checkout that can push.
+release-pr:
+    @bash scripts/open-release-pr.sh
+
 # The pool maintenance onevcs runs in each idle warm-pool slot of this repository
 # (onevcs.toml): prune each unit's superseded cargo builds older than 2 days from
 # every target dir this repository's builds write to — `target`, the one
@@ -182,15 +209,16 @@ contract-check:
 # uncached, so they run even when only release-targets.toml or a workflow
 # changed; this recipe adds the tests): the
 # `release-contract` project's `lint` — the declaration against what
-# publish.yml publishes, and the docs that state the release checksum names
+# scripts/release.sh publishes, and the docs that state the release checksum names
 # against scripts/release-checksums.txt — then `skilltest-scripts`' `lint` and `test`, every
 # script's offline test (drift-gate mutations, the release probe with curl
-# doubled, the archive verifier, install.sh's journeys, publish.yml's
-# registry-install retries, …) and the gate that every script under scripts/ has
-# one, and `skilltest-scripts-git`'s, the tests that drive real Git (release.yml's
-# release-ensuring script, the affected tier's base derivation, that gate).
+# doubled, the archive verifier, install.sh's journeys, every phase of
+# `just release`, the registry-install retries, …) and the gate that every script under scripts/ has
+# one, `skilltest-scripts-git`'s, the tests that drive real Git (the
+# affected tier's base derivation, that gate), and `skilltest-scripts-release`'s,
+# the release scripts' journeys.
 release-targets-check:
-    @{{nx}} run-many -t lint test -p release-contract skilltest-scripts skilltest-scripts-git --output-style=static
+    @{{nx}} run-many -t lint test -p release-contract skilltest-scripts skilltest-scripts-git skilltest-scripts-release --output-style=static
 
 # Workflow lint (part of `just check`; workspace-level, since no nx project owns
 # .github/workflows/): actionlint over every workflow, handing each `run:` script
@@ -215,9 +243,10 @@ boundaries-check:
 # jobs each event runs across .github/workflows — a pull request starting ci.yml
 # alone and reporting every check .github/governance.json requires, a push to
 # main running `budgets`, the cache warm and every live suite, the
-# `chore(release):` commit running no live suite, the tag workflows — that
+# `chore(release):` commit running no live suite, release.yml starting from the
+# published Release alone and running each job's `just release` phases — that
 # rust-toolchain.toml provisions exactly the
-# targets the build matrices name, and that every step running an Nx-invoking
+# targets release-platforms.toml ships, and that every step running an Nx-invoking
 # recipe installs bun and the locked workspace first; then its own test.
 # Needs `uv`.
 workflows-check:

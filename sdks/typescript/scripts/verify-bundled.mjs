@@ -10,7 +10,7 @@
 // binary itself — must find <skill-dir> valid. A pass can only come from the
 // bundled binary.
 //
-// Used by publish.yml's release-time install proof; not published (the package
+// Used by the release's `verify` phases (scripts/release.sh); not published (the package
 // ships only dist/). Quiet on success: one line.
 import { spawnSync } from "node:child_process";
 import { existsSync, statSync } from "node:fs";

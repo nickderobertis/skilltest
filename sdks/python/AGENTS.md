@@ -35,7 +35,7 @@ contract into Pydantic models. No framework code — pytest support lives in
   bundling the CLI under `skilltest_sdk/_bin/` (plus a pure-wheel/sdist
   fallback), built by `scripts/build-python-wheel.sh`/`build-python-dist.sh` and
   proven by the `install-smoke` project in each `test-<os>` CI job
-  (`scripts/verify_bundled.py` on Windows, also the release's `verify-windows`). The runner resolves the bundled binary first, falling back
+  (`scripts/verify_bundled.py` on Windows, also the release's `verify` phases). The runner resolves the bundled binary first, falling back
   to `$SKILLTEST_BIN`/`PATH`.
 - It depends on `oneharness-cli`, bounded to the release line
   `scripts/install-oneharness.sh` pins (`crates/skilltest-cli-e2e/tests/pins.rs`

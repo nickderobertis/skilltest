@@ -8,11 +8,14 @@
 #   scripts/build-python-dist.sh <binaries-dir> [out-dir]
 #
 # <binaries-dir> holds one subdir per target named `skilltest-<rust-target>`,
-# each containing the `skilltest` binary — `skilltest.exe` for a Windows target
-# (the layout of the publish workflow's
-# downloaded build artifacts). Missing targets are skipped with a notice.
+# each containing the `skilltest` binary — `skilltest.exe` for a Windows target.
+# A target with no binary gets no wheel, and the one
+# line this prints on success names each.
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || {
+  echo "error: build-python-dist.sh could not enter the repository root above $0; run it from a complete checkout" >&2
+  exit 1
+}
 
 bindir="${1:-}"
 outdir="${2:-$PWD/sdks/python/dist}"
@@ -30,28 +33,36 @@ fi
 # list to it.
 targets="x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu aarch64-apple-darwin x86_64-pc-windows-msvc aarch64-pc-windows-msvc"
 
-rm -rf "$outdir"
-mkdir -p "$outdir"
+{ rm -rf "$outdir" && mkdir -p "$outdir"; } || {
+  echo "error: could not empty and recreate $outdir; check that its parent is writable, or pass another out-dir" >&2
+  exit 1
+}
 
+read -r -a target_list <<<"$targets"
 built=0
-for target in $targets; do
+skipped=""
+for target in "${target_list[@]}"; do
   case "$target" in
     *-windows-*) binary="$bindir/skilltest-$target/skilltest.exe" ;;
     *) binary="$bindir/skilltest-$target/skilltest" ;;
   esac
   if [ ! -f "$binary" ]; then
-    echo "notice: no binary for $target — skipping its wheel" >&2
+    skipped="$skipped $target"
     continue
   fi
-  bash scripts/build-python-wheel.sh "$target" "$binary" "$outdir"
+  # The wheel script names its own failure and remedy on stderr.
+  bash scripts/build-python-wheel.sh "$target" "$binary" "$outdir" >/dev/null || exit 1
   built=$((built + 1))
 done
 
 # Pure wheel + sdist fallback, built with an empty _bin so they stay py3-none-any.
-rm -rf sdks/python/skilltest_sdk/_bin
+rm -rf sdks/python/skilltest_sdk/_bin || {
+  echo "error: could not remove sdks/python/skilltest_sdk/_bin, so the pure wheel would bundle a binary; remove it by hand, then rerun" >&2
+  exit 1
+}
 (cd sdks/python && rm -rf build && uv build --out-dir "$outdir" >/dev/null) || {
   echo "error: building the pure wheel and sdist in sdks/python failed; run \`uv build\` there to reproduce" >&2
   exit 1
 }
 
-echo "python dist: $built platform wheel(s) + sdist + pure wheel in $outdir"
+echo "python dist: $built platform wheel(s) + sdist + pure wheel in $outdir${skipped:+ (no binary, so no wheel, for:$skipped)}"
