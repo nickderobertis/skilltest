@@ -190,6 +190,19 @@ test("release artifact authority retains every platform and enforces pre-publica
       { encoding: "utf8" },
     ),
   );
+  assert.ok(
+    Array.isArray(platforms) && platforms.length > 0,
+    "release-platforms.toml declares no platform",
+  );
+  for (const platform of platforms) {
+    for (const field of ["target", "runner", "bin"]) {
+      assert.equal(
+        typeof platform?.[field],
+        "string",
+        `release-platforms.toml: a platform has no string ${field}: ${JSON.stringify(platform)}`,
+      );
+    }
+  }
   const publish = graph["publish.yml"].jobs;
   // Linux cannot execute Darwin/Rosetta. Native packaging is exercised on the
   // host through release-packaging:packaging; these assertions preserve the
@@ -533,10 +546,27 @@ function withoutTrailingCommas(text) {
 // `workspace:*`, and bun never refreshes it, so scripts/set-version.sh writes it.
 test("bun.lock records every workspace package's own version", () => {
   const lock = JSON.parse(withoutTrailingCommas(readFileSync("bun.lock", "utf8")));
+  assert.ok(
+    lock?.workspaces !== null &&
+      typeof lock?.workspaces === "object" &&
+      !Array.isArray(lock.workspaces),
+    "bun.lock has no workspaces mapping",
+  );
   const workspaces = Object.entries(lock.workspaces).filter(([path]) => path !== "");
   assert.ok(workspaces.length > 0, "bun.lock names no workspace");
   for (const [path, entry] of workspaces) {
     const manifest = JSON.parse(readFileSync(join(path, "package.json"), "utf8"));
+    for (const [what, record] of [
+      ["bun.lock's entry", entry],
+      ["package.json", manifest],
+    ]) {
+      assert.equal(typeof record?.name, "string", `${path}: ${what} has no string name`);
+      // A private workspace that is never packed carries no version in either file.
+      assert.ok(
+        record.version === undefined || typeof record.version === "string",
+        `${path}: ${what} has a version that is not a string`,
+      );
+    }
     assert.equal(entry.name, manifest.name, path);
     assert.equal(
       entry.version,
