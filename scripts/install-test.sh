@@ -6,8 +6,10 @@
 # installs from a release offering either checksum name scripts/release-checksums.txt
 # declares on its own (v0.1.0-v0.13.0 carry only skilltest-<target>.sha256),
 # refuses one offering neither, and refuses a wrong checksum under either name.
-# It also stops, naming the fix, on an archive tar cannot unpack and on an
-# install directory it cannot create or write the binary into.
+# It also stops, naming the fix, on an archive tar cannot unpack or that holds
+# no binary, on an install directory it cannot create or write the binary
+# into, and on a version (given, or the latest the API names) that is not a
+# release tag, which it refuses before downloading. Success is one line.
 #
 # Quiet on success, one line. On failure it prints what the installer said.
 set -euo pipefail
@@ -95,7 +97,10 @@ while [ "\$#" -gt 1 ]; do
   shift
 done
 echo "\$1" >>"$work/fetched" || exit 23
-file="$work/release/\${1#https://github.com/nickderobertis/skilltest/releases/download/}"
+case "\$1" in
+  https://api.github.com/repos/nickderobertis/skilltest/releases/latest) file="$work/latest.json" ;;
+  *) file="$work/release/\${1#https://github.com/nickderobertis/skilltest/releases/download/}" ;;
+esac
 [ -f "\$file" ] || exit 22
 if [ -n "\$dest" ]; then cp "\$file" "\$dest" || exit 23; else cat "\$file" || exit 23; fi
 EOF
@@ -103,10 +108,11 @@ EOF
 }
 
 # Runs the installer on the host host() last set up, into a fresh directory
-# (or into $into, as the caller prepared it).
+# (or into $into, as the caller prepared it), at $tag (unset: v1.2.3; empty:
+# no SKILLTEST_VERSION, so the installer asks the API double for the latest).
 install_on() {
   { : >"$work/out" && : >"$work/fetched" && rm -rf "$work/dest"; } || fail "could not reset $work; check that it is writable"
-  PATH="$bin:$PATH" SKILLTEST_VERSION="${tag:-v1.2.3}" SKILLTEST_INSTALL_DIR="${into:-$work/dest}" sh scripts/install.sh >"$work/out" 2>&1
+  PATH="$bin:$PATH" SKILLTEST_VERSION="${tag-v1.2.3}" SKILLTEST_INSTALL_DIR="${into:-$work/dest}" sh scripts/install.sh >"$work/out" 2>&1
 }
 
 # $1 = what the host is, $2 = the target it must install, $3.. = host().
@@ -187,7 +193,58 @@ if install_on; then fail "the installer succeeded on an archive tar cannot unpac
 grep -Fq "could not unpack skilltest-$target.tar.gz from release $tag" "$work/out" ||
   fail "the installer failed on an unextractable archive without naming it; restore the unpack message in scripts/install.sh"
 [ ! -e "$work/dest/skilltest" ] || fail "the installer placed a binary from an archive it could not unpack"
+
+# An archive that unpacks but holds no skilltest binary.
+tag=v0.3.1
+mkdir -p "$work/release/$tag" "$work/empty-src" || fail "could not create $work/release/$tag; check that $work is writable"
+(: >"$work/empty-src/README" && cd "$work/release/$tag" && tar -czf "skilltest-$target.tar.gz" -C "$work/empty-src" README &&
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum "skilltest-$target.tar.gz"; else shasum -a 256 "skilltest-$target.tar.gz"; fi >"${names[0]}") ||
+  fail "could not publish an archive without a binary; check that $work is writable"
+if install_on; then fail "the installer succeeded on an archive holding no skilltest binary; stop when the binary is missing in scripts/install.sh"; fi
+grep -Fq "did not contain a 'skilltest' binary; report the release" "$work/out" ||
+  fail "the installer refused an archive without a binary but named no next action; restore that message in scripts/install.sh"
+
+# A release that does not exist: the download fails, and the message says what to check.
+tag=v9.9.9
+if install_on; then fail "the installer succeeded on a release that serves no archive"; fi
+grep -Fq "failed to download https://github.com/nickderobertis/skilltest/releases/download/v9.9.9/skilltest-$target.tar.gz; check your network connection" "$work/out" ||
+  fail "the installer failed a download without saying what to check; restore that message in scripts/install.sh"
+
+# The version is a URL path component: anything that is not a release tag is
+# refused before a single fetch, whether the caller set it or the API returned it.
+for tag in ../../../evil/v1.2.3 1.2.3 'v1.2.3/../x' latest; do
+  if install_on; then fail "the installer accepted SKILLTEST_VERSION=$tag, which is not a release tag; validate it in resolve_version"; fi
+  grep -Fq "SKILLTEST_VERSION is \`$tag\`, which is not a release tag" "$work/out" ||
+    fail "the installer refused SKILLTEST_VERSION=$tag without naming it as not a release tag; restore that message in scripts/install.sh"
+  [ ! -s "$work/fetched" ] || fail "the installer fetched $(head -1 "$work/fetched") for SKILLTEST_VERSION=$tag before refusing it; validate the version before any download"
+done
+tag=""
+printf '{\n  "tag_name": "v1.2.3/../../evil",\n  "name": "x"\n}\n' >"$work/latest.json" || fail "could not write $work/latest.json; check that $work is writable"
+if install_on; then fail "the installer accepted a latest-release tag that is not a release tag; validate the fetched tag in resolve_version"; fi
+grep -Fq "the latest release's tag_name is \`v1.2.3/../../evil\`, which is not a release tag" "$work/out" ||
+  fail "the installer refused a malformed latest-release tag without naming it; restore that message in scripts/install.sh"
+[ "$(wc -l <"$work/fetched")" -eq 1 ] || fail "the installer fetched more than the latest-release lookup before refusing its malformed tag"
+rm -f "$work/latest.json" || fail "could not remove $work/latest.json; check that $work is writable"
+if install_on; then fail "the installer succeeded although the latest release could not be fetched"; fi
+grep -Fq "could not fetch the latest release from https://api.github.com/repos/nickderobertis/skilltest/releases/latest; check your network connection, or set SKILLTEST_VERSION" "$work/out" ||
+  fail "the installer could not fetch the latest release without naming SKILLTEST_VERSION; restore that message in scripts/install.sh"
+
+# With no SKILLTEST_VERSION the latest release's tag is installed, a prerelease
+# tag included, and success is exactly one line whether or not the install
+# directory is on PATH.
+printf '{\n  "tag_name": "v1.2.4-rc.1",\n  "name": "x"\n}\n' >"$work/latest.json" || fail "could not write $work/latest.json; check that $work is writable"
+checksum_names "$target"
+publish v1.2.4-rc.1 "$target" "${names[@]}"
+install_on || fail "the installer failed to install the latest release the API named; fix resolve_version in scripts/install.sh"
+[ "$(cat "$work/out")" = "installed skilltest v1.2.4-rc.1 to $work/dest/skilltest; $work/dest is not on your PATH, so add it to use \`skilltest\` directly" ] ||
+  fail "installing off PATH did not print the one installed line carrying the PATH note"
 unset tag
+saved_path="$PATH"
+PATH="$work/dest:$PATH"
+install_on || fail "the installer failed with its install directory on PATH"
+PATH="$saved_path"
+[ "$(cat "$work/out")" = "installed skilltest v1.2.3 to $work/dest/skilltest" ] ||
+  fail "installing into a directory on PATH did not print exactly the one installed line"
 
 # An install directory that cannot be created: a regular file is in its way.
 : >"$work/blocker" || fail "could not write $work/blocker; check that $work is writable"
@@ -209,4 +266,4 @@ grep -Fq "could not write $into/skilltest; set SKILLTEST_INSTALL_DIR to a writab
 chmod 0755 "$into" || fail "could not make $into writable again; delete $work by hand"
 unset into
 
-echo "install-test: install.sh installs on Linux and Apple Silicon macOS from either checksum name, refuses a missing or wrong checksum or an archive or install directory it cannot use, and refuses Intel macOS before downloading"
+echo "install-test: install.sh installs on Linux and Apple Silicon macOS from either checksum name or the latest release, in one line; refuses a version or fetched tag that is not a release tag before downloading, a missing or wrong checksum, an archive or install directory it cannot use, and Intel macOS"

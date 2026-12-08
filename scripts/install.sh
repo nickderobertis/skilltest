@@ -13,6 +13,11 @@
 # Apple Silicon macOS; Intel macOS is no longer supported and is refused.
 
 set -eu
+# pipefail is not in every POSIX sh this is piped into (dash before 0.5.12), so
+# it is enabled where the shell has it and no step below depends on it: nothing
+# here parses a download through a pipeline.
+# shellcheck disable=SC3040 # probed in a subshell first, so a shell without the option skips it
+if (set -o pipefail) 2>/dev/null; then set -o pipefail; fi
 
 REPO="nickderobertis/skilltest"
 BIN="skilltest"
@@ -23,18 +28,18 @@ err() {
   exit 1
 }
 
-# Print a command's output, preferring curl, falling back to wget.
+# $1 = a URL, printed to stdout: curl, else wget.
 fetch() {
   if command -v curl >/dev/null 2>&1; then
     curl -fsSL "$1"
   elif command -v wget >/dev/null 2>&1; then
     wget -qO- "$1"
   else
-    err "need curl or wget to download files"
+    err "need curl or wget to download files; install one and run the installer again"
   fi
 }
 
-# Download a URL to a file.
+# $1 = a URL, $2 = the file it is saved to.
 download() {
   if command -v curl >/dev/null 2>&1; then
     curl -fsSL -o "$2" "$1"
@@ -72,24 +77,43 @@ detect_target() {
 
 sha256_of() {
   if command -v sha256sum >/dev/null 2>&1; then
-    sha256sum "$1" | awk '{print $1}'
+    digest="$(sha256sum "$1")" || err "sha256sum could not read $1; check free space in its directory and run the installer again"
   elif command -v shasum >/dev/null 2>&1; then
-    shasum -a 256 "$1" | awk '{print $1}'
+    digest="$(shasum -a 256 "$1")" || err "shasum could not read $1; check free space in its directory and run the installer again"
   else
-    err "need sha256sum or shasum to verify the download"
+    err "need sha256sum or shasum to verify the download; install one and run the installer again"
   fi
+  printf '%s' "${digest%% *}"
+}
+
+# The version becomes a path component of every download URL, so only the tag
+# shape releases carry (vMAJOR.MINOR.PATCH, optionally -pre or +build) passes.
+# $1 = the value, $2 = where it came from.
+require_release_tag() {
+  case "$1" in
+    *[!0-9A-Za-z.+-]*) ;;
+    v[0-9]*.[0-9]*.[0-9]*) return 0 ;;
+  esac
+  err "$2 is \`$1\`, which is not a release tag (vMAJOR.MINOR.PATCH, e.g. v1.2.3); set SKILLTEST_VERSION to a tag listed at https://github.com/$REPO/releases"
 }
 
 resolve_version() {
   if [ -n "${SKILLTEST_VERSION:-}" ]; then
+    require_release_tag "$SKILLTEST_VERSION" "SKILLTEST_VERSION"
     printf '%s' "$SKILLTEST_VERSION"
     return
   fi
-  # Parse tag_name from the GitHub API without requiring jq.
-  tag="$(fetch "https://api.github.com/repos/$REPO/releases/latest" |
-    grep '"tag_name"' | head -1 |
-    sed -E 's/.*"tag_name": *"([^"]+)".*/\1/')"
-  [ -n "$tag" ] || err "could not determine the latest release; set SKILLTEST_VERSION"
+  latest="https://api.github.com/repos/$REPO/releases/latest"
+  body="$(fetch "$latest")" ||
+    err "could not fetch the latest release from $latest; check your network connection, or set SKILLTEST_VERSION to a tag listed at https://github.com/$REPO/releases"
+  # Parse the first tag_name from the GitHub API without requiring jq.
+  tag="$(
+    sed -n -E '/"tag_name"/{s/.*"tag_name": *"([^"]+)".*/\1/p;q;}' <<EOF
+$body
+EOF
+  )" || tag=""
+  [ -n "$tag" ] || err "could not determine the latest release from $latest; set SKILLTEST_VERSION to a tag listed at https://github.com/$REPO/releases"
+  require_release_tag "$tag" "the latest release's tag_name"
   printf '%s' "$tag"
 }
 
@@ -105,10 +129,11 @@ main() {
     exit 0
   fi
 
-  tmp="$(mktemp -d)"
-  trap 'rm -rf "$tmp"' EXIT
+  tmp="$(mktemp -d)" || err "could not create a scratch directory; check that \$TMPDIR (or /tmp) is writable and has space, then run the installer again"
+  trap 'rm -rf "$tmp" || printf "install.sh: could not remove %s; delete it by hand\n" "$tmp" >&2' EXIT
 
-  download "$url" "$tmp/$asset" || err "failed to download $url"
+  download "$url" "$tmp/$asset" ||
+    err "failed to download $url; check your network connection and that release $version ships $asset (https://github.com/$REPO/releases), or set SKILLTEST_VERSION to another release"
   # Releases from the next one on carry both checksum names; v0.1.0-v0.13.0
   # carry only $BIN-<target>.sha256 (scripts/release-checksums.txt).
   checksum="$asset.sha256"
@@ -125,21 +150,18 @@ main() {
     err "checksum mismatch for $asset (its $checksum says $expected, the download hashes to $actual); re-download, or report the release"
 
   tar -xzf "$tmp/$asset" -C "$tmp" || err "could not unpack $asset from release $version; check free space in $tmp, or re-download"
-  [ -f "$tmp/$BIN" ] || err "archive did not contain a '$BIN' binary"
+  [ -f "$tmp/$BIN" ] || err "$asset from release $version did not contain a '$BIN' binary; report the release at https://github.com/$REPO/issues, or set SKILLTEST_VERSION to another release"
 
   mkdir -p "$INSTALL_DIR" || err "could not create $INSTALL_DIR; set SKILLTEST_INSTALL_DIR to a writable directory"
   install -m 0755 "$tmp/$BIN" "$INSTALL_DIR/$BIN" 2>/dev/null ||
     { cp "$tmp/$BIN" "$INSTALL_DIR/$BIN" && chmod 0755 "$INSTALL_DIR/$BIN"; } ||
     err "could not write $INSTALL_DIR/$BIN; set SKILLTEST_INSTALL_DIR to a writable directory"
 
-  printf 'installed %s %s to %s/%s\n' "$BIN" "$version" "$INSTALL_DIR" "$BIN"
   case ":$PATH:" in
-    *":$INSTALL_DIR:"*) ;;
-    *)
-      # shellcheck disable=SC2016 # the backticks are Markdown-style quoting in the message, not a substitution
-      printf 'note: %s is not on your PATH; add it to use `%s` directly.\n' "$INSTALL_DIR" "$BIN"
-      ;;
+    *":$INSTALL_DIR:"*) note="" ;;
+    *) note="; $INSTALL_DIR is not on your PATH, so add it to use \`$BIN\` directly" ;;
   esac
+  printf 'installed %s %s to %s/%s%s\n' "$BIN" "$version" "$INSTALL_DIR" "$BIN" "$note"
 }
 
 main "$@"

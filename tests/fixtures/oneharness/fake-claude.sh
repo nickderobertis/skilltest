@@ -71,7 +71,7 @@ mode=""
 input_format=""
 args=("$@")
 i=0
-while [ $i -lt ${#args[@]} ]; do
+while [ "$i" -lt "${#args[@]}" ]; do
   case "${args[$i]}" in
     --input-format | --settings | --append-system-prompt-file | --json-schema | --model | --permission-mode | --output-format)
       if [ "$((i + 1))" -ge "${#args[@]}" ]; then
@@ -201,7 +201,10 @@ fi
 # The PreToolUse hook oneharness installed for this run, if any.
 hook=""
 if [ -n "$settings" ] && [ -f "$settings" ]; then
-  hook="$(jq -r '.hooks.PreToolUse[0].hooks[0].command // empty' "$settings")"
+  hook="$(jq -r '.hooks.PreToolUse[0].hooks[0].command // empty' "$settings")" || {
+    echo "fake-claude: could not read the PreToolUse hook from $settings (jq's error is above); check that oneharness wrote valid JSON settings and rerun the integration test" >&2
+    exit 2
+  }
 fi
 
 marker_text() { # marker_text <marker>: text after the marker, sans a trailing -->

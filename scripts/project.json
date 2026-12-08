@@ -53,6 +53,8 @@
           "bash scripts/verify-release-archive-test.sh >/dev/null",
           "bash scripts/install-test.sh >/dev/null",
           "bash scripts/install-oneharness-test.sh >/dev/null",
+          "bash scripts/gen-contract-test.sh >/dev/null",
+          "bash scripts/demo-gif-test.sh >/dev/null",
           "bash scripts/await-registry-install-test.sh >/dev/null",
           "bash scripts/setup-llmlint-test.sh >/dev/null",
           "bash scripts/screenshots-test.sh >/dev/null",

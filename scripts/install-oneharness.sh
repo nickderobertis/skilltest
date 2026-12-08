@@ -56,25 +56,38 @@ case "$os/$arch" in
 esac
 
 asset="oneharness-$version-$target"
-tmp="$(mktemp -d)"
-trap 'rm -rf "$tmp"' EXIT
+tmp="$(mktemp -d)" || fail "could not create a scratch directory; check that \$TMPDIR (or /tmp) is writable and has space, then re-run"
+trap 'rm -rf "$tmp" || echo "install-oneharness: could not remove $tmp; delete it by hand" >&2' EXIT
 
 gh release download "$version" --repo "$repo" \
   --pattern "$asset.tar.gz" --pattern "$asset.sha256" \
   --dir "$tmp" --clobber ||
   fail "could not download $asset from $repo@$version (is the release published and gh authenticated?)"
 
-want="$(awk '{print $1}' "$tmp/$asset.sha256")"
+redownload="re-run to download it again, or check the release at https://github.com/$repo/releases/tag/$version"
+# read fails on a final line with no newline yet still fills $want, so the
+# digest decides, not read's status.
+want=""
+read -r want _ <"$tmp/$asset.sha256" || [ -n "$want" ] ||
+  fail "$asset.sha256 from $repo@$version is empty or unreadable; $redownload"
 if command -v sha256sum >/dev/null 2>&1; then
-  got="$(sha256sum "$tmp/$asset.tar.gz" | awk '{print $1}')"
+  hashed="$(sha256sum "$tmp/$asset.tar.gz")" || fail "sha256sum could not read $tmp/$asset.tar.gz; $redownload"
+elif command -v shasum >/dev/null 2>&1; then
+  hashed="$(shasum -a 256 "$tmp/$asset.tar.gz")" || fail "shasum could not read $tmp/$asset.tar.gz; $redownload"
 else
-  got="$(shasum -a 256 "$tmp/$asset.tar.gz" | awk '{print $1}')"
+  fail "needs sha256sum or shasum to verify the download; install one and re-run"
 fi
+got="${hashed%% *}"
 [ -n "$want" ] && [ "$want" = "$got" ] ||
-  fail "checksum mismatch for $asset.tar.gz (want=$want got=$got) — refusing to install"
+  fail "checksum mismatch for $asset.tar.gz (want=$want got=$got) — refusing to install; $redownload"
 
-tar -xzf "$tmp/$asset.tar.gz" -C "$tmp"
-mkdir -p "$dest"
-install -m 0755 "$tmp/oneharness" "$dest/oneharness"
+tar -xzf "$tmp/$asset.tar.gz" -C "$tmp" ||
+  fail "could not unpack $asset.tar.gz; check free space in $tmp, then re-run"
+[ -f "$tmp/oneharness" ] ||
+  fail "$asset.tar.gz holds no oneharness binary; report the release at https://github.com/$repo/issues, or pass another version"
+mkdir -p "$dest" ||
+  fail "could not create $dest; set ONEHARNESS_INSTALL_DIR to a writable directory and re-run"
+install -m 0755 "$tmp/oneharness" "$dest/oneharness" ||
+  fail "could not write $dest/oneharness; set ONEHARNESS_INSTALL_DIR to a writable directory and re-run"
 
 printf 'oneharness %s installed to %s\n' "$version" "$dest/oneharness"

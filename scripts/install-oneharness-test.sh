@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Test of scripts/install-oneharness.sh, run as a subprocess with `gh` and
 # `uname` doubled on PATH: it installs the release asset whose checksum matches,
-# and refuses a checksum mismatch, a host the release ships no prebuilt for, a
-# version that is not tag-shaped and a missing `gh` — each before installing.
+# and refuses a checksum mismatch, an install directory it cannot create, a
+# host the release ships no prebuilt for, a version that is not tag-shaped and
+# a missing `gh` — each before installing, and each naming the fix.
 #
 # Quiet on success, one line. On failure it names the case and what it did.
 set -euo pipefail
@@ -81,6 +82,9 @@ out="$(run "$work/ok" v1.2.3)" || fail "a matching checksum was not installed: $
 case "$out" in *"oneharness v1.2.3 installed to $work/ok/oneharness"*) ;; *) fail "the install line is missing: $out" ;; esac
 
 CORRUPT=1 refused "a checksum mismatch" "checksum mismatch" "$work/bad-sum" v1.2.3
+CORRUPT=1 refused "a checksum mismatch's next action" "refusing to install; re-run to download it again, or check the release at https://github.com/nickderobertis/oneharness/releases/tag/v1.2.3" "$work/bad-sum" v1.2.3
+: >"$work/blocker" || setup_failed "a file blocking the install directory"
+refused "an install directory that cannot be created" "could not create $work/blocker/bin; set ONEHARNESS_INSTALL_DIR to a writable directory" "$work/blocker/bin" v1.2.3
 HOST_OS=Darwin HOST_ARCH=x86_64 refused "Intel macOS" "unsupported host Darwin/x86_64" "$work/intel" v1.2.3
 refused "a non-tag version" "must be tag-shaped" "$work/bad-version" 1.2.3
 nogh="$(mktemp -d "$work/nogh.XXXX")" || setup_failed "the PATH without gh"
@@ -90,4 +94,4 @@ out="$(PATH="$nogh" ONEHARNESS_INSTALL_DIR="$work/no-gh" "$nogh/bash" "$script" 
 [ "$status" -eq 1 ] || fail "a host without gh exited $status, not 1: $out"
 case "$out" in *"needs the GitHub CLI (\`gh\`)"*"cargo install --git"*) ;; *) fail "a host without gh was not told to install gh or build from source: $out" ;; esac
 
-echo "install-oneharness-test: installs a checksum-matched asset, and refuses a mismatch, Intel macOS, a non-tag version and a missing gh"
+echo "install-oneharness-test: installs a checksum-matched asset, and refuses a mismatch, an uncreatable install directory, Intel macOS, a non-tag version and a missing gh"
