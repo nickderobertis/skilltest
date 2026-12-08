@@ -74,10 +74,12 @@ class Matcher:
     [`matching`][skilltest_sdk.mock.matching],
     [`anything`][skilltest_sdk.mock.anything]) rather than instantiating.
 
-    ``predicate`` is the hook-side predicate this matcher can be lowered to
-    for a *mock's* criteria (`None` when it cannot cross that boundary);
-    ``compiled`` is the same predicate as the plain mapping the case schema
-    writes."""
+    ``compiled`` is the hook-side predicate this matcher can be lowered to for
+    a *mock's* criteria, as the plain mapping the case schema writes (`None`
+    when it cannot cross that boundary). It is the mapping the matcher was
+    given, so editing it in place changes what the matcher lowers to;
+    ``predicate`` reads it as the generated case model and refuses an edit the
+    schema does not allow."""
 
     def __init__(
         self,
@@ -87,21 +89,26 @@ class Matcher:
     ) -> None:
         self._check = check
         self.description = description
-        self._predicate = _as_predicate(compiled)
+        self.compiled = compiled
 
     @property
     def predicate(self) -> FieldPredicateSpec | None:
         """The hook-side predicate, as the generated case model."""
-        return self._predicate
+        return _as_predicate(self._compiled)
 
     @property
     def compiled(self) -> dict[str, str] | None:
         """The hook-side predicate as a mapping of the keys it sets."""
-        return None if self._predicate is None else self._predicate.model_dump(exclude_none=True)
+        return self._compiled
 
     @compiled.setter
     def compiled(self, value: dict[str, str] | FieldPredicateSpec | None) -> None:
-        self._predicate = _as_predicate(value)
+        match value:
+            case FieldPredicateSpec():
+                self._compiled = value.model_dump(exclude_none=True)
+            case _:
+                _as_predicate(value)
+                self._compiled = value
 
     def matches(self, value: str) -> bool:
         return self._check(value)

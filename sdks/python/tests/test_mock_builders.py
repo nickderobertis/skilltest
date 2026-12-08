@@ -109,3 +109,16 @@ def test_a_matcher_keeps_its_compiled_mapping_and_refuses_an_unknown_predicate()
     assert custom.compiled == {"contains": "fa"}
     with pytest.raises(SkilltestUsageError, match="compiled predicate must set only"):
         Matcher(lambda _value: True, "typo", {"contain": "git"})
+
+
+def test_editing_a_matchers_compiled_mapping_in_place_changes_what_it_lowers_to() -> None:
+    custom = Matcher(lambda value: "fa" in value, "has fa", {"equals": "fast"})
+    mock = stub(tool="bash", where={"mode": custom}, output="y")
+    assert custom.compiled is not None
+    del custom.compiled["equals"]
+    custom.compiled["contains"] = "fa"
+    (decl,) = compile_decls([mock])
+    assert decl["match"]["input"] == {"mode": {"contains": "fa"}}
+    custom.compiled["contain"] = "typo"
+    with pytest.raises(SkilltestUsageError, match="compiled predicate must set only"):
+        compile_decls([mock])
