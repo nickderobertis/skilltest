@@ -61,23 +61,29 @@ declared_version="$(sed -n 's/^schema_version = \([0-9]*\)$/\1/p' "$declarations
   unanswered "$declarations declares schema_version '$declared_version' and this probe reads exactly one, version $DECLARATION_SCHEMA_VERSION; leave a single schema_version line saying which shape the file is written in"
 # A [[target]] writing `id` twice is refused whole: which of the two a reader
 # would take is exactly what nobody wrote down.
-declared="$(awk '
-  /^[[:space:]]*\[/ { inside = ($0 == "[[target]]"); ids = 0; next }
-  inside && /^id[[:space:]]*=/ && ++ids > 1 { print "!duplicate"; exit }
-  inside && ids == 1 && match($0, /^id = "[^"]+"$/) {
-    entry = $0; sub(/^id = "/, "", entry); sub(/"$/, "", entry)
-    print entry
-  }
-' "$declarations")" || unanswered "could not read $declarations; check its permissions and retry"
+declared_ids() { # <declarations file>
+  awk '
+    /^[[:space:]]*\[/ { inside = ($0 == "[[target]]"); ids = 0; next }
+    inside && /^id[[:space:]]*=/ && ++ids > 1 { print "!duplicate"; exit }
+    inside && ids == 1 && match($0, /^id = "[^"]+"$/) {
+      entry = $0; sub(/^id = "/, "", entry); sub(/"$/, "", entry)
+      print entry
+    }
+  ' "$1"
+}
+declared="$(declared_ids "$declarations")" || unanswered "could not read $declarations; check its permissions and retry"
 case $'\n'"$declared"$'\n' in
   *$'\n!duplicate\n'*) unanswered "$declarations writes id twice in one [[target]]; keep the one that names the artifact and run 'onevcs release declaration .' to validate the rest" ;;
 esac
 [ -n "$declared" ] || unanswered "$declarations declares no release targets; restore its [[target]] entries"
 # llmlint: ignore-end[boundary_inputs_validated]
 
-if ! grep -Fxq -- "$identifier" <<<"$declared"; then
-  usage_error "'$identifier' is not a release target of this repository, so nothing can be said about it — this is not an answer of 'no release yet'. Declared: $(printf '%s' "$declared" | tr '\n' ' ')"
-fi
+# A pattern match, not a pipe into grep: grep -q can close the pipe on its first
+# match and fail the pipeline for an identifier that is declared.
+case $'\n'"$declared"$'\n' in
+  *$'\n'"$identifier"$'\n'*) ;;
+  *) usage_error "'$identifier' is not a release target of this repository, so nothing can be said about it — this is not an answer of 'no release yet'. Declared: $(printf '%s' "$declared" | tr '\n' ' ')" ;;
+esac
 
 registry="${identifier%%:*}"
 name="${identifier#*:}"
