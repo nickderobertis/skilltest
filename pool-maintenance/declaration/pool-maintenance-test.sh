@@ -166,6 +166,10 @@ run just pool-maintenance-tool
 boot="$work/bootstrap"
 mkdir -p "$boot" || fail "cannot create the bootstrap fixture under $work"
 cp "$root/justfile" "$boot/" || fail "cannot copy the justfile into $boot"
+# bootstrap goes on to install the release tooling (`release-plz-tool`); an inert
+# stand-in for its installer keeps this fixture offline and on the pruner.
+{ mkdir -p "$boot/scripts" && printf '#!%s\n' "$bash_path" >"$boot/scripts/install-release-plz.sh"; } ||
+  fail "cannot write the release-plz installer stand-in into $boot"
 setup=("$bin/bun install --frozen-lockfile" "$bin/cargo fetch --locked" "$bin/uv sync --locked")
 want_boot="$(printf '%s\n' "${setup[@]}" "$want_install")"
 want_boot="${want_boot%$'\n'}"
