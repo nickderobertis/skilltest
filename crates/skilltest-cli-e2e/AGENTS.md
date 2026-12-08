@@ -13,7 +13,8 @@ deterministic `skilltest-fake-provider`. Only the model is faked.
   streaming, the JSON contract against the `schemas/` goldens and the
   kitchen-sink case golden), `cli_errors.rs` (error classification, exit codes,
   hints), `fake_provider.rs` (the reference provider's protocol, malformed input
-  included), plus two repository-consistency gates: `pins.rs` (the oneharness
+  included), `live_cases.rs` (the live suite's case files under the strict judge
+  readings that failed them in CI, the paid harness doubled), plus two repository-consistency gates: `pins.rs` (the oneharness
   pin across the installer, recipe and both SDKs) and `release_assets.rs` (what
   `scripts/set-version.sh` rewrites).
 - **Depends on.** `skilltest-cli` (the binary under test), `skilltest-core`
