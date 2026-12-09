@@ -159,3 +159,91 @@ fn a_tool_event_kind_outside_the_set_is_refused_naming_the_field() {
         "the streamed refusal names the field: {message}"
     );
 }
+
+#[test]
+fn mock_call_actions_serialize_as_their_defined_strings() {
+    let respond = serde_json::json!({
+        "message": "Hello Dr. Smith",
+        "mock_calls": [
+            { "tool": "bash", "input": { "command": "ls" }, "action": "allow", "rule": null },
+            { "tool": "bash", "input": { "command": "rm -rf /" }, "action": "deny", "rule": null },
+            { "tool": "bash", "input": { "command": "cat a" }, "action": "rewrite", "rule": null },
+            { "tool": "bash", "input": { "command": "git push" }, "action": "stub", "rule": null },
+        ],
+    });
+    let out = run_with_respond_answer("actions", &respond, &["--spy", "--format", "json"]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let report = json(&out);
+    let actions: Vec<&str> = report["runs"][0]["mock_calls"]
+        .as_array()
+        .expect("the run carries mock_calls")
+        .iter()
+        .map(|record| record["action"].as_str().unwrap())
+        .collect();
+    assert_eq!(actions, ["allow", "deny", "rewrite", "stub"]);
+}
+
+#[test]
+fn a_mock_call_action_outside_the_set_is_refused_naming_the_field() {
+    // Through the command provider's `mock_calls`.
+    let respond = serde_json::json!({
+        "message": "Hello Dr. Smith",
+        "mock_calls": [{ "tool": "bash", "action": "block", "rule": null }],
+    });
+    let message = provider_error(&run_with_respond_answer(
+        "action-unknown",
+        &respond,
+        &["--spy", "--format", "json"],
+    ));
+    assert!(
+        message.contains("mock call field `action` is `block`")
+            && message.contains("allow, deny, rewrite, stub"),
+        "the refusal names the field, the value and the accepted set: {message}"
+    );
+
+    // Through the spy log oneharness appends to `--spy-file`.
+    let message = provider_error(&run_with_spy_log_verdict("block"));
+    assert!(
+        message.contains("invalid spy-log line")
+            && message.contains("mock call field `action` is `block`"),
+        "the spy-log refusal names the field: {message}"
+    );
+}
+
+// llmlint: ignore-block[e2e_not_mocked] A wire-format stub of `oneharness`, a separately published CLI, not a reproduction of it: it tests skilltest's own reading of the spy log oneharness appends to `--spy-file`. The real hook and log are proven by crates/skilltest-oneharness-e2e/tests/oneharness_integration.rs (`just test-oneharness`, e2e-claude.yml) and the `e2e-*` workflows.
+/// Run a spied case against an `oneharness` that logs one tool call with the
+/// given verdict to its `--spy-file`.
+fn run_with_spy_log_verdict(action: &str) -> Output {
+    let dir = temp_dir(&format!("spy-{action}"));
+    let oh = script(
+        &dir,
+        "oneharness",
+        &format!(
+            "spy=''\njudge=''\nwhile [ \"$#\" -gt 0 ]; do\n\
+             case \"$1\" in --spy-file) spy=\"$2\" ;; --schema) judge=1 ;; esac\nshift\ndone\n\
+             cat >/dev/null\n\
+             if [ -n \"$judge\" ]; then\n\
+             echo '{{\"results\":[{{\"status\":\"ok\",\"structured\":\
+             {{\"value\":true,\"reason\":\"ok\"}},\"schema_valid\":true}}]}}'\n\
+             exit 0\nfi\n\
+             if [ -n \"$spy\" ]; then\n\
+             echo '{{\"event\":{{\"tool_name\":\"Bash\",\"tool_input\":{{\"command\":\"ls\"}}}},\
+             \"action\":\"{action}\",\"rule\":null}}' >>\"$spy\" || exit 9\nfi\n\
+             echo '{{\"results\":[{{\"status\":\"ok\",\"text\":\"Hello Dr. Smith\"}}]}}'\n"
+        ),
+    );
+    Command::new(skilltest())
+        .arg("run")
+        .arg(fixtures().join("cases/greet_pass.yaml"))
+        .args(["--oneharness-bin", oh.to_str().unwrap()])
+        .args(["--platform", "claude-code", "--model", "sonnet"])
+        .args(["--spy", "--format", "json"])
+        .output()
+        .expect("executes")
+}
+// llmlint: ignore-end[e2e_not_mocked]

@@ -365,7 +365,7 @@ on the CLI), each run also carries **`mock_calls`**: every observed tool call
 in order, as `{tool, input, action, rule, mock}` — `input` is the **original,
 pre-rewrite** arguments (the transcript's `events` show post-rewrite reality,
 e.g. the printf a stub compiled to), `action` is the verdict applied
-(`allow`/`deny`/`rewrite`/`stub`), and `mock` names the declaration whose rule
+(`allow`/`deny`/`rewrite`/`stub`, a closed set), and `mock` names the declaration whose rule
 intercepted. `mock_calls` is `null` when the channel was off and `[]` when it
 was on with no tool calls — the SDKs rely on that distinction so an unbound
 spy errs instead of reading as "zero calls". Deterministic eval outcomes use

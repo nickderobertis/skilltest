@@ -75,9 +75,8 @@ class MockCall(BaseModel):
     ran); this shows what the skill *attempted*.
     """
 
-    action: str = Field(
-        ...,
-        description="The verdict applied: `allow` (fell through every rule), `deny`,\n`rewrite`, or `stub`.",
+    action: Literal["allow", "deny", "rewrite", "stub"] = Field(
+        ..., description="The verdict applied."
     )
     input: Any | None = Field(
         None, description="The tool's original input arguments; `null` when the event carried none."

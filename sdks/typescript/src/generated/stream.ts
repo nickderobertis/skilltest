@@ -43,6 +43,12 @@ export type EvalDetail = BooleanDetail | NumericDetail | CallsDetail;
  */
 export type Comparator = "gte" | "gt" | "lte" | "lt";
 /**
+ * The verdict the mock/spy channel applied to one tool call. A closed set: a
+ * provider's `mock_calls` record or a spy-log line with any other verdict is
+ * refused instead of being counted as an interception.
+ */
+export type MockAction = "allow" | "deny" | "rewrite" | "stub";
+/**
  * Who produced a message.
  */
 export type Role = "user" | "assistant" | "system";
@@ -283,10 +289,9 @@ export interface CallsDetail {
  */
 export interface MockCall {
   /**
-   * The verdict applied: `allow` (fell through every rule), `deny`,
-   * `rewrite`, or `stub`.
+   * The verdict applied.
    */
-  action: string;
+  action: MockAction;
   /**
    * The tool's original input arguments; `null` when the event carried none.
    */

@@ -37,7 +37,7 @@ use serde_json::{json, Value};
 use skilltest_core::mock::{
     decide, stub_command, validate_rules, AppliedAction, STUB_SEQUENCE_MARKER,
 };
-use skilltest_core::{Message, Role};
+use skilltest_core::{Message, MockAction, Role};
 
 /// One protocol request, owned: the fields these rules read. Parsed rather
 /// than picked out of loose JSON so an unknown `op` or judge `kind` is refused
@@ -145,7 +145,7 @@ fn respond(instructions: &str, mocks: Option<&Mocks>) -> Value {
         let decision = rules.and_then(|r| decide(r, Some(name), Some(&input)));
         let record_action = decision
             .as_ref()
-            .map_or("allow", |(_, action)| action.kind());
+            .map_or(MockAction::Allow, |(_, action)| action.kind());
         records.push(json!({
             "tool": name,
             "input": input,

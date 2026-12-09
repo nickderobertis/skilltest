@@ -39,8 +39,8 @@ pub use eval::{
 };
 pub use exit::ExitCode;
 pub use mock::{
-    DenyMessage, DenySpec, FieldPredicate, FieldPredicateSpec, MockCall, MockDecl, MockMatch,
-    MockPlan, MockSet, StubOutput, StubResponse, StubSpec,
+    DenyMessage, DenySpec, FieldPredicate, FieldPredicateSpec, MockAction, MockCall, MockDecl,
+    MockMatch, MockPlan, MockSet, StubOutput, StubResponse, StubSpec,
 };
 pub use protocol::{
     JudgeResponse, MocksPayload, ProviderRequest, ProviderResponse, RespondResponse, SkillPayload,

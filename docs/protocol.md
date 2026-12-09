@@ -173,7 +173,8 @@ carries a **`mocks`** block: `{"mocks": {"rules": <ruleset|null>}}`, where
 spy-only run. A provider that receives the block MUST apply the rules to its
 tool calls and respond with **`mock_calls`**: an array (possibly empty) of
 `{tool, input, action, rule}` records — `input` is the call's *original*
-arguments, `action` the verdict applied (`allow`/`deny`/`rewrite`/`stub`), and
+arguments, `action` the verdict applied (`allow`/`deny`/`rewrite`/`stub`, a
+closed set: any other value is a **provider error** naming the field), and
 `rule` the intercepting ruleset index (`null` for `allow`). A stub with
 ordered responses arrives as a `rewrite` whose `input.command` is a shell
 command that prints the next response for the run. A provider that runs the

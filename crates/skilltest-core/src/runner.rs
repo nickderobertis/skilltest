@@ -933,7 +933,7 @@ mod tests {
         crate::mock::MockCall {
             tool: Some(tool.into()),
             input: Some(serde_json::json!({ "command": command })),
-            action: action.into(),
+            action: serde_json::from_value(serde_json::json!(action)).unwrap(),
             rule,
             mock: None,
         }

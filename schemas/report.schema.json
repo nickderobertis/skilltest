@@ -283,13 +283,42 @@
         "content"
       ]
     },
+    "MockAction": {
+      "description": "The verdict the mock/spy channel applied to one tool call. A closed set: a\nprovider's `mock_calls` record or a spy-log line with any other verdict is\nrefused instead of being counted as an interception.",
+      "oneOf": [
+        {
+          "description": "The call fell through every rule and ran as the skill issued it.",
+          "type": "string",
+          "const": "allow"
+        },
+        {
+          "description": "A `deny` rule blocked the call with a model-visible message.",
+          "type": "string",
+          "const": "deny"
+        },
+        {
+          "description": "A `rewrite` rule replaced the call's input.",
+          "type": "string",
+          "const": "rewrite"
+        },
+        {
+          "description": "A `stub` rule answered the call with canned output.",
+          "type": "string",
+          "const": "stub"
+        }
+      ]
+    },
     "MockCall": {
       "description": "One observed tool call, as recorded by the mock/spy channel: the harness\nhook's spy log for real runs, or the provider's `mock_calls` response for\nthe command protocol. Carries the **original, pre-rewrite** input — the\ntranscript's `events` show post-rewrite reality (the stub that actually\nran); this shows what the skill *attempted*.",
       "type": "object",
       "properties": {
         "action": {
-          "description": "The verdict applied: `allow` (fell through every rule), `deny`,\n`rewrite`, or `stub`.",
-          "type": "string"
+          "description": "The verdict applied.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/MockAction"
+            }
+          ]
         },
         "input": {
           "description": "The tool's original input arguments; `null` when the event carried none."
