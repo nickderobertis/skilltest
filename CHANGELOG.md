@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.14.0](https://github.com/nickderobertis/skilltest/compare/v0.13.1...v0.14.0) - 2026-12-09
+
+### Features
+
+- [**breaking**] test whether an agent selects a skill on its own from a workspace folder ([#115](https://github.com/nickderobertis/skilltest/pull/115))
+
 ## [0.13.1](https://github.com/nickderobertis/skilltest/compare/v0.13.0...v0.13.1) - 2026-12-09
 
 ### Bug Fixes
