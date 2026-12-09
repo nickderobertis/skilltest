@@ -549,7 +549,7 @@ impl Provider for CommandProvider {
 }
 
 /// The default [`Provider`]: runs each prompt on a harness through the
-/// `oneharness` CLI (targets **v0.35.0**, the line both SDKs bundle and
+/// `oneharness` CLI (targets **v0.37.0**, the line both SDKs bundle and
 /// `scripts/install-oneharness.sh` installs).
 ///
 /// Two things about that line shape the argv below. `oneharness run` prints a
@@ -575,7 +575,7 @@ impl Provider for CommandProvider {
 ///   `session_id` so the harness sees a continuing conversation (and keeps its
 ///   tool state, files, etc.) instead of being re-prompted with a stringified
 ///   transcript. Used for harnesses that report `supports_resume` in the
-///   registry — every harness on v0.35 (see [`supports_resume`]). A harness
+///   registry — every harness on v0.37 (see [`supports_resume`]). A harness
 ///   that reports no `session_id` still falls back to the inline-transcript
 ///   path, because there is no handle to continue from.
 /// * `--events` — normalized tool events (`{kind, name, input, output, index}`)
@@ -592,6 +592,10 @@ impl Provider for CommandProvider {
 ///   run's `history_file` is echoed back; the provider turns it into a
 ///   ready-to-run `oneharness history show …` command on the assistant turn. The
 ///   judge and simulated-user calls are deliberately never recorded.
+///
+/// Inside a confidentiality domain a run is sealed and prints classification
+/// only; the provider reads it back from the domain's audited
+/// history, so every feature above works on a sealed run too.
 ///
 /// Note on approval mode: responder calls pass **no `--mode`** flag, so
 /// oneharness applies its own default (v0.3.0+ normalized approval modes). Users
@@ -614,6 +618,11 @@ pub struct OneharnessProvider {
     history: bool,
     /// The centralized directory history is written to (`--history-dir`).
     history_dir: PathBuf,
+    /// Whether skilltest runs inside a confidentiality domain
+    /// (`ONEHARNESS_DOMAIN`, which `oneharness domain exec` sets): each run
+    /// then names a private `--history-pointer-file`, so a sealed run's
+    /// history id is known and its reply can be read back.
+    in_domain: bool,
 }
 
 /// The subset of the `oneharness run` JSON envelope we consume.
@@ -671,6 +680,14 @@ struct OhResult {
     // llmlint: ignore-end[contracts_have_one_source_or_a_drift_gate]
     #[serde(default, deserialize_with = "oh_failure_kind")]
     failure_kind: Option<ProviderErrorKind>,
+    // llmlint: ignore-block[contracts_have_one_source_or_a_drift_gate] oneharness publishes no machine-readable form of its result contract, so there is nothing to generate this field from or diff it against. It fails closed instead: a sealed result is read back from the domain's history or the case fails naming why, never passed on an empty reply. The pin gate (crates/skilltest-cli-e2e/tests/pins.rs) fixes the release this describes, and that release's binary writes it in `just test-oneharness`'s sealed_domain.rs.
+    /// The confidentiality domain a sealed run ran in. A sealed result carries
+    /// classification only (no `text`, `structured`, `session_id`, or event
+    /// content); its presence is how the provider knows to read the run back
+    /// from the domain's history ([`OneharnessProvider::unseal`]).
+    #[serde(default)]
+    domain: Option<String>,
+    // llmlint: ignore-end[contracts_have_one_source_or_a_drift_gate]
 }
 
 // llmlint: ignore-block[contracts_have_one_source_or_a_drift_gate] oneharness publishes no machine-readable form of its result contract (its `Status` enum lives in its own repository and no `schema` command or file ships with the binary), so there is nothing to generate from or diff against. The copy fails closed instead: a status outside it is refused with an error naming the field and the release to install, the pin gate (crates/skilltest-cli-e2e/tests/pins.rs) fixes which oneharness release the set describes, and tests/fixtures/oneharness/results holds what that release wrote for each value.
@@ -820,6 +837,9 @@ struct RunOutcome {
     /// The absolute path oneharness recorded this run's history to, when history
     /// was on and the run was recorded; `None` otherwise.
     history_file: Option<String>,
+    /// The sealed history record this outcome was read back from, when the run
+    /// was sealed in a confidentiality domain.
+    sealed: Option<SealedRecord>,
 }
 
 /// A uniquely owned schema file, retained while oneharness executes its retries.
@@ -998,6 +1018,113 @@ fn tool_activity(events: Option<Vec<OhEvent>>) -> Vec<ToolEvent> {
         .collect()
 }
 
+/// A sealed run's history record: the domain it ran in and the history id
+/// oneharness sealed its transcript under. Both are classification, never
+/// content, so they may appear in skilltest's report.
+struct SealedRecord {
+    domain: String,
+    history_id: String,
+}
+
+impl SealedRecord {
+    /// The audited in-domain read that replays this run.
+    fn view_command(&self, bin: &str) -> String {
+        format!(
+            "{} history show --domain {} {}",
+            shell_quote(bin),
+            shell_quote(&self.domain),
+            shell_quote(&self.history_id),
+        )
+    }
+}
+
+/// The private `--history-pointer-file` one run is handed inside a
+/// confidentiality domain. oneharness appends one line per harness run it
+/// begins, naming the run's history id; a sealed report itself names none.
+/// The file sits in the temp directory, which `oneharness domain exec` places
+/// inside the domain's live area, and is removed on drop.
+struct PointerFile {
+    path: PathBuf,
+}
+
+impl PointerFile {
+    fn new() -> Self {
+        Self {
+            path: std::env::temp_dir().join(format!(
+                "skilltest-pointer-{}-{}.jsonl",
+                std::process::id(),
+                curl_config_nonce()
+            )),
+        }
+    }
+
+    /// The history id of the last run the pointer file names in `domain`, or
+    /// `None` when it names none (the file was never written).
+    fn history_id(&self, domain: &str) -> Result<Option<String>> {
+        let text = match std::fs::read_to_string(&self.path) {
+            Ok(text) => text,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => {
+                return Err(Error::provider(
+                    "oneharness",
+                    format!(
+                        "could not read the history pointer file `{}`: {e}",
+                        self.path.display()
+                    ),
+                ))
+            }
+        };
+        let mut last = None;
+        for line in text.lines().filter(|line| !line.trim().is_empty()) {
+            let pointer: OhPointer = serde_json::from_str(line).map_err(|e| {
+                Error::provider(
+                    "oneharness",
+                    format!("could not parse a oneharness history pointer line: {e}"),
+                )
+            })?;
+            if pointer.domain.as_deref() == Some(domain) {
+                last = Some(pointer.history_id);
+            }
+        }
+        Ok(last)
+    }
+}
+
+impl Drop for PointerFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+/// The subset of a oneharness history pointer line skilltest consumes.
+// llmlint: ignore-block[contracts_have_one_source_or_a_drift_gate] oneharness publishes no machine-readable form of its pointer-line contract, so there is nothing to generate these fields from or diff them against. The read fails closed: a line missing `history_id` is refused, and a sealed run whose id is not found fails the case naming the cause. The real binary writes these lines in the sealed journey of crates/skilltest-oneharness-e2e/tests/sealed_domain.rs, at the release the pin gate fixes.
+#[derive(Deserialize)]
+struct OhPointer {
+    #[serde(default)]
+    domain: Option<String>,
+    history_id: String,
+}
+
+/// One line of a sealed session as `oneharness history show --domain` prints
+/// it. Only the run's terminal line is consumed: `run-outcome` carries the full
+/// run report (the same shape `oneharness run --format json` prints for an
+/// unsealed run), and `error` the failure that ended the run instead. A
+/// terminal line missing its payload is refused; every other line type is
+/// skipped.
+#[derive(Deserialize)]
+#[serde(tag = "type", rename_all = "kebab-case")]
+enum SealedLine {
+    RunOutcome {
+        report: serde_json::Value,
+    },
+    Error {
+        error: String,
+    },
+    #[serde(other)]
+    Other,
+}
+// llmlint: ignore-end[contracts_have_one_source_or_a_drift_gate]
+
 impl OneharnessProvider {
     /// Build a provider from its configuration. The history directory is
     /// resolved once here: the configured `history_dir` if set, otherwise the
@@ -1019,6 +1146,7 @@ impl OneharnessProvider {
                 .history_dir
                 .as_ref()
                 .map_or_else(default_history_dir, PathBuf::from),
+            in_domain: std::env::var_os("ONEHARNESS_DOMAIN").is_some_and(|d| !d.is_empty()),
         }
     }
 
@@ -1036,9 +1164,145 @@ impl OneharnessProvider {
     /// oneharness confirmed it wrote the session (`history_file`), so we never
     /// surface a command that would resolve to nothing.
     fn history_command(&self, name: Option<&str>, outcome: &RunOutcome) -> Option<String> {
+        // A sealed run is always recorded, under its domain, whatever `history`
+        // says; it is reviewed from inside that domain.
+        if let Some(sealed) = &outcome.sealed {
+            return Some(sealed.view_command(&self.bin));
+        }
         match (name, &outcome.history_file) {
             (Some(name), Some(_)) => Some(history_view_command(&self.bin, &self.history_dir, name)),
             _ => None,
+        }
+    }
+
+    /// A private pointer file for one run, when skilltest runs inside a
+    /// confidentiality domain; `None` (and no `--history-pointer-file`)
+    /// otherwise, so an unsealed run's argv is unchanged.
+    fn pointer_file(&self, cmd: &mut Command) -> Option<PointerFile> {
+        self.in_domain.then(|| {
+            let pointer = PointerFile::new();
+            cmd.arg("--history-pointer-file").arg(&pointer.path);
+            pointer
+        })
+    }
+
+    /// Read a sealed run back from inside its domain.
+    ///
+    /// A run sealed in a confidentiality domain prints classification only: no
+    /// reply text, structured verdict, session id or event content. oneharness
+    /// keeps the full run report in the domain's encrypted history, and its
+    /// audited `oneharness history show --domain <domain> <history id>` prints
+    /// it on its own stdout. skilltest runs that read as a child process inside
+    /// the same domain, so the reply never leaves it, and parses the run's
+    /// `run-outcome` line as the report an unsealed run prints. An unsealed
+    /// envelope is returned unchanged. A sealed run that cannot be read back is
+    /// an error naming the cause, never an empty reply.
+    fn unseal(
+        &self,
+        envelope: OhEnvelope,
+        pointer: Option<&PointerFile>,
+        args: &RunArgs<'_>,
+    ) -> Result<(OhEnvelope, Option<SealedRecord>)> {
+        let Some(domain) = envelope.results.iter().find_map(|r| r.domain.clone()) else {
+            return Ok((envelope, None));
+        };
+        let context = format!("oneharness:{}", args.harness);
+        let Some(history_id) = pointer
+            .map(|pointer| pointer.history_id(&domain))
+            .transpose()?
+            .flatten()
+        else {
+            // A run refused before any harness began (a `billing` or `sandbox`
+            // refusal) has no history to read; its classified failure is
+            // reported as it stands.
+            if envelope.results.iter().all(|r| r.status != OhStatus::Ok) {
+                return Ok((envelope, None));
+            }
+            return Err(Error::provider(
+                context,
+                format!(
+                    "the run was sealed in confidentiality domain `{domain}`, so its report \
+                     carries no reply, and oneharness named no history id to read it back \
+                     from; run skilltest inside the domain with `oneharness domain exec \
+                     {domain} -- skilltest run …`"
+                ),
+            ));
+        };
+        let sealed = SealedRecord { domain, history_id };
+        let unreadable = |why: String| {
+            Error::provider(
+                context.clone(),
+                format!(
+                    "could not read sealed run `{}` back from confidentiality domain `{}`'s \
+                     history: {why}",
+                    sealed.history_id, sealed.domain
+                ),
+            )
+        };
+        let mut cmd = Command::new(&self.bin);
+        cmd.args([
+            "history",
+            "show",
+            "--domain",
+            &sealed.domain,
+            &sealed.history_id,
+        ]);
+        // The read loads the domain's declaration from the same configuration
+        // the run did.
+        if let Some(role) = args.role {
+            if let Some(config) = &role.config {
+                cmd.args(["--config", config]);
+            }
+            let mut tokens = role.args.iter().take_while(|token| token.as_str() != "--");
+            while let Some(token) = tokens.next() {
+                if token == "--config" || token == "--no-config" {
+                    cmd.arg(token);
+                    if token == "--config" {
+                        cmd.args(tokens.next());
+                    }
+                } else if token.starts_with("--config=") {
+                    cmd.arg(token);
+                }
+            }
+        }
+        let output = cmd
+            .stdin(Stdio::null())
+            .output()
+            .map_err(|e| unreadable(format!("could not run `{}`: {e}", self.bin)))?;
+        if !output.status.success() {
+            return Err(unreadable(format!(
+                "`oneharness history show --domain` exited with {}; {}",
+                output.status,
+                String::from_utf8_lossy(&output.stderr).trim()
+            )));
+        }
+        let stdout = String::from_utf8(output.stdout)
+            .map_err(|e| unreadable(format!("its history is not UTF-8: {e}")))?;
+        let mut outcome = None;
+        for line in stdout.lines().filter(|line| !line.trim().is_empty()) {
+            let line: SealedLine = serde_json::from_str(line).map_err(|e| {
+                unreadable(format!("a history line is not a well-formed record: {e}"))
+            })?;
+            match line {
+                SealedLine::RunOutcome { report } => outcome = Some(Ok(report)),
+                SealedLine::Error { error } => outcome = Some(Err(error)),
+                SealedLine::Other => {}
+            }
+        }
+        match outcome {
+            Some(Ok(report)) => {
+                let full: OhEnvelope = serde_json::from_value(report)
+                    .map_err(|e| unreadable(format!("its run report could not be parsed: {e}")))?;
+                Ok((full, Some(sealed)))
+            }
+            Some(Err(error)) => Err(Error::provider(
+                context,
+                format!(
+                    "sealed run `{}` in confidentiality domain `{}` failed: {error}",
+                    sealed.history_id, sealed.domain
+                ),
+            )),
+            None => Err(unreadable("its history holds no run outcome".to_string())),
         }
     }
 
@@ -1152,6 +1416,7 @@ impl OneharnessProvider {
             cmd.arg("--spy-file");
             cmd.arg(&files.spy);
         }
+        let pointer = self.pointer_file(&mut cmd);
 
         cmd.args(tail);
 
@@ -1191,6 +1456,7 @@ impl OneharnessProvider {
                 ),
             )
         })?;
+        let (envelope, sealed) = self.unseal(envelope, pointer.as_ref(), args)?;
 
         // `history_file` is on the run report, not per result — capture it
         // before consuming `results`.
@@ -1262,6 +1528,7 @@ impl OneharnessProvider {
             skills_invoked: result.skills_invoked,
             mock_calls,
             history_file,
+            sealed,
         })
     }
 
@@ -1320,6 +1587,7 @@ impl OneharnessProvider {
             cmd.arg("--spy-file");
             cmd.arg(&files.spy);
         }
+        let pointer = self.pointer_file(&mut cmd);
 
         let mut child = cmd
             .stdin(Stdio::piped())
@@ -1414,6 +1682,7 @@ impl OneharnessProvider {
                 mock_calls: None,
                 // An aborted run is never scored or reviewed.
                 history_file: None,
+                sealed: None,
             });
         }
 
@@ -1436,6 +1705,7 @@ impl OneharnessProvider {
                     ),
                 )
             })?;
+        let (envelope, sealed) = self.unseal(envelope, pointer.as_ref(), args)?;
         // `history_file` is on the run report, not per result — capture it
         // before consuming `results`.
         let history_file = envelope.history_file;
@@ -1466,8 +1736,9 @@ impl OneharnessProvider {
             )
         })?;
         // Prefer the events we streamed; fall back to the result's events only if
-        // the stream carried none.
-        let events = if events.is_empty() {
+        // the stream carried none. A sealed stream carried each event's
+        // classification only, so the sealed record's own events stand.
+        let events = if events.is_empty() || sealed.is_some() {
             tool_activity(result.events)
         } else {
             events
@@ -1483,6 +1754,7 @@ impl OneharnessProvider {
             skills_invoked: result.skills_invoked,
             mock_calls,
             history_file,
+            sealed,
         })
     }
 }
@@ -1653,7 +1925,7 @@ impl Provider for OneharnessProvider {
 }
 
 /// The harnesses oneharness's registry marks `supports_resume = true` — the
-/// whole v0.35 matrix. Mirrored rather than probed so a run costs no extra
+/// whole v0.37 matrix. Mirrored rather than probed so a run costs no extra
 /// subprocess; `supports_resume_matches_the_real_registry` (the hermetic
 /// oneharness suite) fails the moment the two disagree.
 ///
@@ -2813,7 +3085,7 @@ mod tests {
 
     #[test]
     fn supports_resume_covers_known_harnesses() {
-        // Every harness in the oneharness v0.35 registry (the drift alarm in
+        // Every harness in the oneharness v0.37 registry (the drift alarm in
         // the skilltest-oneharness-e2e suite holds this to the real
         // `oneharness list`).
         for harness in [
@@ -3724,6 +3996,316 @@ mod tests {
             assert_eq!(seen, [ToolEventKind::ToolCall]);
             assert_eq!(turn.events.len(), 1);
             assert_eq!(turn.events[0].index, 1);
+        }
+
+        const SEALED_REPORT: &str = r#"{"results":[{"status":"ok","domain":"d","text_chars":12,"events":[{"kind":"tool_call","index":0,"category":"shell","chars":9}]}]}"#;
+
+        /// A `oneharness` standing in for a sealed run: `run` prints the
+        /// sealed report (or, with `stream`, a sealed stream) and appends
+        /// `pointer` to the `--history-pointer-file` it was handed; `history
+        /// show` records its argv and prints `history`, or fails with
+        /// `show_exit`.
+        fn sealed_oneharness(
+            tag: &str,
+            pointer: &str,
+            history: &str,
+            show_exit: Option<i32>,
+            stream: bool,
+        ) -> PathBuf {
+            let bin = script(
+                tag,
+                "dir=\"$(dirname \"$0\")\"\n\
+                 if [ \"$1\" = history ]; then\n\
+                   printf '%s\\n' \"$*\" > \"$dir/show-argv\"\n\
+                   if [ -f \"$dir/show-exit\" ]; then\n\
+                     echo 'oneharness: confidentiality domain operation failed' >&2\n\
+                     exit \"$(cat \"$dir/show-exit\")\"\n\
+                   fi\n\
+                   cat \"$dir/history.jsonl\"\n\
+                   exit 0\n\
+                 fi\n\
+                 cat >/dev/null\n\
+                 prev=''\n\
+                 for arg in \"$@\"; do\n\
+                   [ \"$prev\" = --history-pointer-file ] && cat \"$dir/pointer.jsonl\" >> \"$arg\"\n\
+                   prev=\"$arg\"\n\
+                 done\n\
+                 cat \"$dir/report\"\n",
+            );
+            let dir = bin.parent().unwrap();
+            std::fs::write(dir.join("pointer.jsonl"), pointer).unwrap();
+            std::fs::write(dir.join("history.jsonl"), history).unwrap();
+            if let Some(code) = show_exit {
+                std::fs::write(dir.join("show-exit"), code.to_string()).unwrap();
+            }
+            let report = if stream {
+                format!(
+                    "{{\"type\":\"event\",\"event\":{{\"kind\":\"tool_call\",\"index\":0}}}}\n\
+                     {{\"type\":\"result\",\"report\":{SEALED_REPORT}}}\n"
+                )
+            } else {
+                format!("{SEALED_REPORT}\n")
+            };
+            std::fs::write(dir.join("report"), report).unwrap();
+            bin
+        }
+
+        fn sealed_provider(bin: PathBuf) -> OneharnessProvider {
+            let mut provider = oh_provider(bin);
+            provider.in_domain = true;
+            provider
+        }
+
+        /// A pointer file naming run `id-1` in domain `d`, after a run of
+        /// another domain's and an earlier run of `d`'s.
+        const POINTERS: &str = "{\"domain\":\"other\",\"history_id\":\"id-x\"}\n\
+             {\"domain\":\"d\",\"history_id\":\"id-0\"}\n\
+             {\"domain\":\"d\",\"history_id\":\"id-1\",\"history_file\":\"/live/h.jsonl\"}\n";
+
+        /// The sealed session of a run that replied `sealed reply` after one
+        /// tool call, as `history show --domain` prints it.
+        const SEALED_HISTORY: &str = "{\"type\":\"run-started\",\"prompt\":\"hi\"}\n\
+             {\"type\":\"capture\",\"result\":{}}\n\
+             {\"type\":\"run-outcome\",\"report\":{\"results\":[{\"status\":\"ok\",\
+             \"domain\":\"d\",\"text\":\"sealed reply\",\"session_id\":\"s9\",\
+             \"structured\":{\"value\":true,\"reason\":\"sealed verdict\"},\"schema_valid\":true,\
+             \"events\":[{\"kind\":\"tool_call\",\"name\":\"bash\",\
+             \"input\":{\"command\":\"ls\"},\"index\":0}]}],\"history_file\":\"/live/h.jsonl\"}}\n";
+
+        #[test]
+        fn a_sealed_reply_and_its_tool_activity_are_read_back_from_the_domain() {
+            let bin = sealed_oneharness("oh-sealed", POINTERS, SEALED_HISTORY, None, false);
+            let turn = sealed_provider(bin.clone())
+                .respond(
+                    "claude-code",
+                    "",
+                    &skill_ref(),
+                    &[Message::user("hi")],
+                    None,
+                )
+                .unwrap();
+            assert_eq!(turn.message, "sealed reply");
+            assert_eq!(turn.session_id.as_deref(), Some("s9"));
+            assert_eq!(turn.events.len(), 1);
+            assert_eq!(turn.events[0].name.as_deref(), Some("bash"));
+            assert_eq!(
+                turn.events[0].input,
+                Some(serde_json::json!({"command": "ls"}))
+            );
+            assert_eq!(
+                turn.history_command.as_deref(),
+                Some(format!("{} history show --domain d id-1", bin.display()).as_str())
+            );
+            let argv = std::fs::read_to_string(bin.with_file_name("show-argv")).unwrap();
+            assert_eq!(argv.trim(), "history show --domain d id-1");
+        }
+
+        #[test]
+        fn a_sealed_judge_verdict_is_read_with_the_roles_configuration() {
+            let bin = sealed_oneharness("oh-sealed-judge", POINTERS, SEALED_HISTORY, None, false);
+            let mut provider = sealed_provider(bin.clone());
+            provider.judge_role = Some(crate::config::OneharnessRoleConfig {
+                config: Some("/a.toml".to_string()),
+                args: [
+                    "--config=/b.toml",
+                    "--config",
+                    "/c.toml",
+                    "--no-config",
+                    "--",
+                    "--config",
+                    "tail",
+                ]
+                .map(String::from)
+                .to_vec(),
+            });
+            let query = JudgeQuery {
+                kind: JudgeKind::Boolean,
+                criterion: "c",
+                scale: None,
+            };
+            let verdict = provider.judge("", &query, &[]).unwrap();
+            assert!(matches!(verdict.value, JudgeValue::Bool(true)));
+            assert_eq!(verdict.reason, "sealed verdict");
+            let argv = std::fs::read_to_string(bin.with_file_name("show-argv")).unwrap();
+            assert_eq!(
+                argv.trim(),
+                "history show --domain d id-1 --config /a.toml --config=/b.toml --config /c.toml --no-config"
+            );
+        }
+
+        #[test]
+        fn a_sealed_stream_takes_its_tool_activity_from_the_sealed_record() {
+            let bin = sealed_oneharness("oh-sealed-stream", POINTERS, SEALED_HISTORY, None, true);
+            let mut streamed = 0;
+            let turn = sealed_provider(bin)
+                .respond_streaming(
+                    "claude-code",
+                    "",
+                    &skill_ref(),
+                    &[Message::user("hi")],
+                    None,
+                    &mut |_| {
+                        streamed += 1;
+                        ControlFlow::Continue(())
+                    },
+                )
+                .unwrap();
+            // The stream carried the event's classification only...
+            assert_eq!(streamed, 1);
+            // ...and the turn holds the sealed record's full event.
+            assert_eq!(turn.message, "sealed reply");
+            assert_eq!(turn.events[0].name.as_deref(), Some("bash"));
+        }
+
+        /// The error a sealed respond fails with, given the fake's pointer
+        /// lines, sealed history and `history show` exit.
+        fn sealed_failure(
+            tag: &str,
+            in_domain: bool,
+            pointer: &str,
+            history: &str,
+            show_exit: Option<i32>,
+        ) -> String {
+            let bin = sealed_oneharness(tag, pointer, history, show_exit, false);
+            let mut provider = oh_provider(bin);
+            provider.in_domain = in_domain;
+            provider
+                .respond(
+                    "claude-code",
+                    "",
+                    &skill_ref(),
+                    &[Message::user("hi")],
+                    None,
+                )
+                .expect_err("a sealed run that cannot be read back must fail")
+                .to_string()
+        }
+
+        #[test]
+        fn a_sealed_run_that_cannot_be_read_back_fails_naming_the_cause() {
+            for (tag, in_domain, pointer, history, show_exit, cause) in [
+                (
+                    "no-pointer",
+                    false,
+                    POINTERS,
+                    SEALED_HISTORY,
+                    None,
+                    "oneharness named no history id",
+                ),
+                (
+                    "no-line",
+                    true,
+                    "{\"domain\":\"other\",\"history_id\":\"id-x\"}\n",
+                    SEALED_HISTORY,
+                    None,
+                    "oneharness named no history id",
+                ),
+                (
+                    "bad-pointer",
+                    true,
+                    "{\"domain\":\"d\"}\n",
+                    SEALED_HISTORY,
+                    None,
+                    "could not parse a oneharness history pointer line",
+                ),
+                (
+                    "show-fails",
+                    true,
+                    POINTERS,
+                    SEALED_HISTORY,
+                    Some(2),
+                    "`oneharness history show --domain` exited",
+                ),
+                (
+                    "not-json",
+                    true,
+                    POINTERS,
+                    "garbage\n",
+                    None,
+                    "a history line is not a well-formed record",
+                ),
+                (
+                    "outcome-without-report",
+                    true,
+                    POINTERS,
+                    "{\"type\":\"run-outcome\"}\n",
+                    None,
+                    "a history line is not a well-formed record",
+                ),
+                (
+                    "no-outcome",
+                    true,
+                    POINTERS,
+                    "{\"type\":\"run-started\"}\n",
+                    None,
+                    "its history holds no run outcome",
+                ),
+                (
+                    "bad-report",
+                    true,
+                    POINTERS,
+                    "{\"type\":\"run-outcome\",\"report\":{\"results\":7}}\n",
+                    None,
+                    "its run report could not be parsed",
+                ),
+                (
+                    "run-error",
+                    true,
+                    POINTERS,
+                    "{\"type\":\"error\",\"error\":\"Sandbox refused\"}\n",
+                    None,
+                    "sealed run `id-1` in confidentiality domain `d` failed: Sandbox refused",
+                ),
+            ] {
+                let error = sealed_failure(
+                    &format!("oh-sealed-{tag}"),
+                    in_domain,
+                    pointer,
+                    history,
+                    show_exit,
+                );
+                assert!(error.contains(cause), "{tag}: {error}");
+                if tag != "run-error" && !tag.ends_with("pointer") && tag != "no-line" {
+                    assert!(
+                        error.contains(
+                            "could not read sealed run `id-1` back from confidentiality domain `d`"
+                        ),
+                        "{tag}: {error}"
+                    );
+                }
+            }
+        }
+
+        #[test]
+        fn a_sealed_run_refused_before_any_harness_began_keeps_its_classified_failure() {
+            // No harness began, so no history id was named: the sealed report's
+            // own classification is the failure.
+            let bin = script(
+                "oh-sealed-refused",
+                "cat >/dev/null\n\
+                 echo '{\"results\":[{\"status\":\"skipped\",\"domain\":\"d\",\
+                 \"failure_kind\":\"auth\"}]}'\n\
+                 exit 1\n",
+            );
+            let error = sealed_provider(bin)
+                .respond(
+                    "claude-code",
+                    "",
+                    &skill_ref(),
+                    &[Message::user("hi")],
+                    None,
+                )
+                .unwrap_err();
+            assert!(
+                matches!(
+                    &error,
+                    Error::Provider {
+                        kind: Some(ProviderErrorKind::Auth),
+                        ..
+                    }
+                ),
+                "{error:?}"
+            );
         }
 
         #[test]

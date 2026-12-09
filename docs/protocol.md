@@ -7,7 +7,7 @@ provider backends.
 
 ## 1. The oneharness provider (default)
 
-[`oneharness`](https://github.com/nickderobertis/oneharness) (v0.35.0) is a
+[`oneharness`](https://github.com/nickderobertis/oneharness) (v0.37.0) is a
 prompt→text runner over many agentic harnesses (Claude Code, Codex, OpenCode,
 Cursor, …). skilltest's `OneharnessProvider` wires these real oneharness features
 into the runner:
@@ -21,13 +21,13 @@ into the runner:
   folder itself), so the harness loads the instructions
   file and the skills installed there exactly as it would in a user's project.
 - **`skills_invoked`** — each result's list of the skills the run invoked,
-  which oneharness derives from the harness's transcript (v0.35.0). It decides
+  which oneharness derives from the harness's transcript (v0.37.0). It decides
   the `invoked` eval. `[]` means the transcript was read and no skill ran;
   `null` means oneharness could not tell, which skilltest reports as a provider
   error naming the platform rather than a failed eval. skilltest holds no
   per-harness rule here: which harnesses report it is oneharness's to say.
 - **`--resume <session>`** — for harnesses that support session continuation
-  (every harness in the v0.35 registry; see `oneharness list` and
+  (every harness in the v0.37 registry; see `oneharness list` and
   `supports_resume`), the runner threads the `session_id` returned on each turn
   into the next `respond` call, so the harness sees a real continuing
   conversation and keeps its tool state. A harness that reports no `session_id`
@@ -106,6 +106,35 @@ change from the pre-0.3 allow-everything behavior). To let the skill under test
 take every action without prompting, set `bypass` through oneharness's own config
 (`ONEHARNESS_MODE=bypass` or its config file), keeping approval policy in one
 place rather than split between the two tools.
+
+**Sealed runs (confidentiality domains).** Inside a oneharness confidentiality
+domain every `oneharness run` is sealed, and its report carries classification
+only: no `text`, `structured`, `session_id` or event content. To test a skill as
+a sealed agent runs it, start skilltest inside the domain, from inside the live
+area its runs must work in:
+
+```
+oneharness domain exec <domain> -- sh -c 'cd "$TMPDIR" && exec skilltest run <cases>'
+```
+
+With `ONEHARNESS_DOMAIN` set (as `domain exec` sets it), each run also gets a
+private `--history-pointer-file`, which names the run's history id. When a
+result names a `domain`, skilltest reads that run back with oneharness's audited
+in-domain read, `oneharness history show --domain <domain> <history id>` (plus
+the role's own `--config`), and takes the full run report from its
+`run-outcome` line: subject replies, tool events with their inputs and outputs,
+session ids and judge verdicts alike, so judges see the transcript an unsealed
+run gives them. The read is skilltest's own child process inside the domain, so
+nothing sealed leaves it; skilltest's report, printed on its own stdout inside
+the domain, leaves only as the caller exports it (`oneharness domain export`).
+The sealed run's `history_command` is that audited read. A sealed run whose
+history cannot be read, or whose history id was never named (skilltest ran
+outside `domain exec`), is a provider error naming the cause, never an empty
+reply. The per-run pointer file takes the place of a caller's
+`ONEHARNESS_HISTORY_POINTER_FILE` for sealed runs only; unsealed runs are
+unchanged. A sealed stream's live events carry classification only, so a
+`respond_streaming` sink sees no tool names; the turn's events come from the
+sealed record.
 
 **Output format.** skilltest deliberately omits `--output-format`: oneharness
 already requests each harness's default format and extracts the reply (and
