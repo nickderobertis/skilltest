@@ -1336,3 +1336,157 @@ echo '{"passed":true,"runs":[{"mock_calls":[{"action":"deny","input":{"command":
         "{text}"
     );
 }
+
+/// One selection case through the built CLI and the real oneharness, whose
+/// harness is oneharness's own `--mock-harness claude-code`: `selects` scripts
+/// what the agent does (`mock-harness-run.sh`). Returns the run and the argv
+/// of every oneharness call skilltest made.
+fn run_selection(selects: &str, extra: &[&str]) -> (Output, Vec<Vec<String>>) {
+    let scratch = Scratch::new("selection");
+    let argv_log = scratch.0.join("argv.log");
+    let case = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/selection/cases/books_visit.yaml");
+    let mut cmd = Command::new(skilltest());
+    cmd.arg("run")
+        .arg(case)
+        .arg("--oneharness-bin")
+        .arg(fixtures().join("mock-harness-run.sh"))
+        .args(["--platform", "claude-code"])
+        .args(["--model", "fake-model"])
+        .args(["--timeout", "60"])
+        .args(extra)
+        // llmlint: ignore-block[e2e_not_mocked] Only the model's transcript is scripted, through oneharness's own `--mock-harness`, since no deterministic suite can call a paid model; skilltest and the installed oneharness — its `--cwd`, its event stream and the `skills_invoked` it derives from the transcript, the subject here — run as the real subprocesses. The same journey meets real Claude Code in live/claude (`just test-live`).
+        .env("MOCK_HARNESS_ONEHARNESS", oneharness_bin())
+        .env("MOCK_HARNESS_ARGV_LOG", &argv_log)
+        .env("MOCK_HARNESS_SELECTS", selects)
+        // llmlint: ignore-end[e2e_not_mocked]
+        .env("SKILLTEST_HISTORY_DIR", scratch.0.join("history"));
+    let out = cmd.output().expect("skilltest run executes");
+    let calls = std::fs::read_to_string(&argv_log)
+        .unwrap_or_default()
+        .split("--end--\n")
+        .filter(|call| !call.is_empty())
+        .map(|call| call.lines().map(str::to_owned).collect())
+        .collect();
+    (out, calls)
+}
+
+/// The report of a selection run in either output format: the buffered JSON
+/// document, or the `report` of a stream's one terminal result line.
+fn selection_report(out: &Output, streaming: bool) -> Value {
+    let text = String::from_utf8(out.stdout.clone()).expect("stdout is utf8");
+    if !streaming {
+        return serde_json::from_str(&text).expect("the buffered report is one JSON document");
+    }
+    let results: Vec<Value> = text
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .map(|l| serde_json::from_str::<Value>(l).expect("one JSON object per line"))
+        .filter(|l| l["type"] == "result")
+        .collect();
+    assert_eq!(results.len(), 1, "exactly one terminal result: {text}");
+    results[0]["report"].clone()
+}
+
+const SELECTION_FORMATS: [(&str, bool); 2] = [("json", false), ("json-stream", true)];
+
+#[test]
+#[ignore = "needs oneharness on PATH (just install-oneharness); run via just test-oneharness"]
+fn a_selection_case_runs_oneharness_in_the_workspace_copy_without_the_skill() {
+    let workspace = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/selection/workspace")
+        .canonicalize()
+        .expect("the selection fixture has a workspace");
+    for (format, streaming) in SELECTION_FORMATS {
+        let (out, calls) = run_selection("scheduler", &["--format", format]);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(0), "{format}: {stderr}");
+
+        assert_eq!(
+            calls.len(),
+            1,
+            "{format}: one oneharness run per case: {calls:?}"
+        );
+        let argv = &calls[0];
+        assert_eq!(argv[0], "run", "{format}: {argv:?}");
+        assert_eq!(
+            argv.iter().any(|a| a == "--stream"),
+            streaming,
+            "{format}: {argv:?}"
+        );
+        assert!(argv.iter().any(|a| a == "--events"), "{format}: {argv:?}");
+        assert!(
+            !argv.iter().any(|a| a.starts_with("--system")),
+            "{format}: the skill's instructions must not be put in force: {argv:?}"
+        );
+        let at = argv
+            .iter()
+            .position(|a| a == "--cwd")
+            .unwrap_or_else(|| panic!("{format}: a selection run names --cwd: {argv:?}"));
+        let cwd = PathBuf::from(&argv[at + 1]);
+        assert!(cwd.is_absolute(), "{format}: {argv:?}");
+        assert_ne!(cwd, workspace, "{format}: the agent runs in a copy");
+        assert!(
+            !cwd.starts_with(&workspace),
+            "{format}: the copy lives outside the case's folder: {}",
+            cwd.display()
+        );
+        // The shim fails the run unless `<cwd>/.claude/skills/scheduler/SKILL.md`
+        // exists, so exit 0 above already proved the copy held the workspace.
+        assert!(
+            !cwd.exists(),
+            "{format}: the copy is removed after the run: {}",
+            cwd.display()
+        );
+    }
+}
+
+#[test]
+#[ignore = "needs oneharness on PATH (just install-oneharness); run via just test-oneharness"]
+fn skills_invoked_from_real_oneharness_decides_the_invoked_eval() {
+    // (what the scripted agent does, exit code, `invoked`, `skills_invoked`)
+    let journeys: [(&str, i32, bool, &[&str]); 3] = [
+        ("scheduler", 0, true, &["scheduler"]),
+        ("reminders", 1, false, &["reminders"]),
+        ("-", 1, false, &[]),
+    ];
+    for (format, streaming) in SELECTION_FORMATS {
+        for (selects, exit, invoked, skills) in journeys {
+            let (out, _) = run_selection(selects, &["--format", format]);
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            assert_eq!(
+                out.status.code(),
+                Some(exit),
+                "{format}, agent selects `{selects}`: {stderr}"
+            );
+            let report = selection_report(&out, streaming);
+            assert_eq!(report["passed"], Value::Bool(invoked), "{report:#}");
+            let detail = &report["runs"][0]["evals"][0]["detail"];
+            assert_eq!(detail["kind"], "invoked", "{report:#}");
+            assert_eq!(detail["skill"], "scheduler", "{report:#}");
+            assert_eq!(detail["invoked"], Value::Bool(invoked), "{report:#}");
+            assert_eq!(
+                detail["skills_invoked"],
+                serde_json::json!(skills),
+                "{format}, agent selects `{selects}`: {report:#}"
+            );
+        }
+    }
+}
+
+#[test]
+#[ignore = "needs oneharness on PATH (just install-oneharness); run via just test-oneharness"]
+fn a_null_skills_invoked_from_real_oneharness_is_an_environment_error() {
+    // A bare result with no transcript: oneharness cannot tell which skills
+    // ran and says so with `null`, which is not the same as "none".
+    for (format, _) in SELECTION_FORMATS {
+        let (out, calls) = run_selection("?", &["--format", format]);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(3), "{format}: {stderr}");
+        assert_eq!(calls.len(), 1, "{format}: {calls:?}");
+        assert!(
+            stderr.contains("platform `claude-code` did not report which skills the run invoked"),
+            "{format}: {stderr}"
+        );
+    }
+}

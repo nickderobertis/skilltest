@@ -26,6 +26,15 @@ and authored for the `skilltest-fake-provider`.
   scratch path replaced by `/recorded`; re-record one by running `oneharness
   run --harness claude-code --no-config --no-history --format json` against a
   stand-in harness binary that produces that status.
+  `mock-harness-run.sh` stands where `--oneharness-bin` points for the
+  selection tests: it records skilltest's argv, then runs the real oneharness
+  with `--mock-harness claude-code` and a scripted transcript.
+- `fixtures/selection/` — skill-selection cases: `workspace/` (an `AGENTS.md`
+  and two installed skills; its `fake-select:` lines script which skills the
+  fake provider reports per prompt), `cases/` (three prompts that select
+  `scheduler`, the folder the plugins parametrize over), `misses/` (another
+  skill, no skill), `unreported.yaml` (no report at all) and `in_force.yaml`
+  (`invoked` without `workspace`, refused).
 - `fixtures/smoke/` — a self-contained case (`greet.skilltest.yaml`) **and its own
   skill copy**, used by the bundle smoke (`scripts/smoke-{python,npm}-bundle.sh`).
   Kept standalone — no shared skill, no `conftest` above it — so it can be copied into
