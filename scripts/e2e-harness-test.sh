@@ -73,7 +73,6 @@ run 0 "$work/base:$work/tools:$work/claude" -- claude-code
 says "no credential" "SKIP: \$CLAUDE_CODE_OAUTH_TOKEN is not set"
 case "$out" in *"✓"* | *passed*) fail "a skipped run reported a pass: $out" ;; esac
 
-# A copy of the script with no library beside it names the library and the remedy.
 mkdir -p "$work/alone" || setup_failed "the directory for the script copy"
 cp "$script" "$work/alone/e2e-harness.sh" || setup_failed "the script copy"
 complete="$script"
@@ -81,6 +80,12 @@ script="$work/alone/e2e-harness.sh"
 run 1 "$work/base" -- claude-code
 says "a missing library" "e2e-harness: could not load $work/alone/e2e-lib.sh"
 says "a missing library" "git checkout -- scripts/e2e-lib.sh"
+# Named without a directory, the script looks beside itself in the current one.
+script="e2e-harness.sh"
+cd "$work/alone" || setup_failed "entering the script copy's directory"
+run 1 "$work/base" -- claude-code
+says "a missing library beside a bare script name" "e2e-harness: could not load ./e2e-lib.sh"
+cd "$OLDPWD" || setup_failed "returning from the script copy's directory"
 script="$complete"
 
 # The library sets strict mode itself: a shell that sources it without having

@@ -32,10 +32,9 @@ case_file="${2:-}"
   exit 2
 }
 
-here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || {
-  echo "e2e-harness: cannot resolve the directory holding $0; run it from a complete checkout" >&2
-  exit 1
-}
+# The library sits beside this script; a bare file name means the current directory.
+here="${BASH_SOURCE[0]%/*}"
+[ "$here" != "${BASH_SOURCE[0]}" ] || here=.
 # shellcheck source=scripts/e2e-lib.sh
 . "$here/e2e-lib.sh" || {
   echo "e2e-harness: could not load $here/e2e-lib.sh (the shell's error is above); restore it with \`git checkout -- scripts/e2e-lib.sh\` or make it readable" >&2
