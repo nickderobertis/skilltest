@@ -56,7 +56,43 @@ dirty="$(git status --porcelain --untracked-files=no)" ||
   fail "the checkout has uncommitted changes to tracked files" "commit or restore them (git checkout -- .), then rerun"
 
 before="$(workspace_version)"
-if ! output="$("$release_plz" update 2>&1)"; then
+
+# The release-plz.toml this run and the `release-plz release-pr` after it read.
+# `git_only` looks each package up in the workspace at the last `v*` tag and
+# fails on one that tag lacks, so a crate new since that tag reads its own tag
+# name instead: none exists, and release-plz releases it as new, like any other.
+config=target/release-plz.toml
+mkdir -p target || fail "could not create target/" "check the checkout's permissions"
+python3 - "v$before" "$config" <<'PY' || fail "could not write $config from release-plz.toml (reason above)" "fix what it names, then rerun"
+import re, subprocess, sys, tomllib
+
+tag, out = sys.argv[1:]
+text = open("release-plz.toml").read()
+try:
+    config = tomllib.loads(text)
+except tomllib.TOMLDecodeError as error:
+    sys.exit(f"release-plz.toml is not valid TOML: {error}")
+listed = subprocess.run(["git", "ls-tree", "-r", "--name-only", tag], capture_output=True, text=True)
+if listed.returncode != 0:
+    sys.exit(f"the last release's tag {tag} is not in this clone; fetch it (git fetch --tags)")
+names_at_tag = set()
+for path in listed.stdout.splitlines():
+    if path == "Cargo.toml" or path.endswith("/Cargo.toml"):
+        shown = subprocess.run(["git", "show", f"{tag}:{path}"], check=True, capture_output=True, text=True)
+        names_at_tag.add(tomllib.loads(shown.stdout).get("package", {}).get("name"))
+for package in config.get("package", []):
+    name = package["name"]
+    # A crate the tag carries, or one already given a tag name of its own, reads as configured.
+    if not package.get("git_only") or name in names_at_tag or "git_tag_name" in package:
+        continue
+    line = re.search(rf'^name\s*=\s*["\x27]{re.escape(name)}["\x27][ \t]*\n', text, re.M)
+    if line is None:
+        sys.exit(f"release-plz.toml's [[package]] {name} has no `name = \"{name}\"` line to extend")
+    text = f'{text[: line.end()]}git_tag_name = "{{{{ package }}}}-v{{{{ version }}}}"\n{text[line.end() :]}'
+open(out, "w").write(text)
+PY
+
+if ! output="$("$release_plz" update --config "$config" 2>&1)"; then
   printf '%s\n' "$output" >&2
   fail "release-plz could not decide the next version" "fix what it reports above (release-plz.toml, or a v$before tag missing from this clone)"
 fi

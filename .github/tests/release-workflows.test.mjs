@@ -92,7 +92,7 @@ test("release-plz tags, moves every manifest, then opens the release pull reques
     "release-plz release --git-token",
     "just bootstrap-node",
     "just release-version",
-    "release-plz release-pr --git-token",
+    "release-plz release-pr --config target/release-plz.toml --git-token",
     "just release-pr",
     'gh pr merge "$pr" --auto --squash',
   ].map((command) => {

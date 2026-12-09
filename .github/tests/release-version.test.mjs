@@ -208,7 +208,10 @@ test("a release-worthy change moves every manifest, pin and lockfile to release-
   );
   // What the next step, `release-plz release-pr`, re-derives over this tree: nothing more.
   const before = copy.git("diff");
-  execFileSync(releasePlz, ["update"], { cwd: copy.dir, stdio: "ignore" });
+  execFileSync(releasePlz, ["update", "--config", "target/release-plz.toml"], {
+    cwd: copy.dir,
+    stdio: "ignore",
+  });
   assert.equal(copy.git("diff"), before);
 });
 
@@ -222,6 +225,73 @@ test("a feature bumps the minor version, and a breaking change stays below 1.0",
     assert.match(result.stdout, new RegExp(` to ${next.replaceAll(".", "\\.")}\\n$`), subject);
     assert.equal(readJson(join(copy.dir, "plugins/vitest/package.json")).version, next, subject);
   }
+});
+
+// release-plz's `git_only` mode reads each crate at the last release tag, and a crate added
+// since has none there: it once failed `cannot find package "<crate>" in workspace`.
+test("a git_only crate the last release tag lacks is released with the rest", (t) => {
+  const copy = releasedCopy(t);
+  const crate = "skilltest-later";
+  mkdirSync(join(copy.dir, "crates", crate, "src"), { recursive: true });
+  writeFileSync(
+    join(copy.dir, "crates", crate, "Cargo.toml"),
+    `[package]\nname = "${crate}"\nversion.workspace = true\nedition.workspace = true\nlicense.workspace = true\n`,
+  );
+  writeFileSync(
+    join(copy.dir, "crates", crate, "src", "lib.rs"),
+    "//! A crate new since the tag.\n",
+  );
+  const manifest = join(copy.dir, "Cargo.toml");
+  const members = readFileSync(manifest, "utf8");
+  assert.ok(members.includes('  "crates/skilltest-fake-provider",\n'));
+  writeFileSync(
+    manifest,
+    members.replace(
+      '  "crates/skilltest-fake-provider",\n',
+      `  "crates/skilltest-fake-provider",\n  "crates/${crate}",\n`,
+    ),
+  );
+  appendFileSync(
+    join(copy.dir, "release-plz.toml"),
+    `\n[[package]]\nname = "${crate}"\ngit_only = true\n`,
+  );
+  // cargo writes the new member into Cargo.lock, as committing it would.
+  execFileSync("cargo", ["metadata", "--format-version", "1", "--offline"], {
+    cwd: copy.dir,
+    stdio: "ignore",
+  });
+  copy.git("add", "--all");
+  copy.git("commit", "--quiet", "-m", `feat(${crate}): a crate the last release lacks`);
+  // As when the crate first landed: beside a change to a crate the tag carries.
+  copy.change("feat(core): a capability the new crate builds on");
+
+  const result = copy.prepare();
+  assert.doesNotMatch(result.stderr, /cannot find package/);
+  assert.equal(result.status, 0, result.stderr);
+  const next = bumped(copy.version, "minor");
+  assert.equal(
+    result.stdout,
+    `prepare-release-version: every manifest moved from ${copy.version} to ${next}\n`,
+  );
+  const metadata = JSON.parse(
+    execFileSync("cargo", ["metadata", "--no-deps", "--format-version", "1", "--offline"], {
+      cwd: copy.dir,
+      encoding: "utf8",
+      maxBuffer: 64 * 1024 * 1024,
+    }),
+  );
+  assert.equal(metadata.packages.find((p) => p.name === crate)?.version, next);
+  for (const [where, version] of Object.entries(versions(copy.dir, false)))
+    assert.equal(version, next, where);
+  // What `release-plz release-pr` re-derives over this tree, from the configuration
+  // release-plz.yml hands it: no error, and nothing more to move.
+  const before = copy.git("diff");
+  const rederived = spawnSync(releasePlz, ["update", "--config", "target/release-plz.toml"], {
+    cwd: copy.dir,
+    encoding: "utf8",
+  });
+  assert.equal(rederived.status, 0, rederived.stderr);
+  assert.equal(copy.git("diff"), before);
 });
 
 test("a change that warrants no release leaves every manifest alone", (t) => {
@@ -425,6 +495,14 @@ test("a failed step names itself and moves nothing it has not finished", (t) => 
   assert.match(dirty.stderr, /uncommitted changes to tracked files; commit or restore them/);
   copy.git("checkout", "--", "README.md");
 
+  // Without the last release's tag there is no workspace to read each crate's baseline from.
+  copy.git("tag", "--delete", `v${copy.version}`);
+  const untagged = copy.prepare();
+  copy.git("tag", `v${copy.version}`, "HEAD~1");
+  assert.equal(untagged.status, 1);
+  assert.match(untagged.stderr, /tag v\d+\.\d+\.\d+ is not in this clone; fetch it/);
+  assert.equal(copy.git("status", "--porcelain", "--untracked-files=no"), "");
+
   // set-version.sh's lock refresh fails: the run stops red, naming the script.
   const bin = join(copy.dir, "failing-bin");
   mkdirSync(bin);
@@ -465,5 +543,13 @@ test("a failed step names itself and moves nothing it has not finished", (t) => 
   copy.git("commit", "--quiet", "-m", "chore: a malformed release configuration");
   const broken = copy.prepare();
   assert.equal(broken.status, 1);
-  assert.match(broken.stderr, /release-plz could not decide the next version/);
+  assert.match(broken.stderr, /release-plz\.toml is not valid TOML/);
+  assert.match(broken.stderr, /could not write target\/release-plz\.toml from release-plz\.toml/);
+
+  // Valid TOML that release-plz itself refuses is reported as release-plz's.
+  writeFileSync(join(copy.dir, "release-plz.toml"), "[workspace]\nno_such_option = true\n");
+  copy.git("commit", "--quiet", "--all", "-m", "chore: an unknown release option");
+  const refusedConfig = copy.prepare();
+  assert.equal(refusedConfig.status, 1);
+  assert.match(refusedConfig.stderr, /release-plz could not decide the next version/);
 });
