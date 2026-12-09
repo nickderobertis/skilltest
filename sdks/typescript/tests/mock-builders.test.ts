@@ -90,7 +90,11 @@ describe("binding", () => {
 
   it("gives a where() view none of its parent's name or declared criteria", () => {
     const jobs = spy({ tool: "bash", name: "jobs" });
-    const call = { tool: "bash", action: "allow", input: { command: "jobctl run", retries: 3 } };
+    const call = {
+      tool: "bash",
+      action: "allow" as const,
+      input: { command: "jobctl run", retries: 3 },
+    };
     bindMocks([jobs], [run([call])]);
     const view = jobs.where({ retries: 3 });
     expect(jobs.mockName).toBe("jobs");
