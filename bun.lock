@@ -22,7 +22,7 @@
     },
     "plugins/vitest": {
       "name": "@skill-test/vitest",
-      "version": "0.13.0",
+      "version": "0.13.1",
       "dependencies": {
         "@skill-test/sdk": "workspace:*",
       },
@@ -51,7 +51,7 @@
     },
     "sdks/typescript": {
       "name": "@skill-test/sdk",
-      "version": "0.13.0",
+      "version": "0.13.1",
       "dependencies": {
         "oneharness-cli": "^0.35.0",
       },
@@ -84,23 +84,23 @@
     },
     "sdks/typescript/platforms/cli-darwin-arm64": {
       "name": "@skill-test/cli-darwin-arm64",
-      "version": "0.13.0",
+      "version": "0.13.1",
     },
     "sdks/typescript/platforms/cli-linux-arm64": {
       "name": "@skill-test/cli-linux-arm64",
-      "version": "0.13.0",
+      "version": "0.13.1",
     },
     "sdks/typescript/platforms/cli-linux-x64": {
       "name": "@skill-test/cli-linux-x64",
-      "version": "0.13.0",
+      "version": "0.13.1",
     },
     "sdks/typescript/platforms/cli-win32-arm64": {
       "name": "@skill-test/cli-win32-arm64",
-      "version": "0.13.0",
+      "version": "0.13.1",
     },
     "sdks/typescript/platforms/cli-win32-x64": {
       "name": "@skill-test/cli-win32-x64",
-      "version": "0.13.0",
+      "version": "0.13.1",
     },
   },
   "trustedDependencies": [

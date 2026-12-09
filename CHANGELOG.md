@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.13.1](https://github.com/nickderobertis/skilltest/compare/v0.13.0...v0.13.1) - 2026-12-09
+
+### Bug Fixes
+
+- clear skilltest's whole-repository judged lint findings without changing a public contract ([#114](https://github.com/nickderobertis/skilltest/pull/114))
+- *(live)* resolve the codex mock phase's canned-output judging failure ([#90](https://github.com/nickderobertis/skilltest/pull/90))
+- *(judge)* give both judge backends the recorded tool calls and outputs ([#100](https://github.com/nickderobertis/skilltest/pull/100))
+
+### Build System
+
+- align skilltest's tooling with the create-repo v1.61.3 baseline ([#108](https://github.com/nickderobertis/skilltest/pull/108))
+
 ## [0.13.0](https://github.com/nickderobertis/skilltest/compare/v0.12.2...v0.13.0) (2026-10-13)
 
 ### ⚠ BREAKING CHANGES
