@@ -198,6 +198,80 @@ fn unknown_judge_kind_exits_nonzero_instead_of_judging_as_boolean() {
 }
 
 #[test]
+fn a_request_missing_or_mistyping_a_field_its_operation_reads_is_refused() {
+    let said = json!([{ "role": "assistant", "content": "Hello" }]);
+    for (request, names) in [
+        (json!({ "op": "respond" }), "missing field `skill`"),
+        (
+            json!({ "op": "respond", "skill": { "name": "s" } }),
+            "missing field `instructions`",
+        ),
+        (
+            json!({ "op": "respond", "skill": { "instructions": 7 } }),
+            "expected a string",
+        ),
+        (
+            json!({ "op": "respond", "skill": { "instructions": "x" }, "mocks": {} }),
+            "missing field `rules`",
+        ),
+        (
+            json!({ "op": "respond", "skill": { "instructions": "x" }, "mocks": { "rulse": null } }),
+            "unknown field `rulse`",
+        ),
+        (json!({ "op": "user" }), "missing field `persona`"),
+        (
+            json!({ "op": "user", "persona": ["a"] }),
+            "expected a string",
+        ),
+        (
+            json!({ "op": "judge", "kind": "boolean", "messages": said }),
+            "missing field `criterion`",
+        ),
+        (
+            json!({ "op": "judge", "kind": "boolean", "criterion": "says `Hello`" }),
+            "missing field `messages`",
+        ),
+        (
+            json!({ "op": "judge", "kind": "boolean", "criterion": "says `Hello`",
+                    "messages": [{ "role": "narrator", "content": "Hello" }] }),
+            "unknown variant `narrator`",
+        ),
+        (
+            json!({ "op": "judge", "kind": "boolean", "criterion": "says `Hello`",
+                    "messages": [{ "role": "assistant" }] }),
+            "missing field `content`",
+        ),
+        (
+            json!({ "op": "judge", "kind": "numeric", "criterion": "says `Hello`",
+                    "messages": said, "max": 5 }),
+            "missing field `min`",
+        ),
+        (
+            json!({ "op": "judge", "kind": "numeric", "criterion": "says `Hello`",
+                    "messages": said, "min": 1, "max": null }),
+            "invalid type: null",
+        ),
+        (
+            json!({ "op": "judge", "kind": "numeric", "criterion": "says `Hello`",
+                    "messages": said, "min": "low", "max": 5 }),
+            "invalid type: string",
+        ),
+    ] {
+        let out = run(&request.to_string());
+        assert!(
+            !out.status.success(),
+            "{request} was answered: {}",
+            String::from_utf8_lossy(&out.stdout)
+        );
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            stderr.contains("not one the provider protocol defines") && stderr.contains(names),
+            "{request} names the fault ({names}): {stderr}"
+        );
+    }
+}
+
+#[test]
 fn malformed_mock_rules_exit_nonzero_instead_of_letting_every_call_through() {
     for (rules, names) in [
         (json!(42), "`rules` list"),

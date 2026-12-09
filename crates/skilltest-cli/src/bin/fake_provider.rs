@@ -68,12 +68,14 @@ struct Skill {
 
 /// The request's `mocks` block; its presence turns the mock channel on.
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Mocks {
-    /// The compiled ruleset, `null` for a spy-only run. Kept as JSON because
-    /// `skilltest_core::mock::decide` takes the ruleset in its wire form;
-    /// checked on the way in, since `decide` lets a call through when a rule
-    /// does not fit.
-    #[serde(default, deserialize_with = "compiled_rules")]
+    /// The compiled ruleset, an explicit `null` for a spy-only run: a block
+    /// without the key (a misspelt `rules`) must not read as one. Kept as JSON
+    /// because `skilltest_core::mock::decide` takes the ruleset in its wire
+    /// form; checked on the way in, since `decide` lets a call through when a
+    /// rule does not fit.
+    #[serde(deserialize_with = "compiled_rules")]
     rules: Option<Value>,
 }
 
