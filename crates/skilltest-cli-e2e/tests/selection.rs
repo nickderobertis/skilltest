@@ -548,3 +548,50 @@ fn the_copy_is_removed_when_the_run_fails_and_when_the_copy_itself_fails() {
     assert!(stderr.contains("zz-locked.txt"), "{stderr}");
     assert_eq!(copies_left_in(&tmp), Vec::<String>::new(), "{stderr}");
 }
+
+#[cfg(unix)]
+#[test]
+fn links_in_the_workspace_reach_the_agent_and_resolve_inside_the_copy() {
+    // A workspace often links one harness's file names onto another's: an
+    // instructions file under a second name, a skills folder under a second
+    // root. The agent must find the same files through both.
+    let scratch = log_path("links");
+    let workspace = scratch.parent().unwrap().join("workspace");
+    let skill = workspace.join(".claude/skills/scheduler");
+    std::fs::create_dir_all(&skill).unwrap();
+    std::fs::create_dir_all(workspace.join(".agents")).unwrap();
+    let agents = "# Front desk\n<!-- fake-select: book -> scheduler -->\n";
+    let skill_md = "---\nname: scheduler\ndescription: Books a visit.\n---\n\n# Scheduler\n";
+    std::fs::write(workspace.join("AGENTS.md"), agents).unwrap();
+    std::fs::write(skill.join("SKILL.md"), skill_md).unwrap();
+    std::os::unix::fs::symlink("AGENTS.md", workspace.join("CLAUDE.md")).unwrap();
+    std::os::unix::fs::symlink("../.claude/skills", workspace.join(".agents/skills")).unwrap();
+    let case = scratch.parent().unwrap().join("case.yaml");
+    std::fs::write(
+        &case,
+        "skill: ./workspace/.claude/skills/scheduler\nworkspace: ./workspace\ninput: book a visit\nevals:\n  - type: invoked\n",
+    )
+    .unwrap();
+
+    let run = run("links-run", &case, &["--format", "json"]);
+    assert_eq!(
+        run.output.status.code(),
+        Some(0),
+        "stderr: {}",
+        run.stderr()
+    );
+    let respond = &run.requests[0];
+    let copy = PathBuf::from(respond["request"]["workspace"].as_str().unwrap());
+    assert!(!copy.starts_with(&workspace), "{}", copy.display());
+    let files = respond["workspace_files"].as_object().unwrap();
+    assert_eq!(files["CLAUDE.md"], agents, "{files:#?}");
+    assert_eq!(
+        files[".agents/skills/scheduler/SKILL.md"], skill_md,
+        "{files:#?}"
+    );
+    // The links were relative, and the original is untouched and still links.
+    assert_eq!(
+        std::fs::read_link(workspace.join("CLAUDE.md")).unwrap(),
+        PathBuf::from("AGENTS.md")
+    );
+}

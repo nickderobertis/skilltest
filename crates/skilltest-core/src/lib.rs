@@ -36,7 +36,7 @@ pub use conversation::{Message, Role, ToolEvent, ToolEventKind, Transcript};
 pub use error::{Error, ProviderErrorKind, Result};
 pub use eval::{
     BooleanEval, CallExpectation, CalledEval, Comparator, Eval, EvalDetail, EvalOutcome,
-    InvokedEval, JudgeValue, NotCalledEval, NumericEval,
+    InvokedDetail, InvokedEval, JudgeValue, NotCalledEval, NumericEval,
 };
 pub use exit::ExitCode;
 pub use mock::{

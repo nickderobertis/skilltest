@@ -282,14 +282,12 @@ impl Eval {
                 "outcome_for_invocations invoked on an eval that is not `invoked`".into(),
             ));
         }
-        let detail = EvalDetail::Invoked {
-            skill: skill.to_string(),
-            invoked: skills_invoked.iter().any(|name| name == skill),
-            skills_invoked: skills_invoked.to_vec(),
-        };
+        let found = InvokedDetail::new(skill, skills_invoked.to_vec());
+        let passed = found.invoked();
+        let detail = EvalDetail::Invoked(found);
         Ok(EvalOutcome {
             label: self.label(),
-            passed: matches!(detail, EvalDetail::Invoked { invoked: true, .. }),
+            passed,
             reason: detail.summary(),
             detail,
         })
@@ -474,16 +472,94 @@ pub enum EvalDetail {
     /// The deterministic `invoked` verdict: whether the agent invoked the
     /// skill under test, and everything it did invoke.
     #[schemars(title = "InvokedDetail")]
-    Invoked {
-        /// The name checked: the skill under test's `SKILL.md` front matter
-        /// `name`.
-        skill: String,
-        /// Whether `skill` is among `skills_invoked`.
-        invoked: bool,
-        /// Every skill name the run reported invoking, in order of first
-        /// invocation.
-        skills_invoked: Vec<String>,
-    },
+    Invoked(InvokedDetail),
+}
+
+/// What an `invoked` eval found. `invoked` is stated on the wire for a reader
+/// that wants the verdict without searching the list, but it is never held
+/// apart from the list it is read off: [`InvokedDetail::new`] derives it, and
+/// reading one back refuses a document whose `invoked` contradicts its names.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(try_from = "InvokedDetailWire")]
+// Inlined so the report schema states the detail as the one object it is on
+// the wire, beside its `kind`, as the other detail kinds are.
+#[schemars(inline)]
+pub struct InvokedDetail {
+    /// The name checked: the skill under test's `SKILL.md` front matter
+    /// `name`.
+    skill: String,
+    /// Whether `skill` is among `skills_invoked`.
+    invoked: bool,
+    /// Every skill name the run reported invoking, in order of first
+    /// invocation.
+    skills_invoked: Vec<String>,
+}
+
+impl InvokedDetail {
+    /// The verdict on `skill` given every name the run reported invoking.
+    #[must_use]
+    pub fn new(skill: impl Into<String>, skills_invoked: Vec<String>) -> Self {
+        let skill = skill.into();
+        Self {
+            invoked: skills_invoked.contains(&skill),
+            skill,
+            skills_invoked,
+        }
+    }
+
+    /// The name checked.
+    #[must_use]
+    pub fn skill(&self) -> &str {
+        &self.skill
+    }
+
+    /// Whether the skill is among the names the run invoked.
+    #[must_use]
+    pub fn invoked(&self) -> bool {
+        self.invoked
+    }
+
+    /// Every skill name the run reported invoking, in order of first invocation.
+    #[must_use]
+    pub fn skills_invoked(&self) -> &[String] {
+        &self.skills_invoked
+    }
+}
+
+/// [`InvokedDetail`] as a document states it, before its `invoked` is held to
+/// its names.
+#[derive(Deserialize, JsonSchema)]
+struct InvokedDetailWire {
+    /// The name checked: the skill under test's `SKILL.md` front matter
+    /// `name`.
+    skill: String,
+    /// Whether `skill` is among `skills_invoked`.
+    invoked: bool,
+    /// Every skill name the run reported invoking, in order of first
+    /// invocation.
+    skills_invoked: Vec<String>,
+}
+
+impl TryFrom<InvokedDetailWire> for InvokedDetail {
+    type Error = String;
+
+    fn try_from(wire: InvokedDetailWire) -> std::result::Result<Self, String> {
+        let detail = Self::new(wire.skill, wire.skills_invoked);
+        if detail.invoked == wire.invoked {
+            Ok(detail)
+        } else {
+            Err(format!(
+                "invoked detail field `invoked` is {}, but `skills_invoked` {} `{}`",
+                wire.invoked,
+                if detail.invoked {
+                    "lists"
+                } else {
+                    "does not list"
+                },
+                detail.skill
+            ))
+        }
+    }
 }
 
 impl EvalDetail {
@@ -510,24 +586,19 @@ impl EvalDetail {
                 };
                 format!("{count} {noun} (expected {expected})")
             }
-            EvalDetail::Invoked {
-                skill,
-                invoked: true,
-                ..
-            } => format!("`{skill}` invoked"),
-            EvalDetail::Invoked {
-                skill,
-                invoked: false,
-                skills_invoked,
-            } if skills_invoked.is_empty() => {
-                format!("`{skill}` not invoked; the agent invoked no skill")
+            EvalDetail::Invoked(found) if found.invoked() => {
+                format!("`{}` invoked", found.skill())
             }
-            EvalDetail::Invoked {
-                skill,
-                invoked: false,
-                skills_invoked,
-            } => {
-                let others: Vec<String> = skills_invoked
+            EvalDetail::Invoked(found) if found.skills_invoked().is_empty() => {
+                format!(
+                    "`{}` not invoked; the agent invoked no skill",
+                    found.skill()
+                )
+            }
+            EvalDetail::Invoked(found) => {
+                let skill = found.skill();
+                let others: Vec<String> = found
+                    .skills_invoked()
                     .iter()
                     .map(|name| format!("`{name}`"))
                     .collect();
@@ -854,11 +925,26 @@ mod tests {
         );
         assert_eq!(
             other.detail,
-            EvalDetail::Invoked {
-                skill: "scheduler".into(),
-                invoked: false,
-                skills_invoked: names(&["calendar", "reminders"]),
-            }
+            EvalDetail::Invoked(InvokedDetail::new(
+                "scheduler",
+                names(&["calendar", "reminders"])
+            ))
+        );
+        // `invoked` is read off the names, and a document that contradicts
+        // them is refused on the way back in.
+        let wire = serde_json::to_value(&other.detail).unwrap();
+        assert_eq!(wire["invoked"], false);
+        assert_eq!(
+            serde_json::from_value::<EvalDetail>(wire.clone()).unwrap(),
+            other.detail
+        );
+        let mut contradiction = wire;
+        contradiction["invoked"] = true.into();
+        let err = serde_json::from_value::<EvalDetail>(contradiction).unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("`invoked` is true, but `skills_invoked` does not list `scheduler`"),
+            "{err}"
         );
 
         let none = eval.outcome_for_invocations("scheduler", &[]).unwrap();
