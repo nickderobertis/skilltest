@@ -79,8 +79,13 @@ names_at_tag = set()
 for path in listed.stdout.splitlines():
     if path == "Cargo.toml" or path.endswith("/Cargo.toml"):
         shown = subprocess.run(["git", "show", f"{tag}:{path}"], check=True, capture_output=True, text=True)
-        names_at_tag.add(tomllib.loads(shown.stdout).get("package", {}).get("name"))
+        table = tomllib.loads(shown.stdout).get("package")
+        # A virtual workspace root has no [package]; any other shape names no crate either.
+        if isinstance(table, dict) and isinstance(table.get("name"), str):
+            names_at_tag.add(table["name"])
 packages = config.get("package", [])
+if not isinstance(packages, list):
+    sys.exit("release-plz.toml's `package` is not a list of [[package]] tables")
 for package in packages:
     if not (
         isinstance(package, dict)

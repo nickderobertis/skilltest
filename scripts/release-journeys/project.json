@@ -49,6 +49,9 @@
   },
   "targets": {
     "test": {
+      "metadata": {
+        "description": "llmlint: ignore-file[shell_test_tiers_stay_split] build-python-wheel-test.sh doubles uv, yet it holds the wheel scripts the release journeys stage through, so it runs where they do: an edit to the release path's wheel staging re-runs the release path's tests, the contract this project's namedInputs state. JSON carries no line comment, so the directive sits on this target."
+      },
       "executor": "nx:run-commands",
       "inputs": [
         "testInputs",

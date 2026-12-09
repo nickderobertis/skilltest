@@ -568,6 +568,12 @@ test("a failed step names itself and moves nothing it has not finished", (t) => 
     /has a \[\[package\]\] .*'git_only': 'false'.*git_only, if set, true or false/,
   );
   copy.git("reset", "--quiet", "--hard", "HEAD~1");
+  writeFileSync(join(copy.dir, "release-plz.toml"), "package = 1\n\n[workspace]\n");
+  copy.git("commit", "--quiet", "--all", "-m", "chore: a package that is not a table");
+  const notTables = copy.prepare();
+  assert.equal(notTables.status, 1);
+  assert.match(notTables.stderr, /`package` is not a list of \[\[package\]\] tables/);
+  copy.git("reset", "--quiet", "--hard", "HEAD~1");
 
   rmSync(join(copy.dir, "release-plz.toml"));
   copy.git("commit", "--quiet", "--all", "-m", "chore: drop the release configuration");
