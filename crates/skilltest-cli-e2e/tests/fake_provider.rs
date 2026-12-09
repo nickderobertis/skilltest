@@ -117,6 +117,20 @@ fn judge_boolean_requires_all_backtick_substrings() {
         "messages": messages,
     });
     assert_eq!(response(&missing.to_string())["value"], Value::Bool(false));
+    // An empty pair and a trailing backtick with no partner require nothing.
+    let unpaired = json!({
+        "op": "judge", "kind": "boolean",
+        "criterion": "says `Hello`, `` and `appointment",
+        "messages": messages,
+    });
+    assert_eq!(response(&unpaired.to_string())["value"], Value::Bool(true));
+    // A needle of multibyte text does not swallow the pair that follows it.
+    let adjacent = json!({
+        "op": "judge", "kind": "boolean",
+        "criterion": "`é``appointment`",
+        "messages": [{ "role": "assistant", "content": "café" }],
+    });
+    assert_eq!(response(&adjacent.to_string())["value"], Value::Bool(false));
 }
 
 #[test]
@@ -157,7 +171,144 @@ fn unknown_op_exits_nonzero_with_message() {
     let out = run(&json!({ "op": "frobnicate" }).to_string());
     assert!(!out.status.success());
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(stderr.contains("unknown op"), "stderr: {stderr}");
+    assert!(
+        stderr.contains("frobnicate") && stderr.contains("`respond`"),
+        "names the op and the ones the protocol defines: {stderr}"
+    );
+}
+
+#[test]
+fn unknown_judge_kind_exits_nonzero_instead_of_judging_as_boolean() {
+    let req = json!({
+        "op": "judge", "kind": "ordinal",
+        "criterion": "says `Hello`",
+        "messages": [{ "role": "assistant", "content": "Hello" }],
+    });
+    let out = run(&req.to_string());
+    assert!(
+        !out.status.success(),
+        "stdout: {}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("ordinal") && stderr.contains("`numeric`"),
+        "names the kind and the ones the protocol defines: {stderr}"
+    );
+}
+
+#[test]
+fn a_request_missing_or_mistyping_a_field_its_operation_reads_is_refused() {
+    let said = json!([{ "role": "assistant", "content": "Hello" }]);
+    for (request, names) in [
+        (json!({ "op": "respond" }), "missing field `skill`"),
+        (
+            json!({ "op": "respond", "skill": { "name": "s" } }),
+            "missing field `instructions`",
+        ),
+        (
+            json!({ "op": "respond", "skill": { "instructions": 7 } }),
+            "expected a string",
+        ),
+        (
+            json!({ "op": "respond", "skill": { "instructions": "x" }, "mocks": {} }),
+            "missing field `rules`",
+        ),
+        (
+            json!({ "op": "respond", "skill": { "instructions": "x" }, "mocks": { "rulse": null } }),
+            "unknown field `rulse`",
+        ),
+        (json!({ "op": "user" }), "missing field `persona`"),
+        (
+            json!({ "op": "user", "persona": ["a"] }),
+            "expected a string",
+        ),
+        (
+            json!({ "op": "judge", "kind": "boolean", "messages": said }),
+            "missing field `criterion`",
+        ),
+        (
+            json!({ "op": "judge", "kind": "boolean", "criterion": "says `Hello`" }),
+            "missing field `messages`",
+        ),
+        (
+            json!({ "op": "judge", "kind": "boolean", "criterion": "says `Hello`",
+                    "messages": [{ "role": "narrator", "content": "Hello" }] }),
+            "unknown variant `narrator`",
+        ),
+        (
+            json!({ "op": "judge", "kind": "boolean", "criterion": "says `Hello`",
+                    "messages": [{ "role": "assistant" }] }),
+            "missing field `content`",
+        ),
+        (
+            json!({ "op": "judge", "kind": "numeric", "criterion": "says `Hello`",
+                    "messages": said, "max": 5 }),
+            "missing field `min`",
+        ),
+        (
+            json!({ "op": "judge", "kind": "numeric", "criterion": "says `Hello`",
+                    "messages": said, "min": 1, "max": null }),
+            "invalid type: null",
+        ),
+        (
+            json!({ "op": "judge", "kind": "numeric", "criterion": "says `Hello`",
+                    "messages": said, "min": "low", "max": 5 }),
+            "invalid type: string",
+        ),
+    ] {
+        let out = run(&request.to_string());
+        assert!(
+            !out.status.success(),
+            "{request} was answered: {}",
+            String::from_utf8_lossy(&out.stdout)
+        );
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            stderr.contains("not one the provider protocol defines") && stderr.contains(names),
+            "{request} names the fault ({names}): {stderr}"
+        );
+    }
+}
+
+#[test]
+fn malformed_mock_rules_exit_nonzero_instead_of_letting_every_call_through() {
+    for (rules, names) in [
+        (json!(42), "`rules` list"),
+        (
+            json!({ "rules": [{ "action": { "deny": { "message": "no" } } }] }),
+            "mock rule 0 is malformed: missing field `match`",
+        ),
+        (
+            json!({ "rules": [{ "match": { "event_contains": "rm" }, "action": { "block": {} } }] }),
+            "mock rule 0 is malformed: unknown variant `block`",
+        ),
+        (
+            json!({ "rules": [{ "match": { "tool": 7 }, "action": { "deny": { "message": "no" } } }] }),
+            "mock rule 0 is malformed: invalid type",
+        ),
+        (
+            json!({ "rules": [{ "match": { "event_regex": "(" }, "action": { "deny": { "message": "no" } } }] }),
+            "`event_regex` that is not a usable regex",
+        ),
+    ] {
+        let request = json!({
+            "op": "respond",
+            "skill": { "instructions": "fake-tool: bash rm -rf /tmp/x\n" },
+            "mocks": { "rules": rules },
+        });
+        let out = run(&request.to_string());
+        assert!(
+            !out.status.success(),
+            "stdout: {}",
+            String::from_utf8_lossy(&out.stdout)
+        );
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            stderr.contains(names),
+            "names the fault ({names}): {stderr}"
+        );
+    }
 }
 
 #[test]

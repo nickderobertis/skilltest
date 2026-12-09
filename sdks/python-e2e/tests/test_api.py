@@ -91,7 +91,7 @@ def _fake_oneharness_config(tmp_path: Path, results_json: str) -> Path:
     # llmlint: ignore-block[e2e_not_mocked] A wire-format stub of `oneharness`, a separately
     # published CLI, not a reproduction of it: it tests the SDK's own handling of that output
     # through the real built CLI. The real binary is proven by crates/skilltest-oneharness-e2e
-    # (`just test-oneharness`) and ci.yml's `live-*` jobs.
+    # (`just test-oneharness`) and the `e2e-*` workflows.
     oh = tmp_path / "oneharness"
     oh.write_text(f"#!/bin/sh\ncat >/dev/null\nprintf '%s' '{results_json}'\n")
     oh.chmod(0o755)
@@ -132,7 +132,7 @@ def test_classified_auth_failure_raises_auth_subclass(
     monkeypatch.delenv("SKILLTEST_PROVIDER", raising=False)
     cfg = _fake_oneharness_config(
         tmp_path,
-        '{"results":[{"status":"error","failure_kind":"auth","error":"no creds"}]}',
+        '{"results":[{"status":"nonzero","failure_kind":"auth","error":"no creds"}]}',
     )
     with pytest.raises(SkilltestAuthError) as exc:
         run_skill(cases / "greet_pass.yaml", config=cfg)

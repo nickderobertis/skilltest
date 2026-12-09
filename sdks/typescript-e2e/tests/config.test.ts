@@ -47,7 +47,7 @@ it("reaches every schema leaf through generated partial types and the public SDK
   const oldOneharness = process.env.SKILLTEST_ONEHARNESS_BIN;
   Reflect.deleteProperty(process.env, "SKILLTEST_PROVIDER");
   try {
-    // llmlint: ignore-block[e2e_not_mocked] A wire-format stub of `oneharness`, a separately published CLI, not a reproduction of it: it tests the SDK's own handling of that output through the real built CLI. The real binary is proven by crates/skilltest-oneharness-e2e (`just test-oneharness`) and ci.yml's `live-*` jobs.
+    // llmlint: ignore-block[e2e_not_mocked] A wire-format stub of `oneharness`, a separately published CLI, not a reproduction of it: it tests the SDK's own handling of that output through the real built CLI. The real binary is proven by crates/skilltest-oneharness-e2e (`just test-oneharness`) and the `e2e-*` workflows.
     const boundary = join(scratch, "oneharness");
     writeFileSync(
       boundary,
@@ -55,20 +55,24 @@ it("reaches every schema leaf through generated partial types and the public SDK
     );
     chmodSync(boundary, 0o755);
     // llmlint: ignore-end[e2e_not_mocked]
-    const capture = join(scratch, "argv.json");
-    const wrapper = join(scratch, "capture-cli");
-    writeFileSync(
-      wrapper,
-      `#!/usr/bin/env node
+    // One wrapper per leaf, each recording the argv it was given into its own
+    // file, so the leaves run side by side instead of one process at a time.
+    const captureWrapper = (index: number): { wrapper: string; capture: string } => {
+      const capture = join(scratch, `argv-${index}.json`);
+      const wrapper = join(scratch, `capture-cli-${index}`);
+      writeFileSync(
+        wrapper,
+        `#!/usr/bin/env node
 const fs = require("node:fs");
 const child = require("node:child_process");
-fs.writeFileSync(process.env.SDK_CAPTURE_PATH, JSON.stringify(process.argv.slice(2)));
+fs.writeFileSync(${JSON.stringify(capture)}, JSON.stringify(process.argv.slice(2)));
 const result = child.spawnSync(process.env.SDK_REAL_CLI, process.argv.slice(2), {stdio:"inherit"});
 process.exit(result.status ?? 3);
 `,
-    );
-    chmodSync(wrapper, 0o755);
-    process.env.SDK_CAPTURE_PATH = capture;
+      );
+      chmodSync(wrapper, 0o755);
+      return { wrapper, capture };
+    };
     process.env.SDK_REAL_CLI = SKILLTEST_BIN;
     process.env.SKILLTEST_ONEHARNESS_BIN = boundary;
 
@@ -93,6 +97,7 @@ process.exit(result.status ?? 3);
       ),
     );
     const literals: string[] = [];
+    const leaves: { path: string; payload: Record<string, unknown> }[] = [];
     for (const [path, specimen, contexts] of rows) {
       let value = specimen;
       // Schema fixtures guarantee an object provider and nonempty property paths.
@@ -126,27 +131,33 @@ process.exit(result.status ?? 3);
       literals.push(
         `const example${literals.length}: ConfigOverrides = ${JSON.stringify(payload)};`,
       );
-      // The payload comes from Config schema specimens; generated object literals
-      // below type-check this same payload, and the real CLI validates it at runtime.
-      expect(
-        (await runSkill(casePath, { bin: wrapper, configOverrides: payload as ConfigOverrides }))
-          .passed,
-        path,
-      ).toBe(true);
-      const captured = stringArray(readFileSync(capture, "utf8"), "the captured CLI argv");
-      const delivered: Record<string, unknown> = {};
-      for (let index = 0; index < captured.length; index++) {
-        if (captured[index] !== "--set") continue;
-        const assignment = captured[index + 1];
-        if (!assignment) throw new Error("--set has no value");
-        const boundary = assignment.indexOf("=");
-        delivered[assignment.slice(0, boundary)] = JSON.parse(assignment.slice(boundary + 1));
-      }
-      expect(delivered, path).toEqual(payload);
-      // The wrapper runs the real CLI; success proves the names are accepted.
-      // The argv equality above proves SDK delivery. Core's differing-value
-      // leaf suite separately proves application by the resolver.
+      leaves.push({ path, payload });
     }
+    await Promise.all(
+      leaves.map(async ({ path, payload }, index) => {
+        const { wrapper, capture } = captureWrapper(index);
+        // The payload comes from Config schema specimens; generated object literals
+        // below type-check this same payload, and the real CLI validates it at runtime.
+        expect(
+          (await runSkill(casePath, { bin: wrapper, configOverrides: payload as ConfigOverrides }))
+            .passed,
+          path,
+        ).toBe(true);
+        const captured = stringArray(readFileSync(capture, "utf8"), "the captured CLI argv");
+        const delivered: Record<string, unknown> = {};
+        for (let index = 0; index < captured.length; index++) {
+          if (captured[index] !== "--set") continue;
+          const assignment = captured[index + 1];
+          if (!assignment) throw new Error("--set has no value");
+          const boundary = assignment.indexOf("=");
+          delivered[assignment.slice(0, boundary)] = JSON.parse(assignment.slice(boundary + 1));
+        }
+        expect(delivered, path).toEqual(payload);
+        // The wrapper runs the real CLI; success proves the names are accepted.
+        // The argv equality above proves SDK delivery. Core's differing-value
+        // leaf suite separately proves application by the resolver.
+      }),
+    );
     // Compile real object literals, so a missing generated leaf fails the test
     // even though TypeScript types disappear at runtime.
     const proof = join(scratch, "proof.ts");
@@ -183,7 +194,6 @@ process.exit(result.status ?? 3);
     expect(checked.status).toBe(0);
   } finally {
     if (oldProvider !== undefined) process.env.SKILLTEST_PROVIDER = oldProvider;
-    Reflect.deleteProperty(process.env, "SDK_CAPTURE_PATH");
     Reflect.deleteProperty(process.env, "SDK_REAL_CLI");
     if (oldOneharness !== undefined) process.env.SKILLTEST_ONEHARNESS_BIN = oldOneharness;
     else Reflect.deleteProperty(process.env, "SKILLTEST_ONEHARNESS_BIN");

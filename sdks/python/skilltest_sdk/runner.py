@@ -322,15 +322,17 @@ def raise_for_code(
     if code in _REPORTING_CODES:
         return
     message = (structured.message if structured else "") or detail
-    if code == 2:
-        raise SkilltestUsageError(message)
-    if code == 3:
-        kind = structured.kind if structured else None
-        context = structured.context if structured else None
-        # The kind-specific subclass (SkilltestTimeoutError, …) so a handler can
-        # catch one category; falls back to the base for None/"other".
-        raise SkilltestProviderError.for_kind(message, kind=kind, context=context)
-    raise SkilltestError(f"skilltest exited {code}: {message}")
+    match code:
+        case 2:
+            raise SkilltestUsageError(message)
+        case 3:
+            kind = structured.kind if structured else None
+            context = structured.context if structured else None
+            # The kind-specific subclass (SkilltestTimeoutError, …) so a handler
+            # can catch one category; falls back to the base for None/"other".
+            raise SkilltestProviderError.for_kind(message, kind=kind, context=context)
+        case _:
+            raise SkilltestError(f"skilltest exited {code}: {message}")
 
 
 def _parse[T: BaseModel](model: type[T], stdout: str) -> T:

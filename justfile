@@ -322,7 +322,7 @@ graph:
 # Security + license audit of the Rust dependency tree (deny.toml); half of
 # `supply-chain`, which CI's `lint` job and `just gate` run. Requires `cargo-deny`.
 audit:
-    cargo deny check
+    cargo deny check -D warnings
 
 # Check the workspace on its minimum supported Rust version — the
 # `rust-version` Cargo.toml's [workspace.package] promises crates.io users —
@@ -333,14 +333,16 @@ msrv:
 
 # Upgrade dependencies across all stacks (nx + the three toolchains), then re-run
 # the full gate as the broader tier: an upgrade can reach every project. `bun
-# update` reaches only the package.json it runs beside, so it runs in the root and
-# in every workspace. It also moves two pins that are set back by hand before
-# committing: `@types/node` stays on the Node major CI runs, and `oneharness-cli`
-# on the oneharness the provider targets (crates/skilltest-cli-e2e/tests/pins.rs
-# fails while its copies disagree).
+# update` reaches only the package.json it runs beside (`--recursive` leaves a
+# workspace's own ranges where they were), so it runs in the root and then as
+# each bun project's `upgrade` target, one at a time because they share bun.lock.
+# It also moves two pins that are set back by hand before committing:
+# `@types/node` stays on the Node major CI runs, and `oneharness-cli` on the
+# oneharness the provider targets (crates/skilltest-cli-e2e/tests/pins.rs fails
+# while its copies disagree).
 upgrade:
     bun update --latest
-    @jq -r '.workspaces[]' package.json | while IFS= read -r pattern; do for dir in $pattern; do (cd "$dir" && bun update --latest) || exit 1; done; done
+    @{{nx}} run-many -t upgrade --parallel=1
     cargo update
     uv lock --upgrade && uv sync
     @just check all
@@ -366,7 +368,7 @@ screenshots:
 # ttyd/ffmpeg). It is informational, NOT hash-gated (a GIF isn't byte-reproducible),
 # so regenerate on demand and commit the result. Needs Python 3 + Pillow.
 screenshots-gif:
-    @command -v python3 >/dev/null || { echo "python3 not found: needed to render the demo GIF" >&2; exit 1; }
+    @command -v python3 >/dev/null || { echo "python3 not found: needed to render the demo GIF; install Python 3 (https://www.python.org/downloads/) and run \`just screenshots-gif\` again" >&2; exit 1; }
     @python3 -c "import PIL" 2>/dev/null || { echo "Pillow not installed: pip install Pillow" >&2; exit 1; }
     cargo build --release --locked --features fake-provider -p skilltest-cli --bin skilltest --bin skilltest-fake-provider
     python3 scripts/demo-gif.py

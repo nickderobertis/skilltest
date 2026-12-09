@@ -40,17 +40,18 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, TypeAdapter, ValidationError
 
-from ._case import StubOutput
+from ._case import DenyMessage, FieldPredicateSpec, MockDecl, MockMatch, StubOutput, StubSpec1
 from .errors import SkilltestUsageError
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from ._report import MockCall
+    from ._report import CaseRun, MockCall
 
 __all__ = [
     "Matcher",
@@ -67,11 +68,6 @@ __all__ = [
 ]
 
 
-# ---------------------------------------------------------------------------
-# Field matchers
-# ---------------------------------------------------------------------------
-
-
 class Matcher:
     """A predicate on one input-field value. Use the factory functions
     ([`contains`][skilltest_sdk.mock.contains],
@@ -79,17 +75,40 @@ class Matcher:
     [`anything`][skilltest_sdk.mock.anything]) rather than instantiating.
 
     ``compiled`` is the hook-side predicate this matcher can be lowered to for
-    a *mock's* criteria (`None` when it cannot cross that boundary)."""
+    a *mock's* criteria, as the plain mapping the case schema writes (`None`
+    when it cannot cross that boundary). It is the mapping the matcher was
+    given, so editing it in place changes what the matcher lowers to;
+    ``predicate`` reads it as the generated case model and refuses an edit the
+    schema does not allow."""
 
     def __init__(
         self,
         check: Callable[[str], bool],
         description: str,
-        compiled: dict[str, str] | None = None,
+        compiled: dict[str, str] | FieldPredicateSpec | None = None,
     ) -> None:
         self._check = check
         self.description = description
         self.compiled = compiled
+
+    @property
+    def predicate(self) -> FieldPredicateSpec | None:
+        """The hook-side predicate, as the generated case model."""
+        return _as_predicate(self._compiled)
+
+    @property
+    def compiled(self) -> dict[str, str] | None:
+        """The hook-side predicate as a mapping of the keys it sets."""
+        return self._compiled
+
+    @compiled.setter
+    def compiled(self, value: dict[str, str] | FieldPredicateSpec | None) -> None:
+        match value:
+            case FieldPredicateSpec():
+                self._compiled = value.model_dump(exclude_none=True)
+            case _:
+                _as_predicate(value)
+                self._compiled = value
 
     def matches(self, value: str) -> bool:
         return self._check(value)
@@ -98,11 +117,33 @@ class Matcher:
         return self.description
 
 
+def _as_predicate(
+    compiled: dict[str, str] | FieldPredicateSpec | None,
+) -> FieldPredicateSpec | None:
+    """Check a matcher's hook-side predicate against the case schema, so a key
+    the CLI would refuse is refused where the matcher is built."""
+    match compiled:
+        case None | FieldPredicateSpec():
+            return compiled
+        case _:
+            try:
+                return FieldPredicateSpec.model_validate(compiled, strict=True)
+            except ValidationError as err:
+                raise SkilltestUsageError(
+                    f"a matcher's compiled predicate must set only `equals`, `contains` or "
+                    f"`pattern`, each to a string (got {compiled!r}): {err}"
+                ) from err
+
+
 def contains(needle: str) -> Matcher:
     """Match a field whose value contains ``needle``."""
     if not needle:
         raise SkilltestUsageError("contains() needs a non-empty needle (empty matches everything)")
-    return Matcher(lambda value: needle in value, f"contains({needle!r})", {"contains": needle})
+    return Matcher(
+        lambda value: needle in value,
+        f"contains({needle!r})",
+        FieldPredicateSpec(contains=needle),
+    )
 
 
 def matching(pattern: str | re.Pattern[str]) -> Matcher:
@@ -116,7 +157,7 @@ def matching(pattern: str | re.Pattern[str]) -> Matcher:
     return Matcher(
         lambda value: compiled.search(value) is not None,
         f"matching({compiled.pattern!r})",
-        {"pattern": compiled.pattern},
+        FieldPredicateSpec(pattern=compiled.pattern),
     )
 
 
@@ -127,11 +168,13 @@ def anything() -> Matcher:
 
 
 #: What a `where()` / factory criterion value may be: an exact scalar, a
-#: Matcher, or an arbitrary predicate on the field's string form.
+#: Matcher, or an arbitrary predicate on the field's string form. `Any`,
+#: because a caller's predicate is any callable and an exact value is any JSON
+#: scalar; each use dispatches on the runtime shape.
 Criterion = Any
 
 
-def _coerce_field(value: Any) -> str:
+def _coerce_field(value: object) -> str:
     """A field's string form: the raw string, or compact JSON for anything
     else — the same coercion the hook-side rules apply."""
     if isinstance(value, str):
@@ -139,27 +182,24 @@ def _coerce_field(value: Any) -> str:
     return json.dumps(value, separators=(",", ":"))
 
 
-def _criterion_holds(criterion: Criterion, value: Any) -> bool:
+def _criterion_holds(criterion: Criterion, value: object) -> bool:
     text = _coerce_field(value)
-    if isinstance(criterion, Matcher):
-        return criterion.matches(text)
-    if callable(criterion):
-        return bool(criterion(text))
-    if isinstance(criterion, str):
-        return text == criterion
-    # A non-string scalar (int/float/bool/None) compares by its JSON form,
-    # mirroring the coercion applied to the field itself.
-    return text == json.dumps(criterion, separators=(",", ":"))
+    match criterion:
+        case Matcher():
+            return criterion.matches(text)
+        case str():
+            return text == criterion
+        case _ if callable(criterion):
+            return bool(criterion(text))
+        case _:
+            # A non-string scalar (int/float/bool/None) compares by its JSON
+            # form, mirroring the coercion applied to the field itself.
+            return text == json.dumps(criterion, separators=(",", ":"))
 
 
 def _describe_criteria(criteria: dict[str, Criterion]) -> str:
     parts = [f"{key}={value!r}" for key, value in criteria.items()]
     return ", ".join(parts)
-
-
-# ---------------------------------------------------------------------------
-# Calls and the spy/mock objects
-# ---------------------------------------------------------------------------
 
 
 class ToolCall(BaseModel):
@@ -168,9 +208,11 @@ class ToolCall(BaseModel):
     (the stub that actually ran); this shows what the skill *attempted*."""
 
     tool: str | None = None
-    #: The tool's structured input arguments (harness-specific shape).
+    #: The tool's structured input arguments. `Any`, because each harness
+    #: owns the shape of its tools' input.
     input: Any = None
-    #: The verdict applied: `allow`, `deny`, `rewrite`, or `stub`.
+    #: The verdict applied: `allow`, `deny`, `rewrite`, or `stub` — the
+    #: report's `MockCall.action`, carried through as the CLI wrote it.
     action: str
     #: Name of the intercepting mock, when one did.
     mock: str | None = None
@@ -233,8 +275,6 @@ class ToolSpy:
         #: when the filtered result is empty (so a miss is diagnosable).
         self._pool: list[ToolCall] | None = None
 
-    # -- binding ------------------------------------------------------------
-
     def _bind(self, calls: Sequence[ToolCall]) -> None:
         """(Internal) Attach a run's matching calls; called by the runner."""
         self._calls = [c for c in calls if self._matches(c)]
@@ -247,7 +287,7 @@ class ToolSpy:
         if self._contains is not None or self._pattern is not None:
             # The same haystack the hook-side rules match: the compact event
             # JSON carrying the tool name and its input.
-            event: dict[str, Any] = {}
+            event: dict[str, object] = {}
             if call.tool is not None:
                 event["tool_name"] = call.tool
             if call.input is not None:
@@ -258,8 +298,6 @@ class ToolSpy:
             if self._pattern is not None and self._pattern.search(haystack) is None:
                 return False
         return _where_holds(self._where, call)
-
-    # -- observations ---------------------------------------------------------
 
     @property
     def calls(self) -> list[ToolCall]:
@@ -296,30 +334,21 @@ class ToolSpy:
         view._pool = self.calls
         return view
 
-    # -- case compilation -----------------------------------------------------
-
-    def _match_spec(self) -> dict[str, Any]:
+    def _match_spec(self) -> MockMatch:
         """(Internal) The hook-side `match` object for this spy/mock's criteria,
         shared by a mock's declaration and a named spy's case declaration."""
-        match: dict[str, Any] = {}
-        if self._tool is not None:
-            match["tool"] = self._tool
-        if self._contains is not None:
-            match["contains"] = self._contains
-        if self._pattern is not None:
-            match["pattern"] = self._pattern.pattern
-        if self._where:
-            match["input"] = {
-                key: _compile_criterion(key, value) for key, value in self._where.items()
-            }
-        return match
+        return MockMatch(
+            tool=self._tool,
+            contains=self._contains,
+            pattern=None if self._pattern is None else self._pattern.pattern,
+            input={key: _compile_criterion(key, value) for key, value in self._where.items()}
+            or None,
+        )
 
-    def _case_decl(self, name: str) -> dict[str, Any]:
+    def _case_decl(self, name: str) -> MockDecl:
         """(Internal) A named spy's no-action declaration for a case's `mocks:`
         block, so a `called`/`not_called` eval can reference it by `name`."""
-        return {"name": name, "match": self._match_spec()}
-
-    # -- assertions -----------------------------------------------------------
+        return MockDecl(name=name, match=self._match_spec())
 
     def assert_called(self) -> None:
         """Assert at least one matching call was observed."""
@@ -381,6 +410,68 @@ def _view_criteria_hold(criteria: dict[str, Criterion], call: ToolCall) -> bool:
     return _where_holds(plain, call)
 
 
+@dataclass(frozen=True)
+class StubAction:
+    """Fake the call's result: one canned output, or a sequence answering
+    successive calls."""
+
+    spec: str | StubOutput | StubSpec1
+
+
+@dataclass(frozen=True)
+class DenyAction:
+    """Block the call; the model reads ``message`` as the tool's feedback."""
+
+    message: str | DenyMessage
+
+
+@dataclass(frozen=True)
+class RewriteAction:
+    """Substitute the call's raw input fields with ``input``."""
+
+    #: `Any`, because each harness owns the shape of its tools' input; the
+    #: CLI checks that a given rewrite is one the harness supports.
+    input: Any
+
+
+#: What a [`ToolMock`][skilltest_sdk.mock.ToolMock] does to a call it matches.
+type MockAction = StubAction | DenyAction | RewriteAction
+
+_STUB_SPEC: TypeAdapter[str | StubOutput | StubSpec1] = TypeAdapter(str | StubOutput | StubSpec1)
+_DENY_SPEC: TypeAdapter[str | DenyMessage] = TypeAdapter(str | DenyMessage)
+
+
+def _as_action(action: MockAction | Mapping[str, Any]) -> MockAction:
+    """A mock's action as its typed variant. The mapping form is a
+    declaration's single action key (``{"stub": ...}``, ``{"deny": ...}`` or
+    ``{"rewrite": ...}``), checked here so a shape the CLI would refuse is
+    refused where the mock is built."""
+    try:
+        match action:
+            case StubAction() | DenyAction() | RewriteAction():
+                return action
+            case {"stub": spec, **rest} if not rest:
+                checked = _STUB_SPEC.validate_python(spec, strict=True)
+                match checked:
+                    case StubOutput():
+                        _check_exit_code(checked, "a mock's stub")
+                    case StubSpec1(root=responses):
+                        for i, response in enumerate(responses):
+                            if isinstance(response, StubOutput):
+                                _check_exit_code(response, f"stub response {i}")
+                return StubAction(checked)
+            case {"deny": message, **rest} if not rest:
+                return DenyAction(_DENY_SPEC.validate_python(message, strict=True))
+            case {"rewrite": substituted, **rest} if not rest:
+                return RewriteAction(substituted)
+    except ValidationError as err:
+        raise SkilltestUsageError(f"a mock's action is not valid (got {action!r}): {err}") from err
+    raise SkilltestUsageError(
+        "a mock's action must be exactly one of `stub`, `deny` or `rewrite` "
+        f"(got {action!r}); build one with stub(), deny() or rewrite()"
+    )
+
+
 class ToolMock(ToolSpy):
     """A mock: a spy that also **intercepts** — its criteria compile into the
     hook-side ruleset, so matching happens inside the harness. Construct with
@@ -389,7 +480,9 @@ class ToolMock(ToolSpy):
 
     def __init__(
         self,
-        action: dict[str, Any],
+        # The mapping is a declaration's action key as the case schema writes
+        # it, whose value is that key's own shape.
+        action: MockAction | dict[str, Any],
         *,
         tool: str | None = None,
         contains: str | None = None,
@@ -398,14 +491,20 @@ class ToolMock(ToolSpy):
         name: str | None = None,
     ) -> None:
         super().__init__(tool=tool, contains=contains, pattern=pattern, where=where, name=name)
-        self._action = action
+        self._action = _as_action(action)
         #: Synthetic declaration name, assigned when compiled into a run.
         self._name: str | None = None
 
-    def _decl(self, name: str) -> dict[str, Any]:
+    def _decl(self, name: str) -> MockDecl:
         """(Internal) The declaration this compiles to in the `--mocks` file."""
         self._name = name
-        return {"name": name, "match": self._match_spec(), **self._action}
+        match self._action:
+            case StubAction(spec):
+                return MockDecl(name=name, match=self._match_spec(), stub=spec)
+            case DenyAction(message):
+                return MockDecl(name=name, match=self._match_spec(), deny=message)
+            case RewriteAction(substituted):
+                return MockDecl(name=name, match=self._match_spec(), rewrite=substituted)
 
     def _bind(self, calls: Sequence[ToolCall]) -> None:
         # A mock binds the calls its own rule intercepted (by resolved name),
@@ -413,25 +512,22 @@ class ToolMock(ToolSpy):
         self._calls = [c for c in calls if c.mock is not None and c.mock == self._name]
 
 
-def _compile_criterion(key: str, criterion: Criterion) -> dict[str, Any] | str:
+def _compile_criterion(key: str, criterion: Criterion) -> FieldPredicateSpec | str:
     """Compile a factory `where=` criterion into the hook-side predicate shape.
     Only exact strings and the shipped matchers can cross the boundary —
     arbitrary predicates cannot run inside the harness, so they are a loud
     construction-time error (use a spy for those)."""
-    if isinstance(criterion, str):
-        return criterion
-    if isinstance(criterion, Matcher) and criterion.compiled is not None:
-        return criterion.compiled
-    raise SkilltestUsageError(
-        f"mock criterion `{key}` cannot be compiled into the hook-side ruleset "
-        f"(got {criterion!r}); mocks accept exact strings, contains(), or matching() — "
-        "use a spy for arbitrary predicates"
-    )
-
-
-# ---------------------------------------------------------------------------
-# Factories
-# ---------------------------------------------------------------------------
+    match criterion:
+        case str():
+            return criterion
+        case Matcher(predicate=FieldPredicateSpec() as predicate):
+            return predicate
+        case _:
+            raise SkilltestUsageError(
+                f"mock criterion `{key}` cannot be compiled into the hook-side ruleset "
+                f"(got {criterion!r}); mocks accept exact strings, contains(), or matching() — "
+                "use a spy for arbitrary predicates"
+            )
 
 
 def spy(
@@ -488,7 +584,7 @@ def stub(
                 "(give each response its own exit code inside `responses`)"
             )
         return ToolMock(
-            {"stub": _compile_responses(responses)},
+            StubAction(_compile_responses(responses)),
             tool=tool,
             contains=contains,
             pattern=pattern,
@@ -499,8 +595,10 @@ def stub(
         raise SkilltestUsageError(
             "stub() needs `output` (one canned result) or `responses` (one per successive call)"
         )
+    single = StubOutput(output=output, exit_code=0 if exit_code is None else exit_code)
+    _check_exit_code(single, "stub()")
     return ToolMock(
-        {"stub": {"output": output, "exit_code": 0 if exit_code is None else exit_code}},
+        StubAction(single),
         tool=tool,
         contains=contains,
         pattern=pattern,
@@ -510,13 +608,25 @@ def stub(
 
 
 # The range of the case schema's `exit_code` (`format: int32`, a Rust `i32`);
-# tests/test_stub_sequence.py reconciles it with schemas/case.schema.json.
+# tests/test_stub_builders.py reconciles it with schemas/case.schema.json.
 EXIT_CODE_MIN, EXIT_CODE_MAX = -(2**31), 2**31 - 1
+
+
+def _check_exit_code(response: StubOutput, what: str) -> None:
+    """Refuse the exit codes the generated model lets through and the CLI does
+    not. The field is optional only because it has a default: the CLI refuses
+    an explicit null, which `exclude_none` would otherwise turn into exit code 0."""
+    if response.exit_code is None:
+        raise SkilltestUsageError(f"{what} has a null exit code")
+    if not EXIT_CODE_MIN <= response.exit_code <= EXIT_CODE_MAX:
+        raise SkilltestUsageError(
+            f"{what} has exit code {response.exit_code}, outside the 32-bit range the CLI takes"
+        )
 
 
 def _compile_responses(
     responses: Sequence[str | Mapping[str, str | int]],
-) -> list[str | dict[str, str | int]]:
+) -> StubSpec1:
     """Check a `stub` sequence and render it in the case schema's form, each
     map item through the generated `StubOutput` model (strict, so `"2"` is not
     an exit code). Loud on anything the CLI would refuse, so the fault
@@ -527,7 +637,7 @@ def _compile_responses(
         )
     if not responses:
         raise SkilltestUsageError("stub(responses=...) needs at least one response")
-    compiled: list[str | dict[str, str | int]] = []
+    compiled: list[str | StubOutput] = []
     for i, item in enumerate(responses):
         match item:
             case "":
@@ -544,23 +654,14 @@ def _compile_responses(
                         f'stub response {i} is not a valid {{"output": ..., "exit_code": ...}}: '
                         f"{err}"
                     ) from err
-                # The generated field is optional only because it has a
-                # default; the CLI refuses an explicit null, so refuse it here
-                # rather than let `exclude_none` turn it into exit code 0.
-                if response.exit_code is None:
-                    raise SkilltestUsageError(f"stub response {i} has a null exit code")
-                if not EXIT_CODE_MIN <= response.exit_code <= EXIT_CODE_MAX:
-                    raise SkilltestUsageError(
-                        f"stub response {i} has exit code {response.exit_code}, outside the "
-                        "32-bit range the CLI takes"
-                    )
-                compiled.append(response.model_dump(exclude_none=True))
+                _check_exit_code(response, f"stub response {i}")
+                compiled.append(response)
             case _:
                 raise SkilltestUsageError(
                     f"stub response {i} must be an output string or "
                     f'{{"output": ..., "exit_code": ...}} (got {item!r})'
                 )
-    return compiled
+    return StubSpec1(compiled)
 
 
 def deny(
@@ -577,7 +678,7 @@ def deny(
     A case's `called`/`not_called` eval can reference this mock — pass the
     object itself, or give a ``name`` and reference that."""
     return ToolMock(
-        {"deny": message},
+        DenyAction(message),
         tool=tool,
         contains=contains,
         pattern=pattern,
@@ -589,6 +690,7 @@ def deny(
 def rewrite(
     contains: str | None = None,
     *,
+    # `Any` values, because each harness owns the shape of its tools' input.
     input: dict[str, Any],
     tool: str | None = None,
     pattern: str | re.Pattern[str] | None = None,
@@ -601,7 +703,7 @@ def rewrite(
     A case's `called`/`not_called` eval can reference this mock — pass the
     object itself, or give a ``name`` and reference that."""
     return ToolMock(
-        {"rewrite": input},
+        RewriteAction(input),
         tool=tool,
         contains=contains,
         pattern=pattern,
@@ -610,23 +712,50 @@ def rewrite(
     )
 
 
-# ---------------------------------------------------------------------------
-# Run integration (used by runner.run_skill / stream.stream_skill)
-# ---------------------------------------------------------------------------
-
-
 def compile_decls(mocks: Sequence[ToolSpy]) -> list[dict[str, Any]]:
     """(Internal) The `--mocks` declaration list for the run: one entry per
     [`ToolMock`][skilltest_sdk.mock.ToolMock] with a synthetic name; spies
-    contribute nothing (they filter locally) but still require the channel."""
-    decls = []
-    for index, mock in enumerate(mocks):
-        if isinstance(mock, ToolMock):
-            decls.append(mock._decl(f"__mock_{index}"))
-    return decls
+    contribute nothing (they filter locally) but still require the channel.
+    Each entry is the declaration's JSON object, whose `rewrite` and `input`
+    values are the harness's own shapes — hence `Any`."""
+    return [
+        _decl_json(mock._decl(f"__mock_{index}"))
+        for index, mock in enumerate(mocks)
+        if isinstance(mock, ToolMock)
+    ]
 
 
-def bind_mocks(mocks: Sequence[ToolSpy], runs: Sequence[Any]) -> None:
+def _decl_json(decl: MockDecl) -> dict[str, Any]:
+    """A declaration as the JSON object the `--mocks` file carries, absent
+    fields left out as the Rust types serialize them. `Any` for the same
+    reason as [`compile_decls`][skilltest_sdk.mock.compile_decls]. The keys
+    keep the order this file has always been written in (`name`, `match`,
+    then the action; `output` before `exit_code`), so a file from one SDK
+    version diffs cleanly against another's."""
+    dumped = decl.model_dump(exclude_none=True)
+    criteria = dumped["match"]
+    ordered: dict[str, Any] = {
+        "name": dumped["name"],
+        "match": {
+            key: criteria[key]
+            for key in ("tool", "contains", "pattern", "input")
+            if key in criteria
+        },
+    }
+    match decl.stub:
+        case StubOutput(output=output, exit_code=exit_code):
+            ordered["stub"] = {"output": output, "exit_code": exit_code}
+        case None:
+            pass
+        case _:
+            ordered["stub"] = dumped["stub"]
+    for key in ("deny", "rewrite"):
+        if key in dumped:
+            ordered[key] = dumped[key]
+    return ordered
+
+
+def bind_mocks(mocks: Sequence[ToolSpy], runs: Sequence[CaseRun]) -> None:
     """(Internal) Bind every spy/mock to the report's records. Loud when a run
     carries no channel — a spy must never silently read as zero calls."""
     calls: list[ToolCall] = []

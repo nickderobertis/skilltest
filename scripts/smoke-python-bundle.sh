@@ -98,7 +98,10 @@ uv venv --python "${SMOKE_PYTHON:-3.12}" "$work/venv" >/dev/null || {
   echo "python bundle smoke: cannot create consumer environment; install ${SMOKE_PYTHON:-3.12} with uv python install and check scratch permissions" >&2
   exit 1
 }
-uv pip install --python "$work/venv" "$wheel" pytest >/dev/null
+uv pip install --python "$work/venv" "$wheel" pytest >/dev/null || {
+  echo "python bundle smoke: could not install $wheel and pytest into the consumer environment; check that the package index is reachable (pytest comes from it), then re-run" >&2
+  exit 1
+}
 
 if ! pin="$(
   "$work/venv/bin/python" - "$plugin_wheel" <<'PYEOF'
@@ -121,7 +124,10 @@ fi
 
 # --no-deps: the SDK in play can then only be the wheel installed above, never
 # the workspace member on disk.
-uv pip install --python "$work/venv" --no-deps "$plugin_wheel" >/dev/null
+uv pip install --python "$work/venv" --no-deps "$plugin_wheel" >/dev/null || {
+  echo "python bundle smoke: could not install $plugin_wheel into the consumer environment; check that $work is writable and has free space, then re-run" >&2
+  exit 1
+}
 
 # The case is self-contained — its own skill, no conftest above it — and runs
 # with SKILLTEST_BIN unset, so only the bundled binary can satisfy it.

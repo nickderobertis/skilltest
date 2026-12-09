@@ -460,6 +460,29 @@ print(json.dumps([bool(m.VERSION.fullmatch(v)) for v in json.loads(sys.argv[2])]
     assert.notEqual(result.status, 0, "the scratch directory is no npm consumer");
     return !/is not X\.Y\.Z/.test(result.stderr);
   });
+  // install.sh takes the tag a release carries (`v` + the version) and, in a
+  // dry run, stops after resolving it; `uname` is doubled so the host it
+  // detects never decides the outcome.
+  mkdirSync(join(root, "host"));
+  writeFileSync(
+    join(root, "host", "uname"),
+    '#!/bin/sh\ncase "$1" in -s) echo Linux ;; -m) echo x86_64 ;; esac\n',
+    { mode: 0o755 },
+  );
+  const installer = samples.map((v) => {
+    const result = spawnSync("sh", ["scripts/install.sh"], {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        PATH: `${join(root, "host")}:${process.env.PATH}`,
+        SKILLTEST_VERSION: `v${v}`,
+        SKILLTEST_DRY_RUN: "1",
+      },
+    });
+    if (result.status === 0) return true;
+    assert.match(result.stderr, /is not a release tag/);
+    return false;
+  });
   const expected = samples.map((v) => releaseVersion.test(v));
   assert.ok(expected.some(Boolean) && !expected.every(Boolean));
   assert.deepEqual(python("scripts/stage-and-verify-release-product.py"), expected);
@@ -467,6 +490,7 @@ print(json.dumps([bool(m.VERSION.fullmatch(v)) for v in json.loads(sys.argv[2])]
   assert.deepEqual(writer, expected);
   assert.deepEqual(verifier, expected);
   assert.deepEqual(consumer, expected);
+  assert.deepEqual(installer, expected);
 });
 
 // llmlint: ignore[shell_test_tiers_stay_split] Each tool's exit status is its CLI contract, observable only by running it; no network, service or model is reached.

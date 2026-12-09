@@ -3,7 +3,7 @@
   "name": "skilltest-scripts-git",
   "tags": ["type:e2e", "lang:bash", "host:posix"],
   "metadata": {
-    "description": "The host-tool tier of the skilltest-scripts tests: each drives a real host tool (Git, the Rust and LLVM toolchain, bunx and onebudgetspec), so it stays out of the offline script project's test. Its scripts live in scripts/, which lints and formats them. It has no project edge: `just release-targets-check` runs it explicitly on every `just check` tier, and `test`'s cache key is only the scripts it runs (namedInputs), so it re-runs exactly when one of them changes."
+    "description": "The host-tool tier of the skilltest-scripts tests: each drives a real host tool (Git, the Rust and LLVM toolchain, bunx and onebudgetspec, just), so it stays out of the offline script project's test. Its scripts live in scripts/, which lints and formats them. It has no project edge: `just release-targets-check` runs it explicitly on every `just check` tier, and `test`'s cache key is only the scripts it runs (namedInputs), so it re-runs exactly when one of them changes."
   },
   "namedInputs": {
     "default": [
@@ -11,6 +11,9 @@
       "{workspaceRoot}/scripts/check-script-tests*",
       "{workspaceRoot}/scripts/coverage-unit*",
       "{workspaceRoot}/scripts/gate-time*",
+      "{workspaceRoot}/scripts/session-setup*",
+      "{workspaceRoot}/scripts/setup-llmlint.sh",
+      "{workspaceRoot}/justfile",
       "{projectRoot}/project.json"
     ],
     "testInputs": [
@@ -19,6 +22,9 @@
       "{workspaceRoot}/scripts/check-script-tests*",
       "{workspaceRoot}/scripts/coverage-unit*",
       "{workspaceRoot}/scripts/gate-time*",
+      "{workspaceRoot}/scripts/session-setup*",
+      "{workspaceRoot}/scripts/setup-llmlint.sh",
+      "{workspaceRoot}/justfile",
       "{projectRoot}/project.json"
     ]
   },
@@ -53,7 +59,8 @@
           "bash scripts/nx-base-test.sh >/dev/null",
           "bash scripts/check-script-tests-test.sh >/dev/null",
           "bash scripts/coverage-unit-test.sh >/dev/null",
-          "bash scripts/gate-time-test.sh >/dev/null"
+          "bash scripts/gate-time-test.sh >/dev/null",
+          "bash scripts/session-setup-test.sh >/dev/null"
         ],
         "parallel": false
       },

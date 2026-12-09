@@ -30,7 +30,7 @@ def test_schema_leaves_reach_yaml_set_environment_and_typed_overrides(
     # llmlint: ignore-block[e2e_not_mocked] A wire-format stub of `oneharness`, a separately
     # published CLI, not a reproduction of it: it tests the SDK's own handling of that output
     # through the real built CLI. The real binary is proven by crates/skilltest-oneharness-e2e
-    # (`just test-oneharness`) and ci.yml's `live-*` jobs.
+    # (`just test-oneharness`) and the `e2e-*` workflows.
     boundary = tmp_path / "oneharness"
     boundary.write_text(
         "#!/bin/sh\ncat >/dev/null\n"

@@ -761,10 +761,6 @@ pub struct MockPlan<'a> {
     pub rules: Option<&'a Value>,
 }
 
-// ---------------------------------------------------------------------------
-// The reference decision engine (fake provider / gate parity)
-// ---------------------------------------------------------------------------
-
 /// A matched action, borrowed from the compiled ruleset.
 #[derive(Debug, Clone, PartialEq)]
 pub enum AppliedAction<'r> {
@@ -802,6 +798,119 @@ pub fn decide<'r>(
         }
     }
     None
+}
+
+/// The compiled ruleset as [`MockSet::build`] writes it, parsed strictly:
+/// [`validate_rules`] reads a ruleset through these so that nothing [`decide`]
+/// would skip over — an unknown key, a wrong type, a second action, an exit
+/// code outside `i32` — gets as far as a decision.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CompiledRule {
+    #[serde(rename = "match")]
+    matcher: CompiledMatch,
+    #[expect(
+        dead_code,
+        reason = "parsed to check its shape; `decide` reads the JSON"
+    )]
+    action: CompiledAction,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+#[expect(
+    dead_code,
+    reason = "parsed to check its shape; `decide` reads the JSON"
+)]
+struct CompiledMatch {
+    #[serde(default)]
+    tool: Option<String>,
+    #[serde(default)]
+    event_contains: Option<String>,
+    #[serde(default)]
+    event_regex: Option<String>,
+    #[serde(default)]
+    input: BTreeMap<String, CompiledPredicate>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+#[expect(
+    dead_code,
+    reason = "parsed to check its shape; `decide` reads the JSON"
+)]
+struct CompiledPredicate {
+    #[serde(default)]
+    equals: Option<String>,
+    #[serde(default)]
+    contains: Option<String>,
+    #[serde(default)]
+    regex: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase", deny_unknown_fields)]
+#[expect(
+    dead_code,
+    reason = "parsed to check its shape; `decide` reads the JSON"
+)]
+enum CompiledAction {
+    Deny {
+        message: String,
+    },
+    Rewrite {
+        input: Value,
+    },
+    Stub {
+        output: String,
+        #[serde(default)]
+        exit_code: i32,
+    },
+}
+
+impl CompiledMatch {
+    /// Every regex the matcher carries, with the key it sits under.
+    fn regexes(&self) -> impl Iterator<Item = (String, &str)> {
+        let event = self
+            .event_regex
+            .as_deref()
+            .map(|pattern| ("event_regex".to_string(), pattern));
+        let fields = self.input.iter().filter_map(|(key, predicate)| {
+            let pattern = predicate.regex.as_deref()?;
+            Some((format!("input.{key}.regex"), pattern))
+        });
+        event.into_iter().chain(fields)
+    }
+}
+
+/// Check that a compiled ruleset is exactly the shape [`decide`] reads: a
+/// `rules` list whose every entry carries a `match` of known, well-typed
+/// criteria with regexes that compile, and exactly one well-formed action.
+/// [`decide`] lets a call through when a rule does not fit, so a caller that
+/// takes a ruleset from outside checks it here first.
+///
+/// # Errors
+/// [`Error::Invalid`] naming the first rule that does not fit and why.
+pub fn validate_rules(rules: &Value) -> Result<()> {
+    let list = rules
+        .get("rules")
+        .and_then(Value::as_array)
+        .filter(|_| rules.as_object().is_some_and(|object| object.len() == 1))
+        .ok_or_else(|| {
+            Error::Invalid("mock rules must be an object holding only a `rules` list".into())
+        })?;
+    for (index, rule) in list.iter().enumerate() {
+        let rule = CompiledRule::deserialize(rule)
+            .map_err(|err| Error::Invalid(format!("mock rule {index} is malformed: {err}")))?;
+        for (key, pattern) in rule.matcher.regexes() {
+            regex::Regex::new(pattern).map_err(|err| {
+                Error::Invalid(format!(
+                    "mock rule {index} has a `{key}` that is not a usable regex: {err}"
+                ))
+            })?;
+        }
+    }
+    Ok(())
 }
 
 /// Whether a compiled oneharness `MatchSpec` covers the call.
@@ -957,18 +1066,39 @@ pub fn validate_where(clause: &BTreeMap<String, FieldPredicate>, who: &str) -> R
     Ok(())
 }
 
-// ---------------------------------------------------------------------------
-// Spy-log parsing (the oneharness `--spy-file` JSONL)
-// ---------------------------------------------------------------------------
-
 /// One line of the oneharness spy log, as `oneharness mock` appends it.
 #[derive(Deserialize)]
 struct SpyLine {
     /// The raw hook event (parsed JSON, or a string for a non-JSON event).
     event: Value,
-    action: String,
+    action: SpyAction,
     #[serde(default)]
     rule: Option<usize>,
+}
+
+// llmlint: ignore-block[contracts_have_one_source_or_a_drift_gate] oneharness publishes no machine-readable form of its spy log (the verdicts are an enum in its own repository), so there is nothing to generate from or diff against. The copy fails closed instead: a verdict outside it is refused as a provider error rather than counted as an interception, and `just test-oneharness` reads the log the real `oneharness mock` writes (crates/skilltest-oneharness-e2e).
+/// The verdict `oneharness mock` logs for a call. Closed here so a log line
+/// with any other verdict is refused instead of being counted as an
+/// interception; [`MockCall::action`] carries its wire string.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum SpyAction {
+    Allow,
+    Deny,
+    Rewrite,
+    Stub,
+}
+// llmlint: ignore-end[contracts_have_one_source_or_a_drift_gate]
+
+impl SpyAction {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Allow => "allow",
+            Self::Deny => "deny",
+            Self::Rewrite => "rewrite",
+            Self::Stub => "stub",
+        }
+    }
 }
 
 /// Parse an oneharness spy-log (JSONL) into records. Unparseable lines are an
@@ -992,7 +1122,7 @@ pub fn parse_spy_log(text: &str) -> Result<Vec<MockCall>> {
         records.push(MockCall {
             tool: event_tool_name(&parsed.event),
             input: event_tool_input(&parsed.event).cloned(),
-            action: parsed.action,
+            action: parsed.action.as_str().to_string(),
             rule: parsed.rule,
             mock: None,
         });
@@ -1462,6 +1592,76 @@ mod tests {
         let empty = MockSet::build(&[], &[], true).unwrap();
         let err = empty.records_for("ghost", &[]).unwrap_err();
         assert!(err.to_string().contains("declared: none"), "{err}");
+    }
+
+    #[test]
+    fn validate_rules_accepts_what_build_compiles_and_names_what_does_not_fit() {
+        // Every action a declaration compiles to, a stub sequence included.
+        let set = set(r#"
+- match: { contains: "git push" }
+  stub: ok
+- match: { tool: bash }
+  stub: [first, { output: second, exit_code: 2 }]
+- match: { contains: "rm -rf" }
+  deny: blocked
+- match: { tool: read }
+  rewrite: { file_path: /tmp/fixture }
+"#);
+        validate_rules(set.rules().unwrap()).unwrap();
+        for (rules, names) in [
+            (json!(42), "`rules` list"),
+            (json!({ "rules": {} }), "`rules` list"),
+            (json!({ "rules": [], "rule": [] }), "only a `rules` list"),
+            (
+                json!({ "rules": [{ "action": { "deny": { "message": "no" } } }] }),
+                "mock rule 0 is malformed: missing field `match`",
+            ),
+            (
+                json!({ "rules": [{ "match": {} }] }),
+                "mock rule 0 is malformed: missing field `action`",
+            ),
+            (
+                json!({ "rules": [{ "match": {}, "action": { "deny": {} } }] }),
+                "missing field `message`",
+            ),
+            (
+                json!({ "rules": [{ "match": {}, "action": { "block": {} } }] }),
+                "unknown variant `block`",
+            ),
+            (
+                json!({ "rules": [{ "match": {}, "action": {
+                    "deny": { "message": "no" }, "stub": { "output": "x" } } }] }),
+                "mock rule 0 is malformed",
+            ),
+            (
+                json!({ "rules": [{ "match": {}, "action": {
+                    "stub": { "output": "x", "exit_code": 2_147_483_648_i64 } } }] }),
+                "mock rule 0 is malformed",
+            ),
+            (
+                json!({ "rules": [{ "match": { "tool": 7 }, "action": { "deny": { "message": "no" } } }] }),
+                "mock rule 0 is malformed: invalid type",
+            ),
+            (
+                json!({ "rules": [
+                    { "match": {}, "action": { "deny": { "message": "no" } } },
+                    { "match": { "input": { "command": { "contain": "rm" } } },
+                      "action": { "deny": { "message": "no" } } }] }),
+                "mock rule 1 is malformed: unknown field `contain`",
+            ),
+            (
+                json!({ "rules": [{ "match": { "event_regex": "(" }, "action": { "deny": { "message": "no" } } }] }),
+                "mock rule 0 has a `event_regex` that is not a usable regex",
+            ),
+            (
+                json!({ "rules": [{ "match": { "input": { "command": { "regex": "[" } } },
+                    "action": { "deny": { "message": "no" } } }] }),
+                "mock rule 0 has a `input.command.regex` that is not a usable regex",
+            ),
+        ] {
+            let err = validate_rules(&rules).unwrap_err().to_string();
+            assert!(err.contains(names), "{rules}: {err}");
+        }
     }
 
     #[test]

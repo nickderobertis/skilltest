@@ -71,7 +71,7 @@ mode=""
 input_format=""
 args=("$@")
 i=0
-while [ $i -lt ${#args[@]} ]; do
+while [ "$i" -lt "${#args[@]}" ]; do
   case "${args[$i]}" in
     --input-format | --settings | --append-system-prompt-file | --json-schema | --model | --permission-mode | --output-format)
       if [ "$((i + 1))" -ge "${#args[@]}" ]; then
@@ -201,7 +201,10 @@ fi
 # The PreToolUse hook oneharness installed for this run, if any.
 hook=""
 if [ -n "$settings" ] && [ -f "$settings" ]; then
-  hook="$(jq -r '.hooks.PreToolUse[0].hooks[0].command // empty' "$settings")"
+  hook="$(jq -r '.hooks.PreToolUse[0].hooks[0].command // empty' "$settings")" || {
+    echo "fake-claude: could not read the PreToolUse hook from $settings (jq's error is above); check that oneharness wrote valid JSON settings and rerun the integration test" >&2
+    exit 2
+  }
 fi
 
 marker_text() { # marker_text <marker>: text after the marker, sans a trailing -->
@@ -250,10 +253,20 @@ while IFS= read -r line; do
     # Exactly how claude-code invokes a command hook: the event JSON on
     # stdin, the command through the shell. The hook (oneharness mock)
     # appends to the spy log and prints a verdict or nothing.
-    verdict="$(printf '%s' "$event" | sh -c "$hook" 2>/dev/null || true)"
+    verdict="$(printf '%s' "$event" | sh -c "$hook")" || {
+      echo "fake-claude: the PreToolUse hook failed on the $name call (its error is above); run it by hand with a hook event on stdin: $hook" >&2
+      exit 1
+    }
   fi
 
-  decision="$(jq -r '.hookSpecificOutput.permissionDecision // empty' <<<"$verdict" 2>/dev/null || true)"
+  # No verdict (the hook printed nothing) lets the call through.
+  decision=""
+  if [ -n "$verdict" ]; then
+    decision="$(jq -r '.hookSpecificOutput.permissionDecision // empty' <<<"$verdict")" || {
+      echo "fake-claude: the PreToolUse hook's verdict on the $name call is not JSON: $verdict; run the hook by hand to see what it prints: $hook" >&2
+      exit 1
+    }
+  fi
   final_input="$(jq -cn --arg c "$command" '{command:$c}')"
   if [ "$decision" = "deny" ]; then
     reason="$(jq -r '.hookSpecificOutput.permissionDecisionReason // "denied"' <<<"$verdict")"

@@ -5,6 +5,14 @@
   "tags": ["type:e2e", "lang:typescript", "host:posix"],
   "implicitDependencies": ["@skill-test/vitest", "skilltest-cli"],
   "targets": {
+    "upgrade": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "bun update --latest",
+        "cwd": "{projectRoot}"
+      },
+      "cache": false
+    },
     "test": {
       "executor": "nx:run-commands",
       "dependsOn": ["^build"],

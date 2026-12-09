@@ -21,7 +21,11 @@ and authored for the `skilltest-fake-provider`.
   scripted claude CLI that executes the installed mock hook) + its `cases/`,
   and `fake-codex.sh`, a scripted codex following the live `toolrunner` skill
   (`FAKE_CODEX_SCENARIO` picks its behavior) that the codex mock-phase tests
-  run `scripts/e2e-lib.sh`'s live mock phase over.
+  run `scripts/e2e-lib.sh`'s live mock phase over. `results/<status>.json` are
+  run reports the real `oneharness` wrote, one per status it reports, with the
+  scratch path replaced by `/recorded`; re-record one by running `oneharness
+  run --harness claude-code --no-config --no-history --format json` against a
+  stand-in harness binary that produces that status.
 - `fixtures/smoke/` — a self-contained case (`greet.skilltest.yaml`) **and its own
   skill copy**, used by the bundle smoke (`scripts/smoke-{python,npm}-bundle.sh`).
   Kept standalone — no shared skill, no `conftest` above it — so it can be copied into
@@ -30,7 +34,7 @@ and authored for the `skilltest-fake-provider`.
 ## Authoring fixtures for the fake provider
 
 The fake provider is deterministic, so fixtures encode the expected behaviour
-directly (see `docs/protocol.md` for its rules):
+directly:
 
 - A skill's reply comes from a `fake-reply:` marker in its `SKILL.md` body
   (usually inside an HTML comment). Put the substrings the evals check into that

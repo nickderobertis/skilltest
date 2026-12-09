@@ -41,6 +41,7 @@ fn journey_with_environment(
         json!({"results": if result.is_array() {result} else {json!([result])}}).to_string(),
     )
     .unwrap();
+    // llmlint: ignore-block[e2e_not_mocked] A wire-format stub of `oneharness`, a separately published CLI, not a reproduction of it: it tests skilltest's own handling of its output (the judge's structured verdict and the schema file it was handed). The real binary is proven by crates/skilltest-oneharness-e2e/tests/oneharness_integration.rs (`just test-oneharness`, e2e-claude.yml) and the `e2e-*` workflows.
     let boundary = scratch.0.join("oneharness");
     std::fs::write(
         &boundary,
@@ -62,6 +63,7 @@ printf '%s\n' '{"results":[{"status":"ok","text":"Hello Dr. Smith, appointment c
     )
     .unwrap();
     std::fs::set_permissions(&boundary, std::fs::Permissions::from_mode(0o755)).unwrap();
+    // llmlint: ignore-end[e2e_not_mocked]
     let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures");
     let output = Command::new(common::built_bin("skilltest"))
         .arg("run")
@@ -153,7 +155,7 @@ fn malformed_wrong_type_and_failed_status_remain_provider_errors() {
     for result in [
         json!({"status":"ok","text":"no verdict"}),
         json!({"status":"ok","text":"{\"value\":4}"}),
-        json!({"status":"error","error":"auth denied","structured":{"value":true,"reason":"invalid status"},"schema_valid":true}),
+        json!({"status":"nonzero","error":"auth denied","structured":{"value":true,"reason":"invalid status"},"schema_valid":true}),
     ] {
         let (scratch, output) = journey(result, false, 0);
         assert_eq!(
@@ -170,6 +172,7 @@ fn malformed_wrong_type_and_failed_status_remain_provider_errors() {
 #[test]
 fn ordered_layers_and_role_defaults_reach_the_provider_boundary() {
     let scratch = Scratch::new();
+    // llmlint: ignore-block[e2e_not_mocked] A wire-format stub of `oneharness`, a separately published CLI, not a reproduction of it: it tests skilltest's own argv (which config layer reaches the provider boundary). The real binary is proven by crates/skilltest-oneharness-e2e/tests/oneharness_integration.rs (`just test-oneharness`, e2e-claude.yml) and the `e2e-*` workflows.
     let boundary = scratch.0.join("oneharness");
     let log = scratch.0.join("argv");
     std::fs::write(&boundary, r#"#!/bin/sh
@@ -178,6 +181,7 @@ cat >/dev/null
 printf '%s\n' '{"results":[{"status":"ok","text":"Hello confirmed","schema_valid":true,"structured":{"value":true,"reason":"passed"}}]}'
 "#).unwrap();
     std::fs::set_permissions(&boundary, std::fs::Permissions::from_mode(0o755)).unwrap();
+    // llmlint: ignore-end[e2e_not_mocked]
     let config = scratch.0.join("config.json");
     std::fs::write(&config,json!({"provider":{"kind":"oneharness","bin":boundary,"judge_harness":"file-shorthand","timeout_secs":18,"judge":{"args":["--harness=file-role","--model=file-model","--timeout=29"]}},"judge_model":"file-model-shorthand"}).to_string()).unwrap();
     let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures");
@@ -362,8 +366,8 @@ fn fallback_reports_choose_settled_success_and_reject_multiple_verdicts() {
     for exit in [0, 1] {
         let (_, output) = journey(
             json!([
-                {"status":"error","failure_kind":"model_not_found","error":"first unavailable"},
-                {"status":"error","failure_kind":"rate_limit","error":"final candidate rate limited"}
+                {"status":"nonzero","failure_kind":"model_not_found","error":"first unavailable"},
+                {"status":"nonzero","failure_kind":"rate_limit","error":"final candidate rate limited"}
             ]),
             false,
             exit,
@@ -376,7 +380,7 @@ fn fallback_reports_choose_settled_success_and_reject_multiple_verdicts() {
     }
     let (_, output) = journey(
         json!([
-            {"status":"error","failure_kind":"model_not_found","error":"candidate unavailable"},
+            {"status":"nonzero","failure_kind":"model_not_found","error":"candidate unavailable"},
             {"status":"ok","schema_valid":true,"structured":{"value":true,"reason":"settled"}}
         ]),
         false,

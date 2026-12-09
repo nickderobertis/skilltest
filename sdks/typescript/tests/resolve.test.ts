@@ -95,7 +95,7 @@ describe("oneharness resolution", () => {
     // so this resolves it directly — exec'd without a Node shim in the hot path.
     const bin = bundledOneharness();
     expect(bin).toBeDefined();
-    expect(existsSync(bin as string)).toBe(true);
+    expect(existsSync(bin ?? "")).toBe(true);
     const exe = process.platform === "win32" ? "oneharness.exe" : "oneharness";
     expect(bin?.endsWith(join("bin", exe))).toBe(true);
     // The native binary, not the `bin/oneharness.js` launcher.
@@ -134,6 +134,27 @@ describe("oneharness resolution", () => {
     for (const platform of shipped) {
       expect(published, `oneharness-cli for ${platform}`).toContain(ONEHARNESS_PACKAGES[platform]);
     }
+  });
+
+  // The launcher's map is not exported, but it names exactly the platform
+  // packages its manifest declares, so the manifest is what the copy is held to.
+  it("copies the installed oneharness-cli's platform packages exactly", () => {
+    const manifest: unknown = JSON.parse(
+      readFileSync(require.resolve("oneharness-cli/package.json"), "utf8"),
+    );
+    const declared =
+      typeof manifest === "object" && manifest !== null && "optionalDependencies" in manifest
+        ? manifest.optionalDependencies
+        : undefined;
+    if (typeof declared !== "object" || declared === null) {
+      throw new Error(
+        "oneharness-cli declares no optionalDependencies; reinstall with bun install",
+      );
+    }
+    const expected = Object.fromEntries(
+      Object.keys(declared).map((name) => [name.replace("@oneharness/cli-", ""), name]),
+    );
+    expect(ONEHARNESS_PACKAGES).toEqual(expected);
   });
 
   it("leaves a caller-set SKILLTEST_ONEHARNESS_BIN untouched", () => {

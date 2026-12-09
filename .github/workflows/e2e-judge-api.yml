@@ -68,10 +68,10 @@ jobs:
         uses: actions-rust-lang/setup-rust-toolchain@v1
         with:
           # Channel, components and targets come from rust-toolchain.toml. Turn
-          # off this action's own cache (Swatinem/rust-cache runs where wanted)
-          # and its default RUSTFLAGS="-D warnings", which would change builds.
+          # off this action's own cache (Swatinem/rust-cache runs where wanted);
+          # its default RUSTFLAGS="-D warnings" stays, as in ci.yml, so a
+          # compiler warning fails this build too.
           cache: false
-          rustflags: ""
 
       - uses: Swatinem/rust-cache@v2
 

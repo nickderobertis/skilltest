@@ -77,9 +77,11 @@ oneharness run --harness <H> --model <M> --compact --events \
 with a constructed prompt on stdin, then selects the settled successful result
 of a fallback chain. Multiple successful results are a provider error. It
 requires `status == "ok"` and consumes `text`, `structured`, `schema_valid`,
-`session_id`, `usage`, `events`, and `history_file`. A non-`ok` status becomes a provider error, classified by
-`failure_kind` when set and otherwise from the `status` (`timeout` →
-`ProviderErrorKind::Timeout`); see [structured errors](schema.md#structured-errors).
+`session_id`, `usage`, `events`, and `history_file`. A non-`ok` status
+(`nonzero`, `timeout`, `cancelled`, `spawn-error`, `skipped`, `planned`) becomes
+a provider error, classified by `failure_kind` when set and otherwise from the
+`status` (`timeout` → `ProviderErrorKind::Timeout`). A `status` outside those
+values is refused as unparseable output, naming the field.
 
 Judges receive `--schema` via oneharness native or prompt delivery, retained throughout
 oneharness retries and cleaned up afterward. Only `schema_valid: true` with a
@@ -117,7 +119,7 @@ Two deliberate choices:
   judge response is extracted from the first `{…}` in the text (code fences and
   surrounding prose are tolerated) and then type-checked against the eval kind.
 
-Configure it (see `docs/schema.md`):
+Configure it:
 
 ```yaml
 provider:

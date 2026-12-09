@@ -274,15 +274,7 @@ export class ToolSpy {
       }
       return whereHolds(fields, call);
     });
-    const view = Object.create(ToolSpy.prototype) as ToolSpy & {
-      bound: ToolCall[];
-      pool: ToolCall[];
-      criteria: MatchOptions;
-    };
-    view.criteria = {};
-    view.bound = filtered;
-    view.pool = this.calls;
-    return view;
+    return new ToolSpyView(this.criteria, filtered, this.calls);
   }
 
   /** The observed calls for assertion-failure context: this spy's own, or —
@@ -327,6 +319,30 @@ export class ToolSpy {
    * so a `called`/`notCalled` eval can reference it by `name`. */
   caseDecl(name: string): MockDecl {
     return { name, match: this.matchSpec() };
+  }
+}
+
+/** A `where()` view: already bound to the calls its parent's filter kept. It
+ * is built from the parent's criteria, because a spy cannot be built without
+ * any, but declares none of them: a view is a filter over observed calls, not a
+ * spy a case can name or declare. */
+class ToolSpyView extends ToolSpy {
+  constructor(criteria: MatchOptions, calls: ToolCall[], pool: ToolCall[]) {
+    super(criteria);
+    this.bound = calls;
+    this.pool = pool;
+  }
+
+  override get mockName(): undefined {
+    return undefined;
+  }
+
+  override matchSpec(): MockMatch {
+    return {};
+  }
+
+  protected override matches(): boolean {
+    return true;
   }
 }
 
@@ -566,6 +582,9 @@ export function bindMocks(mocks: readonly ToolSpy[], runs: readonly CaseRun[]): 
       );
     }
     for (const record of records) {
+      // A harness reports a tool's input as a JSON object; the contract types
+      // it as any JSON only because each harness owns its shape. Passed through
+      // unconverted so whatever a provider did report stays visible.
       const input = (record.input ?? null) as Record<string, unknown> | null;
       const command = input !== null && typeof input.command === "string" ? input.command : null;
       calls.push({

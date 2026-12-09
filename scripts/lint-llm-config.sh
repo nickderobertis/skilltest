@@ -16,7 +16,10 @@ if ! command -v llmlint >/dev/null 2>&1; then
   exit 127
 fi
 
-cache_dir="$(mktemp -d)"
-trap 'rm -rf "$cache_dir"' EXIT
+cache_dir="$(mktemp -d)" || {
+  echo "lint-llm-config: could not create a scratch plugin cache; check that \$TMPDIR (or /tmp) is writable and has space, then re-run \`just lint-llm-config\`" >&2
+  exit 1
+}
+trap 'rm -rf "$cache_dir" || echo "lint-llm-config: could not remove $cache_dir; delete it by hand" >&2' EXIT
 
 LLMLINT_CACHE_DIR="$cache_dir" llmlint validate "$@"

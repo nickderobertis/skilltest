@@ -11,13 +11,26 @@
 #
 # Adding a language: generate its models from "$stage/schemas" into the staged
 # mirror of its SDK directory here, and append the outputs to `artifacts`.
+#
+# Usage: scripts/gen-contract.sh [--check], through `just gen-contract` /
+# `just contract-check`, whose targets build the CLI it reads the schemas from.
 set -euo pipefail
-cd "$(dirname "$0")/.."
 
-mode="write"
-if [[ "${1:-}" == "--check" ]]; then
-  mode=check
-fi
+# Refused before anything is built or written: a misspelled --check must not
+# fall through to write mode and overwrite the artifacts it was asked to verify.
+case "$#:${1:-}" in
+  0:) mode="write" ;;
+  1:--check) mode="check" ;;
+  *)
+    echo "gen-contract: unexpected arguments: $*; usage: scripts/gen-contract.sh [--check] (no argument regenerates, --check verifies)" >&2
+    exit 2
+    ;;
+esac
+
+cd "$(dirname "$0")/.." || {
+  echo "gen-contract: cannot enter the repository root from $0; run it from a complete checkout" >&2
+  exit 1
+}
 
 artifacts=(
   "schemas/config.schema.json"
@@ -44,9 +57,15 @@ artifacts=(
   "sdks/typescript/src/generated/stream.ts"
 )
 
-stage="$(mktemp -d)"
-trap 'rm -rf "$stage"' EXIT
-mkdir -p "$stage/schemas" "$stage/sdks/python/skilltest_sdk" "$stage/sdks/typescript/src/generated"
+stage="$(mktemp -d)" || {
+  echo "gen-contract: could not create a staging directory; check that \$TMPDIR (or /tmp) is writable and has space, then run just gen-contract again" >&2
+  exit 1
+}
+trap 'rm -rf "$stage" || echo "gen-contract: could not remove $stage; delete it by hand" >&2' EXIT
+mkdir -p "$stage/schemas" "$stage/sdks/python/skilltest_sdk" "$stage/sdks/typescript/src/generated" || {
+  echo "gen-contract: could not create the staging tree under $stage; check its permissions and free space, then run just gen-contract again" >&2
+  exit 1
+}
 
 # The ruff formatter datamodel-codegen invokes discovers its config from the
 # *output* path, so pin one in the staging dir to keep --check and write
@@ -56,11 +75,18 @@ printf 'line-length = 100\ntarget-version = "py312"\n' >"$stage/ruff.toml" || {
   exit 1
 }
 
-cargo build -p skilltest-cli --quiet
+# The CLI is built by `skilltest-cli:build`, which the `gen-contract` and
+# `contract-check` targets depend on, so the schemas come from the same build
+# every other target uses.
+cli="./target/debug/skilltest"
+[ -x "$cli" ] || {
+  echo "gen-contract: $cli is missing; run \`just gen-contract\` or \`just contract-check\`, which build it first (\`bunx nx run skilltest-cli:build\`)" >&2
+  exit 1
+}
 
 # schema <kind> <file>: one golden schema from the built CLI, into the stage.
 schema() {
-  ./target/debug/skilltest schema "$1" >"$stage/schemas/$2" || {
+  "$cli" schema "$1" >"$stage/schemas/$2" || {
     echo "gen-contract: could not write the $1 schema to $stage/schemas/$2; check the staging directory's permissions and run just gen-contract again" >&2
     exit 1
   }
@@ -93,7 +119,7 @@ python3 schemas/config_overrides_schema.py "$stage/schemas/config.schema.json" "
 # config and the output matches the repo's formatting.
 enter_python_sdk() {
   if ! cd sdks/python; then
-    echo "could not enter sdks/python; restore the SDK directory in this checkout and run just gen-contract again" >&2
+    echo "gen-contract: could not enter sdks/python; restore the SDK directory in this checkout and run just gen-contract again" >&2
     exit 1
   fi
 }
@@ -193,7 +219,10 @@ for artifact in "${artifacts[@]}"; do
       status=1
     fi
   else
-    cp "$stage/$artifact" "$artifact"
+    cp "$stage/$artifact" "$artifact" || {
+      echo "gen-contract: could not write $artifact from $stage/$artifact; check that $artifact and its directory are writable, then run just gen-contract again (artifacts listed before it are already regenerated)" >&2
+      exit 1
+    }
   fi
 done
 

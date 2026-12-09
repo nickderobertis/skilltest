@@ -1,5 +1,7 @@
 # cargo-deny configuration. Run via `just audit` (and in CI) before publishing
-# binaries. Keep this strict: advisories and disallowed licenses fail the run.
+# binaries. Keep this strict: `just audit` denies warnings, so every finding
+# fails the run — an advisory, a disallowed license, a duplicated crate version,
+# and an allowance below that nothing in the tree uses any more.
 
 [advisories]
 version = 2
@@ -13,12 +15,8 @@ version = 2
 allow = [
     "MIT",
     "Apache-2.0",
-    "Apache-2.0 WITH LLVM-exception",
-    "BSD-2-Clause",
     "BSD-3-Clause",
-    "ISC",
     "Unicode-3.0",
-    "Zlib",
 ]
 confidence-threshold = 0.9
 
@@ -32,7 +30,7 @@ deny = [
     { name = "unsafe-libyaml-norway", reason = "RUSTSEC-2024-0449: avoid unmaintained libyaml translations; use serde-saphyr" },
     { name = "libyml", reason = "RUSTSEC-2024-0449: avoid unmaintained libyaml translations; use serde-saphyr" },
 ]
-multiple-versions = "warn"
+multiple-versions = "deny"
 
 [sources]
 unknown-registry = "deny"

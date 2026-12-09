@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# llmlint: ignore-file[new_code_lands_in_a_project] repo-level gate over every project's tags and edges, which belongs to no single Nx project; run workspace-wide from `just check` like scripts/check-release-targets.sh (AGENTS.md: scripts/* are orchestrator-independent glue).
 """Module-boundary gate: every project's tags, and every edge, against the rules.
 
 Nx's own module-boundary rule is an ESLint rule over JS imports, so it cannot see

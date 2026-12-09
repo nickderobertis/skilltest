@@ -3,7 +3,6 @@
 # requires-python = ">=3.11"
 # dependencies = ["pyyaml==6.0.2"]
 # ///
-# llmlint: ignore-file[new_code_lands_in_a_project] repo-level gate over .github/workflows, which belongs to no Nx project; run workspace-wide from `just check` like scripts/check-release-targets.sh (AGENTS.md: scripts/* are orchestrator-independent glue).
 """Workflow-routing contract: which jobs each GitHub event runs.
 
 The routing (.github/AGENTS.md) lives in the `on:`

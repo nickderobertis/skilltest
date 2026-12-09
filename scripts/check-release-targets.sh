@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# llmlint: ignore-file[new_code_lands_in_a_project] repo-level release gate over release-targets.toml and scripts/release.sh, neither of which belongs to an Nx package; run workspace-wide from `just check` like scripts/gen-contract.sh --check (AGENTS.md: scripts/*.sh are orchestrator-independent glue).
 # Drift gate for release-targets.toml: what it declares against what this
 # repository really publishes.
 #

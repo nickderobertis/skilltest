@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Idempotent setup for the optional `llmlint` LLM-judge tier (oneharness + llmlint).
 #
-# Wired into the Claude Code SessionStart hook (.claude/settings.json) so web/cloud
-# sessions can run `just lint-llm` / `just lint-llm-diff` with no manual steps; also
-# safe to run by hand (`just setup-llmlint`) or from a terminal. Every step
+# Run by scripts/session-setup.sh, the Claude Code SessionStart hook
+# (.claude/settings.json), so web/cloud sessions can run `just lint-llm` /
+# `just lint-llm-diff` with no manual steps; also safe to run by hand
+# (`just setup-llmlint`) or from a terminal. Every step
 # tolerates failure and the script always exits 0 — a flaky install must never
 # break session startup.
 #

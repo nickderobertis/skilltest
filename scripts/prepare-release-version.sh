@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# llmlint: ignore-file[new_code_lands_in_a_project] repo-level release glue that belongs to no Nx package; release-plz.yml runs it through `just release-version` (AGENTS.md: scripts/*.sh are orchestrator-independent glue).
 # Moves every manifest to the next release's version, before release-plz.yml
 # opens the release pull request.
 #

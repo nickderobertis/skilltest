@@ -210,6 +210,26 @@
     ]
   },
   "targetDefaults": {
+    "contract-check": {
+      "dependsOn": [
+        {
+          "projects": [
+            "skilltest-cli"
+          ],
+          "target": "build"
+        }
+      ]
+    },
+    "gen-contract": {
+      "dependsOn": [
+        {
+          "projects": [
+            "skilltest-cli"
+          ],
+          "target": "build"
+        }
+      ]
+    },
     "build": {
       "dependsOn": [
         "^build"

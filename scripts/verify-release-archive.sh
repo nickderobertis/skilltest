@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# llmlint: ignore-file[new_code_lands_in_a_project] repo-level release glue that belongs to no Nx package; release.yml runs it on each platform's runner (AGENTS.md: scripts/*.sh are orchestrator-independent glue).
 # Proves a downloaded GitHub Release archive is what a consumer can run: its
 # checksum matches, it holds the binary at its root, and that binary reports
 # the release. release.yml runs it on each target's own runner against the

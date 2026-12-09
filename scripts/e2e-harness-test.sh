@@ -3,8 +3,8 @@
 # scrubbed environment with `oneharness`, `jq` and `claude` doubled on PATH: a
 # usage error without a harness id, a failure naming the known ids for an
 # unknown one, and a skip (exit 0, never a pass) naming what is missing when
-# oneharness, the harness CLI or its credential is absent. The live run itself
-# is the live/harness/<id> projects' job.
+# oneharness, the harness CLI or its credential is absent; a failure naming the library when it is missing; and e2e-lib.sh's own
+# strict mode in a shell that set none. The live run itself is the live/harness/<id> projects' job.
 #
 # Quiet on success, one line. On failure it names the case and what it did.
 set -euo pipefail
@@ -73,4 +73,35 @@ run 0 "$work/base:$work/tools:$work/claude" -- claude-code
 says "no credential" "SKIP: \$CLAUDE_CODE_OAUTH_TOKEN is not set"
 case "$out" in *"✓"* | *passed*) fail "a skipped run reported a pass: $out" ;; esac
 
-echo "e2e-harness-test: usage error, unknown harness, and a skip naming each missing tool or credential"
+mkdir -p "$work/alone" || setup_failed "the directory for the script copy"
+cp "$script" "$work/alone/e2e-harness.sh" || setup_failed "the script copy"
+complete="$script"
+script="$work/alone/e2e-harness.sh"
+run 1 "$work/base" -- claude-code
+says "a missing library" "e2e-harness: could not load $work/alone/e2e-lib.sh"
+says "a missing library" "git checkout -- scripts/e2e-lib.sh"
+# Named without a directory, the script looks beside itself in the current one.
+script="e2e-harness.sh"
+cd "$work/alone" || setup_failed "entering the script copy's directory"
+run 1 "$work/base" -- claude-code
+says "a missing library beside a bare script name" "e2e-harness: could not load ./e2e-lib.sh"
+cd "$OLDPWD" || setup_failed "returning from the script copy's directory"
+script="$complete"
+
+# The library sets strict mode itself: a shell that sources it without having
+# set any option stops at the first unset variable or failed pipeline stage.
+lib="${script%/*}/e2e-lib.sh"
+# sourced <expected-status> <case> <commands after the source>
+sourced() {
+  local expected="$1" what="$2" status=0
+  out="$("$env_bin" -i HOME="$work" PATH="$work/base" "$bash_bin" -c ". \"\$1\"; eval \"\$2\"; echo survived" _ "$lib" "$3" 2>&1)" || status=$?
+  [ "$status" -eq "$expected" ] || fail "$what exited $status, not $expected: $out"
+}
+sourced 0 "sourcing the library alone" ':'
+says "sourcing the library alone" "survived"
+for broken in "echo \"\$never_set\"" 'false' 'false | true'; do
+  sourced 1 "'$broken' after sourcing the library" "$broken"
+  case "$out" in *survived*) fail "'$broken' did not stop a shell that sourced the library: $out" ;; esac
+done
+
+echo "e2e-harness-test: usage error, unknown harness, a skip naming each missing tool or credential, a missing library, and the library's own strict mode"

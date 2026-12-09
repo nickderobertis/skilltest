@@ -54,7 +54,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
 from ._case import (
     BooleanEval,
@@ -94,11 +94,6 @@ __all__ = [
 #: (a `called`/`not_called` holding the spy/mock object itself, resolved at
 #: compile time).
 type Eval = BooleanEval | NumericEval | CalledEval | NotCalledEval | MockRefEval
-
-
-# ---------------------------------------------------------------------------
-# Evals
-# ---------------------------------------------------------------------------
 
 
 def boolean(criterion: str, *, expected: bool = True, name: str | None = None) -> BooleanEval:
@@ -159,15 +154,16 @@ def _compile_where(
         return None
     compiled: dict[str, str | FieldPredicateSpec] = {}
     for key, criterion in where.items():
-        if isinstance(criterion, str):
-            compiled[key] = criterion
-        elif isinstance(criterion, Matcher) and criterion.compiled is not None:
-            compiled[key] = FieldPredicateSpec(**criterion.compiled)
-        else:
-            raise SkilltestUsageError(
-                f"eval `where` field `{key}` must be an exact string, contains(), or "
-                "matching() — arbitrary predicates cannot run hook-side"
-            )
+        match criterion:
+            case str():
+                compiled[key] = criterion
+            case Matcher(predicate=FieldPredicateSpec() as predicate):
+                compiled[key] = predicate
+            case _:
+                raise SkilltestUsageError(
+                    f"eval `where` field `{key}` must be an exact string, contains(), or "
+                    "matching() — arbitrary predicates cannot run hook-side"
+                )
     return compiled
 
 
@@ -240,11 +236,6 @@ def not_called(
     return NotCalledEval(type="not_called", mock=mock, where=_compile_where(where), name=name)
 
 
-# ---------------------------------------------------------------------------
-# Simulated user (multi-turn)
-# ---------------------------------------------------------------------------
-
-
 def user(
     persona: str, *, done_when: str | None = None, max_turns: int | None = None
 ) -> SimulatedUser:
@@ -252,11 +243,6 @@ def user(
     judge plays ``persona`` until ``done_when`` holds, the skill reports done,
     or ``max_turns`` is reached."""
     return SimulatedUser(persona=persona, done_when=done_when, max_turns=max_turns)
-
-
-# ---------------------------------------------------------------------------
-# The case
-# ---------------------------------------------------------------------------
 
 
 @dataclass
@@ -293,6 +279,7 @@ class TestCase:
     #: is non-empty), so the report carries ``mock_calls``.
     spy: bool = False
 
+    # `Any` values: this is the case's JSON object, as `json.dump` takes it.
     def _compile(self) -> dict[str, Any]:
         """The JSON the CLI ingests via ``--case-json``, built through the
         generated [`_case.TestCase`] model so the payload shape is pinned to
@@ -301,16 +288,17 @@ class TestCase:
         mock/spy *object*) and turns the spy channel on when any mock/spy is
         present."""
         referenced = {id(e.mock) for e in self.evals if isinstance(e, MockRefEval)}
-        raw_decls, names = _compile_case_mocks(self.mocks, referenced)
-        decls = [MockDecl.model_validate(d) for d in raw_decls]
+        compiled = _compile_case_mocks(self.mocks, referenced)
         model = _CaseModel(
             name=self.name,
             skill=str(self.skill),
             input=self.input,
             user=self.user,
-            mocks=decls or None,
+            mocks=compiled.decls or None,
             spy=True if (self.spy or self.mocks) else None,
-            evals=[e._resolve(names) if isinstance(e, MockRefEval) else e for e in self.evals],
+            evals=[
+                e._resolve(compiled.names) if isinstance(e, MockRefEval) else e for e in self.evals
+            ],
         )
         # exclude_none mirrors the Rust types' skip-absent serialization, so
         # the emitted JSON is the canonical minimal form the kitchen-sink
@@ -318,29 +306,36 @@ class TestCase:
         return model.model_dump(exclude_none=True)
 
 
-def _compile_case_mocks(
-    mocks: Sequence[ToolSpy], referenced: set[int]
-) -> tuple[list[dict[str, Any]], dict[int, str]]:
-    """Compile a case's ``mocks`` into declarations plus the id→assigned-name
-    map eval object references resolve through: every intercepting mock
-    (stub/deny/rewrite) becomes an action declaration; a **named** spy — or an
-    unnamed one whose id is in ``referenced`` (held by a `called`/`not_called`
-    eval) — becomes a no-action declaration. Other unnamed spies contribute
-    nothing here — they filter locally after the run — but still turn the
-    channel on via the case's ``spy`` flag."""
-    decls: list[dict[str, Any]] = []
-    names: dict[int, str] = {}
+class _CompiledMocks(NamedTuple):
+    """A case's ``mocks`` as the CLI takes them."""
+
+    #: The declarations of the case's `mocks:` block.
+    decls: list[MockDecl]
+    #: `id()` of each declared mock/spy object → the name it was declared
+    #: under, which an eval holding that object resolves through.
+    names: dict[int, str]
+
+
+def _compile_case_mocks(mocks: Sequence[ToolSpy], referenced: set[int]) -> _CompiledMocks:
+    """Compile a case's ``mocks``: every intercepting mock (stub/deny/rewrite)
+    becomes an action declaration; a **named** spy — or an unnamed one whose
+    id is in ``referenced`` (held by a `called`/`not_called` eval) — becomes a
+    no-action declaration. Other unnamed spies contribute nothing here — they
+    filter locally after the run — but still turn the channel on via the
+    case's ``spy`` flag."""
+    compiled = _CompiledMocks(decls=[], names={})
     for index, mock in enumerate(mocks):
-        if isinstance(mock, ToolMock):
-            assigned = mock._user_name or f"__case_mock_{index}"
-            decls.append(mock._decl(assigned))
-        elif mock._user_name is not None:
-            assigned = mock._user_name
-            decls.append(mock._case_decl(assigned))
-        elif id(mock) in referenced:
-            assigned = f"__case_mock_{index}"
-            decls.append(mock._case_decl(assigned))
-        else:
-            continue
-        names[id(mock)] = assigned
-    return decls, names
+        match mock:
+            case ToolMock(_user_name=user_name):
+                assigned = user_name or f"__case_mock_{index}"
+                decl = mock._decl(assigned)
+            case ToolSpy(_user_name=str() as assigned):
+                decl = mock._case_decl(assigned)
+            case ToolSpy() if id(mock) in referenced:
+                assigned = f"__case_mock_{index}"
+                decl = mock._case_decl(assigned)
+            case _:
+                continue
+        compiled.decls.append(decl)
+        compiled.names[id(mock)] = assigned
+    return compiled

@@ -6,10 +6,13 @@ glue — release, install, gate and contract-generation scripts, and
 `skilltest-oneharness-e2e` source (each names this project in
 `implicitDependencies`; the edge cannot start a live suite, which the
 `type:live` tag keeps out of both gate tiers). Bash, tested on Linux and macOS; each script
-sets `set -euo pipefail` and names its fix on failure.
+sets `set -euo pipefail` and names its fix on failure. The one exception is
+`install.sh`: end users pipe it into `sh`, so it is POSIX sh, takes `pipefail`
+only where the shell has it, and parses no download through a pipeline;
+`shellcheck` lints it as sh and `install-test.sh` runs it under `sh`.
 
 - `test` is uncached because most tests copy the whole tracked tree. A test
-  that drives a real host tool (Git) joins `skilltest-scripts-git` instead, and
+  that drives a real host tool (Git, `just`) joins `skilltest-scripts-git` instead, and
   a release script's journey `skilltest-scripts-release`.
 - A new script gets a `<name>-test.sh` beside it, added to a `test` target;
   `check-script-tests.sh` fails while a script has none.

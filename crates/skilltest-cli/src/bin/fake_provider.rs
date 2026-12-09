@@ -32,39 +32,102 @@
 
 use std::io::Read;
 
+use serde::Deserialize;
 use serde_json::{json, Value};
-use skilltest_core::mock::{decide, stub_command, AppliedAction, STUB_SEQUENCE_MARKER};
+use skilltest_core::mock::{
+    decide, stub_command, validate_rules, AppliedAction, STUB_SEQUENCE_MARKER,
+};
+use skilltest_core::{Message, Role};
+
+/// One protocol request, owned: the fields these rules read. Parsed rather
+/// than picked out of loose JSON so an unknown `op` or judge `kind` is refused
+/// instead of falling through to some other operation's rules.
+#[derive(Deserialize)]
+#[serde(tag = "op", rename_all = "lowercase")]
+enum Request {
+    Respond {
+        skill: Skill,
+        #[serde(default)]
+        mocks: Option<Mocks>,
+    },
+    User {
+        persona: String,
+    },
+    Judge {
+        #[serde(flatten)]
+        judgement: Judgement,
+        criterion: String,
+        messages: Vec<Message>,
+    },
+}
+
+#[derive(Deserialize)]
+struct Skill {
+    instructions: String,
+}
+
+/// The request's `mocks` block; its presence turns the mock channel on.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Mocks {
+    /// The compiled ruleset, an explicit `null` for a spy-only run: a block
+    /// without the key (a misspelt `rules`) must not read as one. Kept as JSON
+    /// because `skilltest_core::mock::decide` takes the ruleset in its wire
+    /// form; checked on the way in, since `decide` lets a call through when a
+    /// rule does not fit.
+    #[serde(deserialize_with = "compiled_rules")]
+    rules: Option<Value>,
+}
+
+fn compiled_rules<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Option<Value>, D::Error> {
+    let rules = Option::<Value>::deserialize(de)?;
+    if let Some(rules) = &rules {
+        validate_rules(rules).map_err(serde::de::Error::custom)?;
+    }
+    Ok(rules)
+}
+
+/// What a `judge` request asks for; a numeric judgement carries its scale.
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+enum Judgement {
+    Boolean,
+    Numeric { min: f64, max: f64 },
+}
 
 fn main() {
     let mut input = String::new();
     if std::io::stdin().read_to_string(&mut input).is_err() {
         emit_error("could not read request from stdin");
     }
-    let request: Value = match serde_json::from_str(input.trim()) {
+    let value: Value = match serde_json::from_str(input.trim()) {
         Ok(value) => value,
         Err(err) => emit_error(&format!("request was not valid JSON: {err}")),
     };
+    let request: Request = match serde_json::from_value(value) {
+        Ok(request) => request,
+        Err(err) => emit_error(&format!(
+            "request is not one the provider protocol defines: {err}"
+        )),
+    };
 
-    let op = request.get("op").and_then(Value::as_str).unwrap_or("");
-    let response = match op {
-        "respond" => respond(&request),
-        "user" => user(&request),
-        "judge" => judge(&request),
-        other => emit_error(&format!("unknown op `{other}`")),
+    let response = match request {
+        Request::Respond { skill, mocks } => respond(&skill.instructions, mocks.as_ref()),
+        Request::User { persona } => user(&persona),
+        Request::Judge {
+            judgement,
+            criterion,
+            messages,
+        } => judge(&judgement, &criterion, &messages),
     };
 
     println!("{response}");
 }
 
-fn respond(request: &Value) -> Value {
-    let instructions = request
-        .get("skill")
-        .and_then(|s| s.get("instructions"))
-        .and_then(Value::as_str)
-        .unwrap_or("");
+fn respond(instructions: &str, mocks: Option<&Mocks>) -> Value {
     let reply = marker(instructions, "fake-reply:").unwrap_or_else(|| "ok".to_string());
     let calls = tool_calls(instructions);
-    let Some(mocks) = request.get("mocks") else {
+    let Some(mocks) = mocks else {
         // No mock channel requested: the pre-mock shape, no `mock_calls`.
         let events = plain_events(&calls);
         if events.is_empty() {
@@ -72,7 +135,7 @@ fn respond(request: &Value) -> Value {
         }
         return json!({ "message": reply, "done": false, "events": events });
     };
-    let rules = mocks.get("rules").filter(|r| !r.is_null());
+    let rules = mocks.rules.as_ref();
 
     let mut events = Vec::new();
     let mut records = Vec::new();
@@ -221,29 +284,14 @@ fn tool_calls(instructions: &str) -> Vec<(String, String)> {
     calls
 }
 
-fn user(request: &Value) -> Value {
-    let persona = request.get("persona").and_then(Value::as_str).unwrap_or("");
+fn user(persona: &str) -> Value {
     let reply = marker(persona, "say:").unwrap_or_else(|| "continue".to_string());
     json!({ "message": reply, "stop": false })
 }
 
-fn judge(request: &Value) -> Value {
-    let kind = request
-        .get("kind")
-        .and_then(Value::as_str)
-        .unwrap_or("boolean");
-    let criterion = request
-        .get("criterion")
-        .and_then(Value::as_str)
-        .unwrap_or("");
-    let messages = request
-        .get("messages")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-
-    let assistant_text = assistant_text(&messages);
-    let assistant_turns = assistant_turns(&messages);
+fn judge(judgement: &Judgement, criterion: &str, messages: &[Message]) -> Value {
+    let assistant_text = assistant_text(messages);
+    let assistant_turns = assistant_turns(messages);
 
     let required = backtick_substrings(criterion);
     let present = required
@@ -254,53 +302,41 @@ fn judge(request: &Value) -> Value {
         Some(n) => assistant_turns >= n,
         None => true,
     };
+    let reason = format!(
+        "{present}/{} required substrings present, turns_ok={turns_ok}",
+        required.len()
+    );
 
-    match kind {
-        "numeric" => {
-            let min = request.get("min").and_then(Value::as_f64).unwrap_or(0.0);
-            let max = request.get("max").and_then(Value::as_f64).unwrap_or(1.0);
+    match *judgement {
+        Judgement::Numeric { min, max } => {
             let fraction = if required.is_empty() {
                 1.0
             } else {
                 present as f64 / required.len() as f64
             };
             let base = if turns_ok { fraction } else { 0.0 };
-            let value = min + (max - min) * base;
-            json!({
-                "value": value,
-                "reason": format!(
-                    "{present}/{} required substrings present, turns_ok={turns_ok}",
-                    required.len()
-                ),
-            })
+            json!({ "value": min + (max - min) * base, "reason": reason })
         }
-        _ => {
-            let value = present == required.len() && turns_ok;
-            json!({
-                "value": value,
-                "reason": format!(
-                    "{present}/{} required substrings present, turns_ok={turns_ok}",
-                    required.len()
-                ),
-            })
+        Judgement::Boolean => {
+            json!({ "value": present == required.len() && turns_ok, "reason": reason })
         }
     }
 }
 
 /// Concatenate the content of every assistant message.
-fn assistant_text(messages: &[Value]) -> String {
+fn assistant_text(messages: &[Message]) -> String {
     messages
         .iter()
-        .filter(|m| m.get("role").and_then(Value::as_str) == Some("assistant"))
-        .filter_map(|m| m.get("content").and_then(Value::as_str))
+        .filter(|m| m.role == Role::Assistant)
+        .map(|m| m.content.as_str())
         .collect::<Vec<_>>()
         .join("\n")
 }
 
-fn assistant_turns(messages: &[Value]) -> usize {
+fn assistant_turns(messages: &[Message]) -> usize {
     messages
         .iter()
-        .filter(|m| m.get("role").and_then(Value::as_str) == Some("assistant"))
+        .filter(|m| m.role == Role::Assistant)
         .count()
 }
 
@@ -318,26 +354,17 @@ fn marker(text: &str, marker: &str) -> Option<String> {
     })
 }
 
-/// All substrings wrapped in backticks within `text`.
+/// All substrings wrapped in backticks within `text`; a trailing backtick
+/// with no partner opens nothing.
 fn backtick_substrings(text: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut chars = text.char_indices();
-    while let Some((start, ch)) = chars.next() {
-        if ch == '`' {
-            let rest = &text[start + 1..];
-            if let Some(end) = rest.find('`') {
-                let needle = &rest[..end];
-                if !needle.is_empty() {
-                    out.push(needle.to_string());
-                }
-                // Advance the iterator past the closing backtick.
-                for _ in 0..=end {
-                    chars.next();
-                }
-            }
-        }
-    }
-    out
+    let pairs = text.matches('`').count() / 2;
+    text.split('`')
+        .skip(1)
+        .step_by(2)
+        .take(pairs)
+        .filter(|quoted| !quoted.is_empty())
+        .map(str::to_string)
+        .collect()
 }
 
 /// Parse a `turns>=N` token from the criterion, if present.
