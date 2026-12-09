@@ -17,6 +17,15 @@ export type EvalDetail = BooleanDetail | NumericDetail | CallsDetail;
  */
 export type Comparator = "gte" | "gt" | "lte" | "lt";
 /**
+ * What a `called` / `not_called` eval required of the number of matching
+ * calls. One value says it whole, so a verdict cannot carry an exact count
+ * beside "none".
+ *
+ * The variant titles name the generated SDK model for each union arm, so keep
+ * them stable: they are part of the SDK API surface.
+ */
+export type CallExpectation = ExpectNoCalls | ExpectAtLeastOneCall | ExpectExactCalls;
+/**
  * The verdict the mock/spy channel applied to one tool call. A closed set: a
  * provider's `mock_calls` record or a spy-log line with any other verdict is
  * refused instead of being counted as an interception.
@@ -155,16 +164,33 @@ export interface CallsDetail {
    * Matching calls observed.
    */
   count: number;
+  /**
+   * What the eval required of that count.
+   */
+  expected: CallExpectation;
   kind: "calls";
+}
+/**
+ * `not_called`: no matching call.
+ */
+export interface ExpectNoCalls {
+  rule: "none";
+}
+/**
+ * `called` without `times`: one matching call or more.
+ */
+export interface ExpectAtLeastOneCall {
+  rule: "at_least_once";
+}
+/**
+ * `called` with `times`: that many matching calls, no more and no fewer.
+ */
+export interface ExpectExactCalls {
+  rule: "exactly";
   /**
-   * True for `not_called` (the eval required absence).
+   * The required count (never 0: that is `not_called`).
    */
-  negated?: boolean;
-  /**
-   * The exact count required (`times`); `null` means "at least one"
-   * (or, with `negated`, "none").
-   */
-  times?: number | null;
+  times: number;
 }
 /**
  * One observed tool call, as recorded by the mock/spy channel: the harness

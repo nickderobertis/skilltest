@@ -30,6 +30,60 @@
     "runs"
   ],
   "definitions": {
+    "CallExpectation": {
+      "description": "What a `called` / `not_called` eval required of the number of matching\ncalls. One value says it whole, so a verdict cannot carry an exact count\nbeside \"none\".\n\nThe variant titles name the generated SDK model for each union arm, so keep\nthem stable: they are part of the SDK API surface.",
+      "oneOf": [
+        {
+          "title": "ExpectNoCalls",
+          "description": "`not_called`: no matching call.",
+          "type": "object",
+          "properties": {
+            "rule": {
+              "type": "string",
+              "const": "none"
+            }
+          },
+          "required": [
+            "rule"
+          ]
+        },
+        {
+          "title": "ExpectAtLeastOneCall",
+          "description": "`called` without `times`: one matching call or more.",
+          "type": "object",
+          "properties": {
+            "rule": {
+              "type": "string",
+              "const": "at_least_once"
+            }
+          },
+          "required": [
+            "rule"
+          ]
+        },
+        {
+          "title": "ExpectExactCalls",
+          "description": "`called` with `times`: that many matching calls, no more and no fewer.",
+          "type": "object",
+          "properties": {
+            "rule": {
+              "type": "string",
+              "const": "exactly"
+            },
+            "times": {
+              "description": "The required count (never 0: that is `not_called`).",
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "rule",
+            "times"
+          ]
+        }
+      ]
+    },
     "CaseRun": {
       "description": "The result of running one test case on one (platform, model) pair.",
       "type": "object",
@@ -202,28 +256,23 @@
               "format": "uint",
               "minimum": 0
             },
+            "expected": {
+              "description": "What the eval required of that count.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/CallExpectation"
+                }
+              ]
+            },
             "kind": {
               "type": "string",
               "const": "calls"
-            },
-            "negated": {
-              "description": "True for `not_called` (the eval required absence).",
-              "type": "boolean",
-              "default": false
-            },
-            "times": {
-              "description": "The exact count required (`times`); `null` means \"at least one\"\n(or, with `negated`, \"none\").",
-              "type": [
-                "integer",
-                "null"
-              ],
-              "format": "uint64",
-              "minimum": 0
             }
           },
           "required": [
             "kind",
-            "count"
+            "count",
+            "expected"
           ]
         }
       ]

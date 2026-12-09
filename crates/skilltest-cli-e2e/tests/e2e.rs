@@ -934,7 +934,7 @@ fn mock_stub_intercepts_and_call_evals_pass() {
     assert_eq!(evals.len(), 4);
     assert_eq!(evals[1]["detail"]["kind"], "calls");
     assert_eq!(evals[1]["detail"]["count"], 1);
-    assert_eq!(evals[3]["detail"]["negated"], true);
+    assert_eq!(evals[3]["detail"]["expected"]["rule"], "none");
 }
 
 fn sequence_case() -> PathBuf {
@@ -1169,7 +1169,7 @@ fn mock_violation_fails_not_called_and_reports_the_call() {
     assert_eq!(eval["passed"], Value::Bool(false));
     assert_eq!(eval["detail"]["kind"], "calls");
     assert_eq!(eval["detail"]["count"], 1);
-    assert_eq!(eval["detail"]["negated"], true);
+    assert_eq!(eval["detail"]["expected"]["rule"], "none");
     // The failure reason shows the offending call and its verdict, so the
     // report alone diagnoses it.
     let reason = eval["reason"].as_str().unwrap();

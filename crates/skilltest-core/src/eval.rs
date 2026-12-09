@@ -252,30 +252,25 @@ impl Eval {
     /// [`Error::Invalid`] if invoked on a judge-backed eval kind (a runner bug,
     /// surfaced loudly rather than scored vacuously).
     pub fn outcome_for_calls(&self, count: usize, observed: &str) -> Result<EvalOutcome> {
-        let (times, negated, mock) = match self {
-            Eval::Called(CalledEval { times, mock, .. }) => (*times, false, mock),
-            Eval::NotCalled(NotCalledEval { mock, .. }) => (None, true, mock),
+        let (expected, mock) = match self {
+            Eval::Called(CalledEval { times, mock, .. }) => (
+                times.map_or(CallExpectation::AtLeastOnce, |times| {
+                    CallExpectation::Exactly { times }
+                }),
+                mock,
+            ),
+            Eval::NotCalled(NotCalledEval { mock, .. }) => (CallExpectation::None, mock),
             _ => {
                 return Err(Error::Invalid(
                     "outcome_for_calls invoked on a judge-backed eval".into(),
                 ))
             }
         };
-        let passed = if negated {
-            count == 0
-        } else {
-            match times {
-                Some(t) => count as u64 == t,
-                None => count > 0,
-            }
-        };
-        let expectation = if negated {
-            "no matching calls".to_string()
-        } else {
-            match times {
-                Some(t) => format!("exactly {t}"),
-                None => "at least one".to_string(),
-            }
+        let passed = expected.satisfied(count);
+        let expectation = match expected {
+            CallExpectation::None => "no matching calls".to_string(),
+            CallExpectation::AtLeastOnce => "at least one".to_string(),
+            CallExpectation::Exactly { times } => format!("exactly {times}"),
         };
         let reason = if passed {
             format!("mock `{mock}` matched {count} call(s)")
@@ -287,11 +282,7 @@ impl Eval {
         Ok(EvalOutcome {
             label: self.label(),
             passed,
-            detail: EvalDetail::Calls {
-                count,
-                times,
-                negated,
-            },
+            detail: EvalDetail::Calls { count, expected },
             reason,
         })
     }
@@ -365,6 +356,41 @@ pub enum JudgeValue {
     Number(f64),
 }
 
+/// What a `called` / `not_called` eval required of the number of matching
+/// calls. One value says it whole, so a verdict cannot carry an exact count
+/// beside "none".
+///
+/// The variant titles name the generated SDK model for each union arm, so keep
+/// them stable: they are part of the SDK API surface.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "rule", rename_all = "snake_case")]
+pub enum CallExpectation {
+    /// `not_called`: no matching call.
+    #[schemars(title = "ExpectNoCalls")]
+    None,
+    /// `called` without `times`: one matching call or more.
+    #[schemars(title = "ExpectAtLeastOneCall")]
+    AtLeastOnce,
+    /// `called` with `times`: that many matching calls, no more and no fewer.
+    #[schemars(title = "ExpectExactCalls")]
+    Exactly {
+        /// The required count (never 0: that is `not_called`).
+        times: u64,
+    },
+}
+
+impl CallExpectation {
+    /// Whether `count` matching calls meet the expectation.
+    #[must_use]
+    pub fn satisfied(self, count: usize) -> bool {
+        match self {
+            Self::None => count == 0,
+            Self::AtLeastOnce => count > 0,
+            Self::Exactly { times } => count as u64 == times,
+        }
+    }
+}
+
 /// The kind-specific detail of an eval outcome, for reporting.
 ///
 /// The variant titles name the generated SDK model for each union arm, so keep
@@ -386,13 +412,8 @@ pub enum EvalDetail {
     Calls {
         /// Matching calls observed.
         count: usize,
-        /// The exact count required (`times`); `null` means "at least one"
-        /// (or, with `negated`, "none").
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        times: Option<u64>,
-        /// True for `not_called` (the eval required absence).
-        #[serde(default)]
-        negated: bool,
+        /// What the eval required of that count.
+        expected: CallExpectation,
     },
 }
 
@@ -410,19 +431,12 @@ impl EvalDetail {
                 threshold,
                 comparator,
             } => format!("{value} {} {threshold}", comparator.symbol()),
-            EvalDetail::Calls {
-                count,
-                times,
-                negated,
-            } => {
+            EvalDetail::Calls { count, expected } => {
                 let noun = if *count == 1 { "call" } else { "calls" };
-                let expected = if *negated {
-                    "none".to_string()
-                } else {
-                    match times {
-                        Some(t) => format!("exactly {t}"),
-                        None => "at least 1".to_string(),
-                    }
+                let expected = match expected {
+                    CallExpectation::None => "none".to_string(),
+                    CallExpectation::AtLeastOnce => "at least 1".to_string(),
+                    CallExpectation::Exactly { times } => format!("exactly {times}"),
                 };
                 format!("{count} {noun} (expected {expected})")
             }
@@ -691,8 +705,7 @@ mod tests {
             failed.detail,
             EvalDetail::Calls {
                 count: 0,
-                times: None,
-                negated: false
+                expected: CallExpectation::AtLeastOnce
             }
         ));
 
@@ -706,7 +719,10 @@ mod tests {
         assert!(!violated.passed);
         assert!(matches!(
             violated.detail,
-            EvalDetail::Calls { negated: true, .. }
+            EvalDetail::Calls {
+                expected: CallExpectation::None,
+                ..
+            }
         ));
 
         // Routing a judge eval here is a loud bug, not a vacuous score.
@@ -718,20 +734,17 @@ mod tests {
     fn calls_detail_summary_reads_naturally() {
         let one = EvalDetail::Calls {
             count: 1,
-            times: Some(1),
-            negated: false,
+            expected: CallExpectation::Exactly { times: 1 },
         };
         assert_eq!(one.summary(), "1 call (expected exactly 1)");
         let none_wanted = EvalDetail::Calls {
             count: 2,
-            times: None,
-            negated: true,
+            expected: CallExpectation::None,
         };
         assert_eq!(none_wanted.summary(), "2 calls (expected none)");
         let at_least = EvalDetail::Calls {
             count: 0,
-            times: None,
-            negated: false,
+            expected: CallExpectation::AtLeastOnce,
         };
         assert_eq!(at_least.summary(), "0 calls (expected at least 1)");
     }

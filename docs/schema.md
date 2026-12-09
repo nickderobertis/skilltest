@@ -369,7 +369,10 @@ e.g. the printf a stub compiled to), `action` is the verdict applied
 intercepted. `mock_calls` is `null` when the channel was off and `[]` when it
 was on with no tool calls — the SDKs rely on that distinction so an unbound
 spy errs instead of reading as "zero calls". Deterministic eval outcomes use
-the `calls` detail kind: `{kind: "calls", count, times, negated}`.
+the `calls` detail kind: `{kind: "calls", count, expected}`, where `expected`
+is the one expectation the eval held the count to — `{"rule": "none"}`
+(`not_called`), `{"rule": "at_least_once"}` (`called`), or `{"rule": "exactly",
+"times": N}` (`called` with `times`).
 
 When the run was recorded to oneharness's history (the default oneharness
 provider, `provider.history` on), each run also carries

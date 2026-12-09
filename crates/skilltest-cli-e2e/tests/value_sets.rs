@@ -247,3 +247,62 @@ fn run_with_spy_log_verdict(action: &str) -> Output {
         .expect("executes")
 }
 // llmlint: ignore-end[e2e_not_mocked]
+
+// llmlint: ignore-block[e2e_not_mocked] Fakes only the paid model boundary: `skilltest-fake-provider` speaks the real `CommandProvider` protocol in place of a model. The `e2e-*` workflows (live/claude, live/harness/<id>) drive the real one; see docs/e2e.md.
+/// Run one code-defined case over the `deployer` fixture skill (which scripts
+/// a `git push` and an `rm -rf`) against the fake provider.
+fn run_call_evals(evals: &Value) -> Value {
+    let case = serde_json::json!({
+        "name": "expectations",
+        "skill": fixtures().join("skills/deployer"),
+        "input": "Deploy the service",
+        "mocks": [
+            { "name": "push", "match": { "contains": "git push" }, "stub": "ok" },
+            { "name": "wipe", "match": { "contains": "no-such-command" } },
+        ],
+        "evals": evals,
+    });
+    let file = temp_dir("expectations").join("case.json");
+    std::fs::write(&file, case.to_string()).unwrap();
+    let out = Command::new(skilltest())
+        .arg("run")
+        .arg("--case-json")
+        .arg(&file)
+        .arg("--provider")
+        .arg(common::built_bin("skilltest-fake-provider"))
+        .args(["--platform", "demo", "--model", "fake", "--format", "json"])
+        .output()
+        .expect("skilltest run executes");
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    json(&out)
+}
+// llmlint: ignore-end[e2e_not_mocked]
+
+#[test]
+fn call_expectations_serialize_as_one_tagged_value() {
+    let report = run_call_evals(&serde_json::json!([
+        { "type": "called", "mock": "push" },
+        { "type": "called", "mock": "push", "times": 1 },
+        { "type": "not_called", "mock": "wipe" },
+    ]));
+    let details: Vec<&Value> = report["runs"][0]["evals"]
+        .as_array()
+        .expect("three outcomes")
+        .iter()
+        .map(|outcome| &outcome["detail"])
+        .collect();
+    assert_eq!(
+        details,
+        [
+            &serde_json::json!({ "kind": "calls", "count": 1, "expected": { "rule": "at_least_once" } }),
+            &serde_json::json!({ "kind": "calls", "count": 1, "expected": { "rule": "exactly", "times": 1 } }),
+            &serde_json::json!({ "kind": "calls", "count": 0, "expected": { "rule": "none" } }),
+        ],
+        "each verdict states its expectation whole, with no `times`/`negated` beside it"
+    );
+}

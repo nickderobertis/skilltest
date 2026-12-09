@@ -6,6 +6,31 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 
+class ExpectNoCalls(BaseModel):
+    """
+    `not_called`: no matching call.
+    """
+
+    rule: Literal["none"]
+
+
+class ExpectAtLeastOneCall(BaseModel):
+    """
+    `called` without `times`: one matching call or more.
+    """
+
+    rule: Literal["at_least_once"]
+
+
+class ExpectExactCalls(BaseModel):
+    """
+    `called` with `times`: that many matching calls, no more and no fewer.
+    """
+
+    rule: Literal["exactly"]
+    times: int = Field(..., description="The required count (never 0: that is `not_called`).", ge=0)
+
+
 class BooleanDetail(BaseModel):
     """
     The kind-specific detail of an eval outcome, for reporting.
@@ -42,15 +67,10 @@ class CallsDetail(BaseModel):
     """
 
     count: int = Field(..., description="Matching calls observed.", ge=0)
+    expected: ExpectNoCalls | ExpectAtLeastOneCall | ExpectExactCalls = Field(
+        ..., description="What the eval required of that count."
+    )
     kind: Literal["calls"]
-    negated: bool | None = Field(
-        False, description="True for `not_called` (the eval required absence)."
-    )
-    times: int | None = Field(
-        None,
-        description='The exact count required (`times`); `null` means "at least one"\n(or, with `negated`, "none").',
-        ge=0,
-    )
 
 
 class EvalOutcome(BaseModel):

@@ -225,7 +225,7 @@ fn deny_violation_fails_not_called_through_real_oneharness() {
     let eval = &report["runs"][0]["evals"][0];
     assert_eq!(eval["passed"], Value::Bool(false));
     assert_eq!(eval["detail"]["kind"], "calls");
-    assert_eq!(eval["detail"]["negated"], true);
+    assert_eq!(eval["detail"]["expected"]["rule"], "none");
     let reason = eval["reason"].as_str().unwrap();
     assert!(
         reason.contains("rm -rf") && reason.contains("[deny]"),
