@@ -5,7 +5,7 @@
  * builders running against the built CLI is `@skill-test/sdk-e2e`'s.
  */
 import { describe, expect, it } from "vitest";
-import type { CaseRun } from "../src/generated/report.js";
+import type { CaseRun, MockCall } from "../src/generated/report.js";
 import {
   anything,
   called,
@@ -92,9 +92,9 @@ describe("binding", () => {
     const jobs = spy({ tool: "bash", name: "jobs" });
     const call = {
       tool: "bash",
-      action: "allow" as const,
+      action: "allow",
       input: { command: "jobctl run", retries: 3 },
-    };
+    } satisfies MockCall;
     bindMocks([jobs], [run([call])]);
     const view = jobs.where({ retries: 3 });
     expect(jobs.mockName).toBe("jobs");
