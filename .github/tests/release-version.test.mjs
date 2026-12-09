@@ -231,16 +231,9 @@ test("a feature bumps the minor version, and a breaking change stays below 1.0",
 // since has none there: it once failed `cannot find package "<crate>" in workspace`.
 test("a git_only crate the last release tag lacks is released with the rest", (t) => {
   const copy = releasedCopy(t);
+  // One crate as release-plz.toml configures any, and one with a tag name of its own.
   const crate = "skilltest-later";
-  mkdirSync(join(copy.dir, "crates", crate, "src"), { recursive: true });
-  writeFileSync(
-    join(copy.dir, "crates", crate, "Cargo.toml"),
-    `[package]\nname = "${crate}"\nversion.workspace = true\nedition.workspace = true\nlicense.workspace = true\n`,
-  );
-  writeFileSync(
-    join(copy.dir, "crates", crate, "src", "lib.rs"),
-    "//! A crate new since the tag.\n",
-  );
+  const tagged = "skilltest-later-tagged";
   const manifest = join(copy.dir, "Cargo.toml");
   const members = readFileSync(manifest, "utf8");
   assert.ok(members.includes('  "crates/skilltest-fake-provider",\n'));
@@ -248,12 +241,24 @@ test("a git_only crate the last release tag lacks is released with the rest", (t
     manifest,
     members.replace(
       '  "crates/skilltest-fake-provider",\n',
-      `  "crates/skilltest-fake-provider",\n  "crates/${crate}",\n`,
+      `  "crates/skilltest-fake-provider",\n  "crates/${crate}",\n  "crates/${tagged}",\n`,
     ),
   );
+  for (const name of [crate, tagged]) {
+    mkdirSync(join(copy.dir, "crates", name, "src"), { recursive: true });
+    writeFileSync(
+      join(copy.dir, "crates", name, "Cargo.toml"),
+      `[package]\nname = "${name}"\nversion.workspace = true\nedition.workspace = true\nlicense.workspace = true\n`,
+    );
+    writeFileSync(
+      join(copy.dir, "crates", name, "src", "lib.rs"),
+      "//! A crate new since the tag.\n",
+    );
+  }
+  const ownTag = `git_tag_name = "${tagged}-release-{{ version }}"`;
   appendFileSync(
     join(copy.dir, "release-plz.toml"),
-    `\n[[package]]\nname = "${crate}"\ngit_only = true\n`,
+    `\n[[package]]\nname = "${crate}"\ngit_only = true\n\n[[package]] # its own tags\nname = "${tagged}"\n${ownTag}\ngit_only = true\n`,
   );
   // cargo writes the new member into Cargo.lock, as committing it would.
   execFileSync("cargo", ["metadata", "--format-version", "1", "--offline"], {
@@ -280,7 +285,21 @@ test("a git_only crate the last release tag lacks is released with the rest", (t
       maxBuffer: 64 * 1024 * 1024,
     }),
   );
-  assert.equal(metadata.packages.find((p) => p.name === crate)?.version, next);
+  for (const name of [crate, tagged])
+    assert.equal(metadata.packages.find((p) => p.name === name)?.version, next, name);
+  // The configuration release-plz read: the plain crate given its own tag name, the other kept.
+  const derived = readFileSync(join(copy.dir, "target", "release-plz.toml"), "utf8");
+  assert.ok(
+    derived.includes(
+      `[[package]]\ngit_tag_name = "{{ package }}-v{{ version }}"\nname = "${crate}"\n`,
+    ),
+    derived,
+  );
+  assert.ok(
+    derived.includes(`[[package]] # its own tags\nname = "${tagged}"\n${ownTag}\n`),
+    derived,
+  );
+  assert.equal(derived.split("git_tag_name").length, 4, derived);
   for (const [where, version] of Object.entries(versions(copy.dir, false)))
     assert.equal(version, next, where);
   // What `release-plz release-pr` re-derives over this tree, from the configuration
@@ -533,6 +552,20 @@ test("a failed step names itself and moves nothing it has not finished", (t) => 
   assert.match(
     unpinned.stderr,
     /plugins\/pytest\/pyproject\.toml does not carry a line matching '"skilltest-sdk==/,
+  );
+  copy.git("reset", "--quiet", "--hard", "HEAD~1");
+
+  // A [[package]] entry of the wrong shape is named, never read as some default.
+  appendFileSync(
+    join(copy.dir, "release-plz.toml"),
+    '\n[[package]]\nname = "skilltest-core-extra"\ngit_only = "false"\n',
+  );
+  copy.git("commit", "--quiet", "--all", "-m", "chore: a quoted git_only");
+  const misTyped = copy.prepare();
+  assert.equal(misTyped.status, 1);
+  assert.match(
+    misTyped.stderr,
+    /has a \[\[package\]\] .*'git_only': 'false'.*git_only, if set, true or false/,
   );
   copy.git("reset", "--quiet", "--hard", "HEAD~1");
 

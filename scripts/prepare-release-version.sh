@@ -80,15 +80,25 @@ for path in listed.stdout.splitlines():
     if path == "Cargo.toml" or path.endswith("/Cargo.toml"):
         shown = subprocess.run(["git", "show", f"{tag}:{path}"], check=True, capture_output=True, text=True)
         names_at_tag.add(tomllib.loads(shown.stdout).get("package", {}).get("name"))
-for package in config.get("package", []):
-    name = package["name"]
-    # A crate the tag carries, or one already given a tag name of its own, reads as configured.
-    if not package.get("git_only") or name in names_at_tag or "git_tag_name" in package:
-        continue
-    line = re.search(rf'^name\s*=\s*["\x27]{re.escape(name)}["\x27][ \t]*\n', text, re.M)
-    if line is None:
-        sys.exit(f"release-plz.toml's [[package]] {name} has no `name = \"{name}\"` line to extend")
-    text = f'{text[: line.end()]}git_tag_name = "{{{{ package }}}}-v{{{{ version }}}}"\n{text[line.end() :]}'
+packages = config.get("package", [])
+for package in packages:
+    if not (
+        isinstance(package, dict)
+        and isinstance(package.get("name"), str)
+        and isinstance(package.get("git_only", False), bool)
+        and isinstance(package.get("git_tag_name", ""), str)
+    ):
+        sys.exit(f"release-plz.toml has a [[package]] {package!r}: it needs a string name, git_only, if set, true or false, and git_tag_name, if set, a string")
+# A [[package]] header inside a multi-line string is all that could make these differ; none
+# is written here, and a test of it would hold only a contrived file, so it is refused untested.
+headers = list(re.finditer(r"^\[\[package\]\][ \t]*(?:#.*)?\n", text, re.M))
+if len(headers) != len(packages):
+    sys.exit(f"release-plz.toml has {len(headers)} [[package]] header lines for {len(packages)} packages")
+# From the last, so each insertion leaves the earlier headers where they were found.
+for header, package in reversed(list(zip(headers, packages))):
+    # An explicit tag name is the author's choice, and release-plz reads it as given.
+    if package.get("git_only") and package["name"] not in names_at_tag and "git_tag_name" not in package:
+        text = f'{text[: header.end()]}git_tag_name = "{{{{ package }}}}-v{{{{ version }}}}"\n{text[header.end() :]}'
 open(out, "w").write(text)
 PY
 

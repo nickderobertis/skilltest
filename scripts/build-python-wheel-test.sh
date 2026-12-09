@@ -69,13 +69,12 @@ EOF
 chmod +x "$work/bin/uv" "$work/bin/uvx" || fail "could not make the doubles executable"
 export PATH="$work/bin:$PATH"
 
-# Each out-dir every `uv build` the last run made was handed.
 out_dirs() { sed -n 's/.*--out-dir \(.*\)$/\1/p' "$calls" | sort -u; }
 
 for given in 'D:\a\skilltest\skilltest\products\x86_64-pc-windows-msvc' \
   'D:/a/skilltest/skilltest/products/x86_64-pc-windows-msvc' \
   "$work/posix/products/x86_64-pc-windows-msvc"; do
-  : >"$calls"
+  : >"$calls" || fail "could not empty $calls; check that $work is writable"
   bash "$repo/scripts/build-python-wheel.sh" x86_64-pc-windows-msvc "$work/skilltest.exe" "$given" >"$work/out" 2>&1 ||
     fail "build-python-wheel.sh failed for the absolute out-dir $given"
   [ "$(out_dirs)" = "$given" ] ||
@@ -83,7 +82,7 @@ for given in 'D:\a\skilltest\skilltest\products\x86_64-pc-windows-msvc' \
   [ "$(cat "$work/out")" = "built $given/skilltest_sdk-0.0.0-py3-none-win_amd64.whl" ] ||
     fail "build-python-wheel.sh did not name the wheel it built under $given"
 
-  : >"$calls"
+  : >"$calls" || fail "could not empty $calls; check that $work is writable"
   bash "$repo/scripts/build-python-dist.sh" "$work/binaries" "$given" >"$work/out" 2>&1 ||
     fail "build-python-dist.sh failed for the absolute out-dir $given"
   [ "$(out_dirs)" = "$given" ] ||
@@ -92,7 +91,7 @@ for given in 'D:\a\skilltest\skilltest\products\x86_64-pc-windows-msvc' \
 done
 
 # A relative out-dir is joined onto the repository root, which the script runs from.
-: >"$calls"
+: >"$calls" || fail "could not empty $calls; check that $work is writable"
 (cd "$work" && bash "$repo/scripts/build-python-wheel.sh" x86_64-pc-windows-msvc "$work/skilltest.exe" relative/dist) >"$work/out" 2>&1 ||
   fail "build-python-wheel.sh failed for a relative out-dir"
 [ "$(out_dirs)" = "$repo/relative/dist" ] ||
