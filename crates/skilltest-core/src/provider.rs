@@ -1106,15 +1106,20 @@ struct OhPointer {
 /// One line of a sealed session as `oneharness history show --domain` prints
 /// it. Only the run's terminal line is consumed: `run-outcome` carries the full
 /// run report (the same shape `oneharness run --format json` prints for an
-/// unsealed run), and `error` the failure that ended the run instead.
+/// unsealed run), and `error` the failure that ended the run instead. A
+/// terminal line missing its payload is refused; every other line type is
+/// skipped.
 #[derive(Deserialize)]
-struct SealedLine {
-    #[serde(rename = "type")]
-    kind: String,
-    #[serde(default)]
-    report: Option<serde_json::Value>,
-    #[serde(default)]
-    error: Option<String>,
+#[serde(tag = "type", rename_all = "kebab-case")]
+enum SealedLine {
+    RunOutcome {
+        report: serde_json::Value,
+    },
+    Error {
+        error: String,
+    },
+    #[serde(other)]
+    Other,
 }
 // llmlint: ignore-end[contracts_have_one_source_or_a_drift_gate]
 
@@ -1274,12 +1279,13 @@ impl OneharnessProvider {
             .lines()
             .filter(|line| !line.trim().is_empty())
         {
-            let line: SealedLine = serde_json::from_str(line)
-                .map_err(|e| unreadable(format!("a history line is not a JSON record: {e}")))?;
-            match (line.kind.as_str(), line.report, line.error) {
-                ("run-outcome", Some(report), _) => outcome = Some(Ok(report)),
-                ("error", _, Some(error)) => outcome = Some(Err(error)),
-                _ => {}
+            let line: SealedLine = serde_json::from_str(line).map_err(|e| {
+                unreadable(format!("a history line is not a well-formed record: {e}"))
+            })?;
+            match line {
+                SealedLine::RunOutcome { report } => outcome = Some(Ok(report)),
+                SealedLine::Error { error } => outcome = Some(Err(error)),
+                SealedLine::Other => {}
             }
         }
         match outcome {
@@ -4215,7 +4221,15 @@ mod tests {
                     POINTERS,
                     "garbage\n",
                     None,
-                    "a history line is not a JSON record",
+                    "a history line is not a well-formed record",
+                ),
+                (
+                    "outcome-without-report",
+                    true,
+                    POINTERS,
+                    "{\"type\":\"run-outcome\"}\n",
+                    None,
+                    "a history line is not a well-formed record",
                 ),
                 (
                     "no-outcome",

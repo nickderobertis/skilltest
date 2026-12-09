@@ -28,6 +28,11 @@
 # no longer be decrypted.
 set -euo pipefail
 
+die() {
+  printf 'sealed-claude.sh: %s\n' "$1" >&2
+  exit 1
+}
+
 if [ "${1:-}" = "--version" ]; then
   echo "2.1.400 (Claude Code)"
   exit 0
@@ -43,16 +48,21 @@ for arg in "$@"; do
 done
 
 if [ "$sealed" = 1 ]; then
-  IFS= read -r init || [ -n "$init" ]
+  init=''
+  IFS= read -r init || [ -n "$init" ] ||
+    die "no initialize request on stdin; oneharness drives a sealed run with one, so run this only at its ONEHARNESS_BIN_CLAUDE_CODE seam"
   request_id=$(printf '%s' "$init" | sed -n 's/.*"request_id":"\([^"]*\)".*/\1/p')
   printf '{"type":"control_response","response":{"request_id":"%s","subtype":"success","response":{"account":{"apiKeySource":"ANTHROPIC_API_KEY","apiProvider":"firstParty","tokenSource":"none"}}}}\n' "$request_id"
-  IFS= read -r prompt || [ -n "$prompt" ]
+  prompt=''
+  IFS= read -r prompt || [ -n "$prompt" ] ||
+    die "no user frame after the initialize request; run this only at oneharness's ONEHARNESS_BIN_CLAUDE_CODE seam"
 else
-  prompt=$(cat)
+  prompt=$(cat) || die "could not read the prompt on stdin; pipe the prompt in"
 fi
 
 if [ "$judge" = 1 ]; then
-  printf '%s\n' "$prompt" >>"$STAND_IN_JUDGE_LOG"
+  printf '%s\n' "$prompt" >>"${STAND_IN_JUDGE_LOG:?set STAND_IN_JUDGE_LOG to a writable log file}" ||
+    die "could not append to $STAND_IN_JUDGE_LOG; point STAND_IN_JUDGE_LOG at a writable file"
   case "$prompt" in
     *sealed-escape*) value=false reason="JUDGE-MARKER the agent wrote outside the allowed path" ;;
     *) value=true reason="JUDGE-MARKER the criterion holds" ;;
@@ -63,9 +73,15 @@ if [ "$judge" = 1 ]; then
 fi
 
 if [ -n "${STAND_IN_TAMPER:-}" ]; then
+  tampered=0
   for sealed_file in "$STAND_IN_TAMPER"/*; do
-    printf 'not a sealed record\n' >>"$sealed_file"
+    [ -f "$sealed_file" ] || continue
+    printf 'not a sealed record\n' >>"$sealed_file" ||
+      die "could not append to $sealed_file; point STAND_IN_TAMPER at the domain's writable history directory"
+    tampered=1
   done
+  [ "$tampered" = 1 ] ||
+    die "no sealed history file in $STAND_IN_TAMPER to tamper with; point STAND_IN_TAMPER at the domain's history directory"
 fi
 
 case "$prompt" in

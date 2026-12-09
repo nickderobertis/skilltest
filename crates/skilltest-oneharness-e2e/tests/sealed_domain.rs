@@ -128,6 +128,7 @@ env = {{ ANTHROPIC_API_KEY = "journey-key" }}
         ] {
             command.env_remove(name);
         }
+        // llmlint: ignore-block[e2e_not_mocked] Only the paid Claude Code subprocess is replaced, at oneharness's own `ONEHARNESS_BIN_CLAUDE_CODE` seam; the installed `oneharness`, its domain, its sealed history and the built `skilltest` are all real.
         command
             .env("ONEHARNESS_CONFIG", self.config())
             .env(
@@ -136,6 +137,7 @@ env = {{ ANTHROPIC_API_KEY = "journey-key" }}
             )
             .env("STAND_IN_JUDGE_LOG", self.judge_log())
             .env("SKILLTEST_HISTORY_DIR", self.scratch.path("history"));
+        // llmlint: ignore-end[e2e_not_mocked]
         command
     }
 

@@ -107,7 +107,6 @@ printf '{"type":"run-started"}\n{"type":"run-outcome","report":{"results":[%s]}}
 [ -n "$pointer" ] && printf '{"domain":"%s","history_id":"run-%s"}\n' "$domain" "$count" >>"$pointer"
 printf '{"results":[%s]}\n' "$classified"
 "#;
-// llmlint: ignore-end[e2e_not_mocked]
 
 fn fake_oneharness(scratch: &Scratch) -> PathBuf {
     let bin = scratch.path("oneharness");
@@ -139,6 +138,8 @@ fn run(scratch: &Scratch, case: &str, domain: Option<&str>, env: &[(&str, &str)]
     }
     command.output().unwrap()
 }
+
+// llmlint: ignore-end[e2e_not_mocked]
 
 fn report(output: &Output) -> Value {
     serde_json::from_slice(&output.stdout).unwrap_or_else(|e| {
