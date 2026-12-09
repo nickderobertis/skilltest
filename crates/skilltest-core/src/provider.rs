@@ -593,6 +593,10 @@ impl Provider for CommandProvider {
 ///   ready-to-run `oneharness history show …` command on the assistant turn. The
 ///   judge and simulated-user calls are deliberately never recorded.
 ///
+/// Inside a confidentiality domain a run is sealed and prints classification
+/// only; the provider reads it back from the domain's audited
+/// history, so every feature above works on a sealed run too.
+///
 /// Note on approval mode: responder calls pass **no `--mode`** flag, so
 /// oneharness applies its own default (v0.3.0+ normalized approval modes). Users
 /// who need a different mode — e.g. `bypass` to let the skill take every action

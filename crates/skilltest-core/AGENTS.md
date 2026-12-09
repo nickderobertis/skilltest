@@ -78,6 +78,14 @@ and the Rust types that are the single source of truth for the JSON contract
   validated structured verdicts, with the last complete typed text verdict as
   a backstop. Fallback chains select the settled success; multiple successes
   fail. `docs/schema.md` owns the evaluator precedence contract.
+- **Sealed runs.** Inside a confidentiality domain (`ONEHARNESS_DOMAIN`, set by
+  `oneharness domain exec`) a run's report is classification only. Each run
+  then names a private `--history-pointer-file` for its history id, and a
+  result carrying `domain` is read back with the audited `oneharness history
+  show --domain <domain> <id>`, whose `run-outcome` line is the full report.
+  Never relax sealing or send a sealed reply out of the domain: the read is
+  skilltest's own child inside it, and an unreadable run is an error, never an
+  empty reply (`docs/protocol.md`).
 - **`CommandProvider`.** A small JSON-lines protocol (one request object on
   stdin, one response on stdout, per op) — the bundled `skilltest-fake-provider`
   and any custom provider. Custom providers may emit `usage`, `session_id` and

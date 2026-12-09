@@ -107,6 +107,35 @@ take every action without prompting, set `bypass` through oneharness's own confi
 (`ONEHARNESS_MODE=bypass` or its config file), keeping approval policy in one
 place rather than split between the two tools.
 
+**Sealed runs (confidentiality domains).** Inside a oneharness confidentiality
+domain every `oneharness run` is sealed, and its report carries classification
+only: no `text`, `structured`, `session_id` or event content. To test a skill as
+a sealed agent runs it, start skilltest inside the domain, from inside the live
+area its runs must work in:
+
+```
+oneharness domain exec <domain> -- sh -c 'cd "$TMPDIR" && exec skilltest run <cases>'
+```
+
+With `ONEHARNESS_DOMAIN` set (as `domain exec` sets it), each run also gets a
+private `--history-pointer-file`, which names the run's history id. When a
+result names a `domain`, skilltest reads that run back with oneharness's audited
+in-domain read, `oneharness history show --domain <domain> <history id>` (plus
+the role's own `--config`), and takes the full run report from its
+`run-outcome` line: subject replies, tool events with their inputs and outputs,
+session ids and judge verdicts alike, so judges see the transcript an unsealed
+run gives them. The read is skilltest's own child process inside the domain, so
+nothing sealed leaves it; skilltest's report, printed on its own stdout inside
+the domain, leaves only as the caller exports it (`oneharness domain export`).
+The sealed run's `history_command` is that audited read. A sealed run whose
+history cannot be read, or whose history id was never named (skilltest ran
+outside `domain exec`), is a provider error naming the cause, never an empty
+reply. The per-run pointer file takes the place of a caller's
+`ONEHARNESS_HISTORY_POINTER_FILE` for sealed runs only; unsealed runs are
+unchanged. A sealed stream's live events carry classification only, so a
+`respond_streaming` sink sees no tool names; the turn's events come from the
+sealed record.
+
 **Output format.** skilltest deliberately omits `--output-format`: oneharness
 already requests each harness's default format and extracts the reply (and
 events) accordingly; forcing `json` everywhere once broke the text-native
