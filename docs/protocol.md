@@ -225,7 +225,8 @@ provider error.
 the bundled fake) simply omits them and the report's usage totals stay empty.
 
 A reference implementation is
-[`crates/skilltest-cli/src/bin/fake_provider.rs`](../crates/skilltest-cli/src/bin/fake_provider.rs).
+[`crates/skilltest-fake-provider/src/main.rs`](../crates/skilltest-fake-provider/src/main.rs),
+published as its own crate (`cargo install skilltest-fake-provider`).
 
 ## 3. Streaming output (`run --format json-stream`)
 

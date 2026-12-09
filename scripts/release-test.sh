@@ -256,7 +256,7 @@ expected="just bootstrap-node
 cargo build --release --locked -p skilltest-cli --bin skilltest --target $linux
 stage-release-product.sh $linux $binary products/$linux
 verify-release-archive.sh products/$linux $linux skilltest $version
-cargo build --release --locked -p skilltest-cli --bin skilltest-fake-provider --features fake-provider --target $linux
+cargo build --release --locked -p skilltest-fake-provider --target $linux
 smoke-python-bundle.sh $linux $binary $provider products/$linux
 smoke-npm-bundle.sh $linux $binary $provider products/$linux"
 [ "$(cat "$calls")" = "$expected" ] || fail "build-linux build did not run exactly its build, stage, verify and smoke steps in order"
@@ -347,6 +347,7 @@ release "$linux" -- publish publish --tag "$tag" || fail "publish publish failed
 passes "publish publish" "release: publish publish passed for $tag"
 expected="cargo publish --locked -p skilltest-core
 cargo publish --locked -p skilltest-cli
+cargo publish --locked -p skilltest-fake-provider
 uv publish --check-url https://pypi.org/simple/ target/release-packages/python/python/skilltest_sdk-$version-py3-none-any.whl target/release-packages/python/python/skilltest_sdk-$version.tar.gz
 uv publish --check-url https://pypi.org/simple/ target/release-packages/python/pytest/skilltest_pytest-$version-py3-none-any.whl target/release-packages/python/pytest/skilltest_pytest-$version.tar.gz
 npm publish target/release-packages/npm/typescript/packed-0.0.0.tgz --access public --userconfig

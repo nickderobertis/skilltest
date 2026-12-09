@@ -98,7 +98,8 @@ fast tier). `live/` is linted by every gate, run only by its own workflows (`doc
 | Path | What |
 | --- | --- |
 | `crates/skilltest-core` | Library: config, skill + case models, the provider protocol and backends, evals, mocking, runner, report; the source of truth for the JSON contract. |
-| `crates/skilltest-cli` | The `skilltest` binary, plus the feature-gated `skilltest-fake-provider` reference provider. |
+| `crates/skilltest-cli` | The `skilltest` binary. |
+| `crates/skilltest-fake-provider` | The published `skilltest-fake-provider` binary: the deterministic reference provider every gate suite drives. |
 | `crates/skilltest-cli-e2e`, `crates/skilltest-oneharness-e2e` | The CLI's binary e2e tier, and the CLI against the real `oneharness` binary (`just test-oneharness`); both `publish = false`. |
 | `schemas/` | The generated CLI↔SDK contract (JSON Schemas) — project `skilltest-contract`. |
 | `sdks/python`, `sdks/typescript` | `skilltest-sdk` / `@skill-test/sdk`: one thin CLI wrapper per language, bundling the CLI. |

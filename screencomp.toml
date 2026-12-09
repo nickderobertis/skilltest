@@ -31,7 +31,7 @@ paths = [
   "crates/skilltest-core/src/eval.rs",
   "crates/skilltest-cli/src/cli.rs",
   "crates/skilltest-cli/src/scaffold.rs",
-  "crates/skilltest-cli/src/bin/fake_provider.rs",
+  "crates/skilltest-fake-provider/src/main.rs",
   "scripts/screenshots.sh",
   "screenshots/**",
 ]

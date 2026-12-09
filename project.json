@@ -35,11 +35,16 @@
       ]
     },
     "coverage": {
-      "command": "node scripts/coverage-merge.mjs --fail-under-lines 96 --dir target/coverage-units --unit skilltest-cli skilltest-cli-e2e skilltest-core",
+      "command": "node scripts/coverage-merge.mjs --fail-under-lines 96 --dir target/coverage-units --unit skilltest-cli skilltest-cli-e2e skilltest-core skilltest-fake-provider",
       "cache": false,
       "dependsOn": [
         {
-          "projects": ["skilltest-cli", "skilltest-cli-e2e", "skilltest-core"],
+          "projects": [
+            "skilltest-cli",
+            "skilltest-cli-e2e",
+            "skilltest-core",
+            "skilltest-fake-provider"
+          ],
           "target": "test"
         }
       ]
@@ -56,6 +61,7 @@
     "skilltest-cli",
     "skilltest-cli-e2e",
     "skilltest-core",
+    "skilltest-fake-provider",
     "skilltest-pytest",
     "skilltest-pytest-e2e",
     "skilltest-sdk",

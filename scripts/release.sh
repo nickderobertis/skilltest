@@ -143,7 +143,7 @@ wheel_on_pypi() { # <file name>
   files="$(curl -fsS "https://pypi.org/pypi/skilltest-sdk/$version/json")" || return 1
   jq -e --arg f "$1" 'any(.urls[]?; .filename == $f)' <<<"$files" >/dev/null
 }
-# In dependency order: skilltest-cli resolves skilltest-core from the index.
+# In dependency order: skilltest-cli and skilltest-fake-provider resolve skilltest-core from the index.
 publish_crate() {
   if on_crates_io "$1" 2>/dev/null; then return 0; fi
   run "publish $1@$version to crates.io" cargo publish --locked -p "$1"
@@ -214,7 +214,7 @@ if [ "$job" != publish ]; then
         # The bundle smokes are POSIX scripts; Windows proves its wheel in `verify`.
         [ "$bin" = skilltest ] || continue
         provider="target/$target/release/skilltest-fake-provider"
-        run "build the fake provider the bundle smokes run against" cargo build --release --locked -p skilltest-cli --bin skilltest-fake-provider --features fake-provider --target "$target"
+        run "build the fake provider the bundle smokes run against" cargo build --release --locked -p skilltest-fake-provider --target "$target"
         run "install and run $target's staged wheel" bash scripts/smoke-python-bundle.sh "$target" "$binary" "$provider" "$products/$target"
         run "install and run $target's staged npm carrier" bash scripts/smoke-npm-bundle.sh "$target" "$binary" "$provider" "$products/$target"
       done <<<"$mine"
@@ -298,6 +298,7 @@ case "$phase" in
     need CARGO_REGISTRY_TOKEN CARGO_REGISTRY_TOKEN
     publish_crate skilltest-core
     publish_crate skilltest-cli
+    publish_crate skilltest-fake-provider
     publish_python sdks/python
     publish_python plugins/pytest
     publish_npm sdks/typescript
@@ -306,6 +307,7 @@ case "$phase" in
   verify)
     until_served "skilltest-core@$version on crates.io" on_crates_io skilltest-core
     until_served "skilltest-cli@$version on crates.io" on_crates_io skilltest-cli
+    until_served "skilltest-fake-provider@$version on crates.io" on_crates_io skilltest-fake-provider
     verify_python_sdk "$host"
     verify_npm_sdk "$host"
     until_served "skilltest-pytest==$version on PyPI" uv pip install --python "$(consumer_python "$scratch/venv")" --refresh "skilltest-pytest==$version"

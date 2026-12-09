@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.0//EN" "http://www.w3.org/TR/2001/REC-SVG-20010904/DTD/svg10.dtd">
-<svg width="835.00" height="167.00" xmlns="http://www.w3.org/2000/svg">
+<svg width="835.00" height="184.00" xmlns="http://www.w3.org/2000/svg">
 <style>
 @font-face {
 	font-family: &apos;JetBrains Mono&apos;;
@@ -8,8 +8,8 @@
 	font-weight: normal;
 	font-style: normal;
 }
-</style><rect width="835.00" height="167.00" fill="#0d1117" rx="8.00" ry="8.00" x="0.00px" y="0.00px"/>
+</style><rect width="835.00" height="184.00" fill="#0d1117" rx="8.00" ry="8.00" x="0.00px" y="0.00px"/>
 <g font-family="JetBrains Mono" font-size="14.00px" fill="#c4c4c4" clip-path="url(#terminalMask)">
-<text x="30.00px" y="51.80px" xml:space="preserve"><tspan xml:space="preserve">created ./skilltest.yaml</tspan></text><text x="30.00px" y="68.60px" xml:space="preserve"><tspan xml:space="preserve">created ./skills/example/SKILL.md</tspan></text><text x="30.00px" y="85.40px" xml:space="preserve"><tspan xml:space="preserve">created ./cases/example.yaml</tspan></text><text x="30.00px" y="102.20px" xml:space="preserve"/><text x="30.00px" y="119.00px" xml:space="preserve"><tspan xml:space="preserve">Next: skilltest run cases/example.yaml</tspan></text><text x="30.00px" y="135.80px" xml:space="preserve"><tspan xml:space="preserve">Try it offline:  skilltest run cases/example.yaml --provider skilltest-fake-provider</tspan></text>
+<text x="30.00px" y="51.80px" xml:space="preserve"><tspan xml:space="preserve">created ./skilltest.yaml</tspan></text><text x="30.00px" y="68.60px" xml:space="preserve"><tspan xml:space="preserve">created ./skills/example/SKILL.md</tspan></text><text x="30.00px" y="85.40px" xml:space="preserve"><tspan xml:space="preserve">created ./cases/example.yaml</tspan></text><text x="30.00px" y="102.20px" xml:space="preserve"/><text x="30.00px" y="119.00px" xml:space="preserve"><tspan xml:space="preserve">Next: skilltest run cases/example.yaml</tspan></text><text x="30.00px" y="135.80px" xml:space="preserve"><tspan xml:space="preserve">Try it offline:  skilltest run cases/example.yaml --provider skilltest-fake-provider</tspan></text><text x="30.00px" y="152.60px" xml:space="preserve"><tspan xml:space="preserve">                 (cargo install skilltest-fake-provider)</tspan></text>
 </g>
-<svg x="0.00px" y="0.00px"><circle cx="13.50" cy="12.00" r="5.50" fill="#FF5A54"/><circle cx="32.50" cy="12.00" r="5.50" fill="#E6BF29"/><circle cx="51.50" cy="12.00" r="5.50" fill="#52C12B"/></svg><defs><clipPath id="terminalMask"><rect x="0.00" y="0.00" width="835.00" height="147.00"/></clipPath></defs></svg>
+<svg x="0.00px" y="0.00px"><circle cx="13.50" cy="12.00" r="5.50" fill="#FF5A54"/><circle cx="32.50" cy="12.00" r="5.50" fill="#E6BF29"/><circle cx="51.50" cy="12.00" r="5.50" fill="#52C12B"/></svg><defs><clipPath id="terminalMask"><rect x="0.00" y="0.00" width="835.00" height="164.00"/></clipPath></defs></svg>

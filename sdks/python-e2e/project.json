@@ -3,7 +3,7 @@
   "name": "skilltest-sdk-e2e",
   "projectType": "application",
   "tags": ["type:e2e", "lang:python", "host:posix"],
-  "implicitDependencies": ["skilltest-sdk"],
+  "implicitDependencies": ["skilltest-fake-provider", "skilltest-sdk"],
   "namedInputs": {
     "default": [
       "{projectRoot}/**/*",
@@ -34,7 +34,7 @@
       "executor": "nx:run-commands",
       "dependsOn": [
         {
-          "projects": ["skilltest-cli"],
+          "projects": ["skilltest-cli", "skilltest-fake-provider"],
           "target": "build"
         }
       ],

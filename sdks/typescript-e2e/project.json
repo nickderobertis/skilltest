@@ -3,7 +3,7 @@
   "name": "@skill-test/sdk-e2e",
   "projectType": "application",
   "tags": ["type:e2e", "lang:typescript", "host:posix"],
-  "implicitDependencies": ["@skill-test/sdk", "skilltest-cli"],
+  "implicitDependencies": ["@skill-test/sdk", "skilltest-cli", "skilltest-fake-provider"],
   "targets": {
     "upgrade": {
       "executor": "nx:run-commands",

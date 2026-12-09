@@ -114,7 +114,7 @@ function versions(dir, packed = true) {
     at("Cargo.toml"),
     /^skilltest-core = \{ path = "crates\/skilltest-core", version = "([^"]+)" \}$/m,
   );
-  // cargo's own reading of both crates, through the workspace inheritance.
+  // cargo's own reading of each published crate, through the workspace inheritance.
   const metadata = JSON.parse(
     execFileSync("cargo", ["metadata", "--no-deps", "--format-version", "1", "--offline"], {
       cwd: dir,
@@ -122,7 +122,7 @@ function versions(dir, packed = true) {
       maxBuffer: 64 * 1024 * 1024,
     }),
   );
-  for (const crate of ["skilltest-core", "skilltest-cli"]) {
+  for (const crate of ["skilltest-core", "skilltest-cli", "skilltest-fake-provider"]) {
     const pkg = metadata.packages.find((p) => p.name === crate);
     assert.ok(pkg, `cargo metadata lists no ${crate}`);
     found[`crate ${crate}`] = pkg.version;

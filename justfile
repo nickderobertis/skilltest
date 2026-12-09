@@ -370,7 +370,7 @@ screenshots:
 screenshots-gif:
     @command -v python3 >/dev/null || { echo "python3 not found: needed to render the demo GIF; install Python 3 (https://www.python.org/downloads/) and run \`just screenshots-gif\` again" >&2; exit 1; }
     @python3 -c "import PIL" 2>/dev/null || { echo "Pillow not installed: pip install Pillow" >&2; exit 1; }
-    cargo build --release --locked --features fake-provider -p skilltest-cli --bin skilltest --bin skilltest-fake-provider
+    cargo build --release --locked -p skilltest-cli -p skilltest-fake-provider
     python3 scripts/demo-gif.py
 
 # Refresh the committed baseline manifest from a fresh capture (after an intended

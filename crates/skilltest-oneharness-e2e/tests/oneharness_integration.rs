@@ -40,7 +40,7 @@ fn skilltest() -> PathBuf {
     assert!(
         path.is_file(),
         "{} is missing: run this suite with `just test-oneharness`, whose nx target \
-         builds the CLI first (or `cargo build -p skilltest-cli --features fake-provider`)",
+         builds the CLI first (or `cargo build -p skilltest-cli`)",
         path.display()
     );
     path

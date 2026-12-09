@@ -79,7 +79,7 @@ set_json_version='s/"version": "[^"]*"/"version": "'"$VERSION"'"/'
 # The internal skilltest-core pin moves with [workspace.package].version.
 rewrite Cargo.toml "$set_version" "$toml_version"
 rewrite Cargo.toml 's{skilltest-core = \{ path = "crates/skilltest-core", version = "\K[^"]*}{'"$VERSION"'}' "skilltest-core = \{ path = \"crates/skilltest-core\", version = \"$literal\""
-run "refresh Cargo.lock" cargo update --quiet -p skilltest-core -p skilltest-cli
+run "refresh Cargo.lock" cargo update --quiet -p skilltest-core -p skilltest-cli -p skilltest-fake-provider
 
 # pytest's pin must move with the versions, or the published plugin resolves the
 # previous SDK. One workspace, so a single lock refresh covers both.

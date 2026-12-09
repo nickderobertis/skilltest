@@ -70,11 +70,13 @@ See [`docs/development.md`](docs/development.md).
 
 ```bash
 skilltest init            # scaffold skilltest.yaml + an example skill and case
+cargo install skilltest-fake-provider                                 # the offline provider
 skilltest run cases/example.yaml --provider skilltest-fake-provider   # try it offline
 ```
 
 `skilltest init` writes a runnable starter project you can immediately run
-against the bundled deterministic provider, then point at a real one:
+against the deterministic reference provider — a separate crate, installed with
+`cargo install skilltest-fake-provider` — then point at a real one:
 
 ![skilltest init: the created skilltest.yaml, example skill, and example case, then the next-step run hints](docs/screenshots/init.svg)
 
@@ -418,9 +420,10 @@ while a mock/spy's `.calls` keep the skill's original attempt.
 - **`crates/skilltest-core`** — the engine: config, skill model + validation,
   test-case model, the provider protocol, evals, the conversation runner, and
   the report. Its `--format json` output is a stable contract.
-- **`crates/skilltest-cli`** — the `skilltest` binary, plus
-  `skilltest-fake-provider`, a deterministic reference provider that lets the
-  whole pipeline be tested without a live model.
+- **`crates/skilltest-cli`** — the `skilltest` binary.
+- **`crates/skilltest-fake-provider`** — `skilltest-fake-provider`, a
+  deterministic reference provider that lets the whole pipeline be tested
+  without a live model (`cargo install skilltest-fake-provider`).
 - **`sdks/{python,typescript}`** — one SDK per language: a thin, typed wrapper
   over that JSON contract, with models generated from the golden schemas in
   `schemas/` (themselves generated from the Rust types) and a CI drift gate —

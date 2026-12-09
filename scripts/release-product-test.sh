@@ -32,7 +32,7 @@ exec >"$work/journey.log" 2>&1 || {
   exit 1
 }
 cargo build --release --locked -p skilltest-cli --bin skilltest --target "$target"
-cargo build --release --locked -p skilltest-cli --bin skilltest-fake-provider --features fake-provider --target "$target"
+cargo build --release --locked -p skilltest-fake-provider --target "$target"
 binary="target/$target/release/skilltest"
 provider="target/$target/release/skilltest-fake-provider"
 bash scripts/stage-release-product.sh "$target" "$binary" "$work/products"

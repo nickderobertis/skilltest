@@ -793,6 +793,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "skilltest-fake-provider"
+version = "0.13.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "skilltest-core",
+]
+
+[[package]]
 name = "skilltest-live-claude"
 version = "0.13.0"
 dependencies = [

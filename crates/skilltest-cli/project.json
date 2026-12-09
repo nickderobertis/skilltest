@@ -6,7 +6,7 @@
   "implicitDependencies": ["skilltest-core"],
   "targets": {
     "build": {
-      "command": "cargo build -p skilltest-cli --features fake-provider",
+      "command": "cargo build -p skilltest-cli",
       "inputs": [
         "default",
         "^production",
@@ -18,7 +18,7 @@
       ]
     },
     "lint": {
-      "command": "cargo clippy -p skilltest-cli --all-targets --features fake-provider -- -D warnings",
+      "command": "cargo clippy -p skilltest-cli --all-targets -- -D warnings",
       "inputs": [
         "default",
         "^production",
@@ -33,17 +33,17 @@
       "command": "cargo fmt -p skilltest-cli"
     },
     "test": {
-      "command": "bash scripts/coverage-unit.sh skilltest-cli -- nextest --locked -p skilltest-cli --features fake-provider",
+      "command": "bash scripts/coverage-unit.sh skilltest-cli -- nextest --locked -p skilltest-cli",
       "inputs": ["testInputs", "^coverageDependencyInputs", "coverageTools"],
       "outputs": ["{workspaceRoot}/target/coverage-units/skilltest-cli.lcov"],
       "cache": true
     },
     "test-compile": {
-      "command": "bash scripts/coverage-unit.sh --cargo -- nextest run --no-run --locked -p skilltest-cli --features fake-provider",
+      "command": "bash scripts/coverage-unit.sh --cargo -- nextest run --no-run --locked -p skilltest-cli",
       "cache": false
     },
     "coverage-build": {
-      "command": "bash scripts/coverage-unit.sh --cargo -- build --locked -p skilltest-cli --features fake-provider",
+      "command": "bash scripts/coverage-unit.sh --cargo -- build --locked -p skilltest-cli",
       "cache": false
     }
   },
