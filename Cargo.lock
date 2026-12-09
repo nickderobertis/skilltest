@@ -761,7 +761,7 @@ checksum = "e3a9fe34e3e7a50316060351f37187a3f546bce95496156754b601a5fa71b76e"
 
 [[package]]
 name = "skilltest-cli"
-version = "0.13.1"
+version = "0.14.0"
 dependencies = [
  "clap",
  "schemars",
@@ -773,7 +773,7 @@ dependencies = [
 
 [[package]]
 name = "skilltest-cli-e2e"
-version = "0.13.1"
+version = "0.14.0"
 dependencies = [
  "jsonschema",
  "serde_json",
@@ -782,7 +782,7 @@ dependencies = [
 
 [[package]]
 name = "skilltest-core"
-version = "0.13.1"
+version = "0.14.0"
 dependencies = [
  "regex",
  "schemars",
@@ -794,7 +794,7 @@ dependencies = [
 
 [[package]]
 name = "skilltest-fake-provider"
-version = "0.13.1"
+version = "0.14.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -803,7 +803,7 @@ dependencies = [
 
 [[package]]
 name = "skilltest-live-claude"
-version = "0.13.1"
+version = "0.14.0"
 dependencies = [
  "serde_json",
  "skilltest-core",
@@ -811,14 +811,14 @@ dependencies = [
 
 [[package]]
 name = "skilltest-live-judge-api"
-version = "0.13.1"
+version = "0.14.0"
 dependencies = [
  "skilltest-core",
 ]
 
 [[package]]
 name = "skilltest-oneharness-e2e"
-version = "0.13.1"
+version = "0.14.0"
 dependencies = [
  "serde-saphyr",
  "serde_json",
