@@ -99,12 +99,22 @@ export interface TestCase {
    * The folder holding the AGENTS.md and installed skills the agent runs
    * with, relative to the test-case file (or to the working directory for
    * `--case-json`). Present for a **selection case**: the agent runs in a
-   * fresh temporary copy of the folder, removed after the run, and is not
-   * handed the skill's instructions — it finds the skills the way its
-   * harness does in any project. `skill` still names the skill under test,
+   * fresh temporary copy of the folder, removed after the run (or, with
+   * `workspace_in_place`, in the folder itself), and is not handed the
+   * skill's instructions — it finds the skills the way its harness does in
+   * any project. `skill` still names the skill under test,
    * whose `SKILL.md` front matter `name` is what an `invoked` eval checks.
    */
   workspace?: string | null;
+  /**
+   * Run the agent in the `workspace` folder itself instead of a fresh copy:
+   * nothing is copied, and nothing is removed after the run. For a caller
+   * that prepares a disposable folder per run (with its links and installed
+   * dependencies as they are) and disposes of it afterwards; what the agent
+   * writes stays in the folder, so repeated runs of one case share it.
+   * Requires `workspace`. Defaults to `false`: a fresh copy per run.
+   */
+  workspace_in_place?: boolean;
 }
 /**
  * Assert a plain-English criterion holds (or, with `expected: false`, that

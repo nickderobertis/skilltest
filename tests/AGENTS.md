@@ -55,6 +55,9 @@ directly:
   appear in the assistant text. A `turns>=N` token (un-quoted) is true once the
   conversation has N assistant turns — use it for multi-turn `done_when`.
 - A simulated user's reply comes from a `say:` marker in its `persona`.
+- In a selection workspace's `AGENTS.md`, each `fake-write: <relative path> <text>`
+  marker writes that file under the folder the agent runs in, standing in for
+  an agent editing its project.
 
 ## Keep the failure path real
 

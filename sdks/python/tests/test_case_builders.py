@@ -134,3 +134,20 @@ def test_invoked_and_workspace_compile_to_the_selection_case_shape() -> None:
     # Absent, `workspace` is omitted: an in-force case's payload is unchanged.
     plain = TestCase(skill="s", input="hi", evals=[boolean("c")])
     assert "workspace" not in plain._compile()
+
+
+def test_workspace_in_place_passes_through_and_is_omitted_when_unset() -> None:
+    from skilltest_sdk import invoked
+
+    in_place = TestCase(
+        skill="ws/.claude/skills/scheduler",
+        workspace="ws",
+        workspace_in_place=True,
+        input="Book a visit",
+        evals=[invoked()],
+    )
+    assert in_place._compile()["workspace_in_place"] is True
+    copied = TestCase(
+        skill="ws/.claude/skills/scheduler", workspace="ws", input="Book a visit", evals=[invoked()]
+    )
+    assert "workspace_in_place" not in copied._compile()

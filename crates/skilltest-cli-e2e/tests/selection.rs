@@ -630,3 +630,139 @@ fn a_workspace_that_links_back_into_itself_is_refused_and_leaves_no_copy() {
     );
     assert_eq!(copies_left_in(&tmp), Vec::<String>::new(), "{stderr}");
 }
+
+#[cfg(unix)]
+#[test]
+fn a_workspace_in_place_case_runs_the_agent_in_the_folder_itself_and_leaves_it_as_it_was() {
+    // A caller-prepared project: a linked dependency tree (a relative link to
+    // a directory inside the folder, as a workspace package manager installs
+    // one) and an instructions file linked under a second name. Run in place,
+    // the agent sees both as links, and what it writes stays in the folder.
+    let scratch = log_path("in-place");
+    let root = scratch.parent().unwrap();
+    let tmp = root.join("tmp");
+    let workspace = root.join("workspace");
+    let skill = workspace.join(".claude/skills/scheduler");
+    std::fs::create_dir_all(&tmp).unwrap();
+    std::fs::create_dir_all(&skill).unwrap();
+    std::fs::create_dir_all(workspace.join("packages/dep")).unwrap();
+    std::fs::create_dir_all(workspace.join("node_modules")).unwrap();
+    std::fs::write(workspace.join("packages/dep/index.js"), "export {};\n").unwrap();
+    std::os::unix::fs::symlink("../packages/dep", workspace.join("node_modules/dep")).unwrap();
+    std::fs::write(
+        workspace.join("AGENTS.md"),
+        "# Front desk\n<!-- fake-select: book -> scheduler -->\n\
+         <!-- fake-write: notes.txt booked -->\n",
+    )
+    .unwrap();
+    std::os::unix::fs::symlink("AGENTS.md", workspace.join("CLAUDE.md")).unwrap();
+    std::fs::write(
+        skill.join("SKILL.md"),
+        "---\nname: scheduler\ndescription: Books a visit.\n---\n\n# Scheduler\nBOOKED\n",
+    )
+    .unwrap();
+    let case = root.join("case.yaml");
+    std::fs::write(
+        &case,
+        "skill: ./workspace/.claude/skills/scheduler\nworkspace: ./workspace\n\
+         workspace_in_place: true\ninput: book a visit\nevals:\n  - type: invoked\n",
+    )
+    .unwrap();
+
+    // llmlint: ignore-block[e2e_not_mocked] As `run` above: only the paid model boundary is faked, by `skilltest-fake-provider` speaking the real `CommandProvider` protocol; the folder the built CLI hands the agent, the subject here, is the CLI's own.
+    let output = Command::new(skilltest())
+        .arg("run")
+        .arg(&case)
+        .arg("--provider")
+        .arg(common::built_bin("skilltest-fake-provider"))
+        .args(["--platform", "demo", "--model", "fake", "--format", "json"])
+        .env("SKILLTEST_FAKE_PROVIDER_LOG", &scratch)
+        .env("TMPDIR", &tmp)
+        .output()
+        .expect("skilltest run executes");
+    // llmlint: ignore-end[e2e_not_mocked]
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "stderr: {stderr}");
+
+    // `invoked` scored the case.
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let outcome = &report["runs"][0]["evals"][0];
+    assert_eq!(outcome["label"], "invoked", "{report:#}");
+    assert_eq!(outcome["passed"], true, "{report:#}");
+    assert_eq!(
+        outcome["detail"]["skills_invoked"],
+        serde_json::json!(["scheduler"])
+    );
+
+    // The provider was handed the folder's own canonical path, saw its links
+    // as links, and was not handed the skill's instructions.
+    let line: Value = serde_json::from_str(
+        std::fs::read_to_string(&scratch)
+            .unwrap()
+            .lines()
+            .next()
+            .expect("one request"),
+    )
+    .unwrap();
+    let request = &line["request"];
+    assert_eq!(
+        request["workspace"].as_str().map(PathBuf::from),
+        Some(workspace.canonicalize().unwrap())
+    );
+    let mut links: Vec<&str> = line["workspace_links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|link| link.as_str().unwrap())
+        .collect();
+    links.sort_unstable();
+    assert_eq!(links, ["CLAUDE.md", "node_modules/dep"]);
+    assert_eq!(request["skill"]["instructions"], "");
+    assert!(!request.to_string().contains("BOOKED"), "{request}");
+
+    // Afterwards both links are still links pointing where they did, the file
+    // the agent wrote is still there, and no copy was made.
+    assert_eq!(
+        std::fs::read_link(workspace.join("node_modules/dep")).unwrap(),
+        PathBuf::from("../packages/dep")
+    );
+    assert_eq!(
+        std::fs::read_link(workspace.join("CLAUDE.md")).unwrap(),
+        PathBuf::from("AGENTS.md")
+    );
+    assert_eq!(
+        std::fs::read_to_string(workspace.join("notes.txt")).unwrap(),
+        "booked\n"
+    );
+    assert_eq!(copies_left_in(&tmp), Vec::<String>::new());
+    let made: Vec<_> = std::fs::read_dir(&tmp).unwrap().collect();
+    assert!(
+        made.is_empty(),
+        "nothing was created under TMPDIR: {made:?}"
+    );
+}
+
+#[test]
+fn workspace_in_place_without_a_workspace_is_refused_as_invalid_input() {
+    let dir = log_path("in-place-no-workspace")
+        .parent()
+        .unwrap()
+        .to_path_buf();
+    let case = dir.join("case.yaml");
+    std::fs::write(
+        &case,
+        format!(
+            "skill: {}\nworkspace_in_place: true\ninput: hi\nevals:\n  - type: boolean\n    criterion: c\n",
+            fixture("workspace/.claude/skills/scheduler").display()
+        ),
+    )
+    .unwrap();
+    let run = run("in-place-no-workspace-run", &case, &["--format", "json"]);
+    assert_eq!(run.output.status.code(), Some(2), "{}", run.stderr());
+    let message = run.json()["message"].as_str().unwrap().to_string();
+    assert!(
+        message.contains("sets `workspace_in_place` but no `workspace`"),
+        "{message}"
+    );
+    assert!(run.requests.is_empty());
+}

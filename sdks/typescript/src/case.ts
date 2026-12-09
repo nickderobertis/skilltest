@@ -111,6 +111,11 @@ export interface TestCaseInput {
    * not handed the skill's instructions, and {@link invoked} asks whether it
    * picked `skill` on its own. */
   workspace?: string;
+  /** Run the agent in the `workspace` folder itself instead of a temporary
+   * copy: nothing is copied and nothing is removed after the run. For a caller
+   * that prepares a disposable folder per run and disposes of it afterwards;
+   * repeated runs of one case share the folder. Requires `workspace`. */
+  workspace_in_place?: boolean;
   /** Present ⇒ multi-turn (see {@link user}). */
   user?: SimulatedUser;
   /** Mock/spy objects for this case — the same builders `runSkill({ mocks })`
@@ -275,6 +280,9 @@ export function compileCase(input: TestCaseInput): CaseJson {
     evals: input.evals.map((entry) => resolveEval(entry, names)),
     ...(input.name !== undefined && { name: input.name }),
     ...(input.workspace !== undefined && { workspace: input.workspace }),
+    ...(input.workspace_in_place !== undefined && {
+      workspace_in_place: input.workspace_in_place,
+    }),
     ...(input.user !== undefined && { user: input.user }),
     ...(decls.length > 0 && { mocks: decls }),
     ...((input.spy || (input.mocks?.length ?? 0) > 0) && { spy: true }),

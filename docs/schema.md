@@ -126,6 +126,10 @@ input: "Greet Dr. Smith, who has an appointment today."
 # skill's instructions are NOT supplied (see "Testing skill selection").
 # workspace: ./workspace
 
+# Optional (default false). With `workspace`: run the agent in that directory
+# itself instead of a copy — nothing copied, nothing removed. Requires `workspace`.
+# workspace_in_place: false
+
 # Optional. Present => multi-turn: after each assistant turn a simulated user
 # replies until `done_when` holds, the skill reports done, or max_turns is hit.
 user:
@@ -344,6 +348,27 @@ evals:
   copied as the file or folder it points at, so the copy holds no link that
   leads back out. A `workspace` that is missing or not a directory, or that
   links back to a folder containing the link, is invalid input (exit `2`).
+- **Or in a folder you prepared (`workspace_in_place: true`).** A copy follows
+  every link, so for a real project whose installed dependencies are links
+  it is many times the project's size and slow, and the copy no longer
+  resolves its own modules. When your test already prepares a disposable
+  folder per run (a fresh checkout with its dependencies installed), set
+  `workspace` to it and `workspace_in_place: true`: the agent runs in that
+  folder itself, with its links and paths exactly as they are. Nothing is
+  copied, skilltest writes nothing into it and removes nothing afterwards, and
+  what the agent writes stays there, so repeated runs of one case share the
+  folder: preparing and disposing of it is yours. Everything else below holds
+  unchanged. `workspace_in_place` without `workspace` is invalid input (exit
+  `2`).
+
+  ```yaml
+  skill: ./project/.claude/skills/scheduler
+  workspace: ./project            # prepared by your test before the run
+  workspace_in_place: true
+  input: "book mr okafor in tues am"
+  evals:
+    - type: invoked
+  ```
 - **The skill is not handed over.** The skill's instructions are not supplied;
   the agent sees only what the harness loads from the copy, as a user's agent
   would. `skill` still names the skill under test: `invoked` passes when that

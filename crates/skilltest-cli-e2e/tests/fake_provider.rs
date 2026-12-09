@@ -487,3 +487,32 @@ fn respond_in_a_workspace_refuses_a_missing_agents_md_and_a_malformed_marker() {
         );
     }
 }
+
+#[test]
+fn respond_in_a_workspace_writes_each_fake_write_file_inside_it_and_refuses_one_outside() {
+    let ws = workspace(
+        "write",
+        "<!-- fake-write: notes.txt booked for tuesday -->\n<!-- fake-reply: ok -->\n",
+    );
+    let resp = response(&respond_in(&ws, "book a visit"));
+    assert_eq!(resp["message"], "ok");
+    assert_eq!(
+        std::fs::read_to_string(ws.join("notes.txt")).unwrap(),
+        "booked for tuesday\n"
+    );
+
+    for (tag, marker) in [
+        ("write-up", "fake-write: ../escaped.txt x\n"),
+        ("write-abs", "fake-write: /tmp/escaped.txt x\n"),
+        ("write-none", "fake-write:\n"),
+    ] {
+        let ws = workspace(tag, marker);
+        let out = run(&respond_in(&ws, "hi"));
+        assert!(!out.status.success(), "{tag}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("fake-write: <relative path> <text>"),
+            "{tag} stderr: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+}

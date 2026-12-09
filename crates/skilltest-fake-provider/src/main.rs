@@ -31,7 +31,8 @@
 //!     the response's `skills_invoked`: a comma-separated list of names, `-`
 //!     for none (`[]`), or `?` to report nothing (the key is omitted, as a
 //!     harness that reports no invocations does). No matching marker reports
-//!     `[]`.
+//!     `[]`. Each `fake-write: <relative path> <text>` marker writes `<text>`
+//!     to that path under the workspace, as an agent editing its project does.
 //!   * `SKILLTEST_FAKE_PROVIDER_LOG=<file>` — when set, every request is
 //!     appended to the file as one JSON line `{"request": …}`; a request with
 //!     a `workspace` also records `"workspace_files"`, each file under it by
@@ -255,11 +256,42 @@ fn respond_in_workspace(workspace: &Path, messages: &[Message], mocks: Option<&M
         .find(|m| m.role == Role::User)
         .map(|m| m.content.to_lowercase())
         .unwrap_or_default();
+    write_files(workspace, &script);
     let mut response = respond(&script, mocks);
     if let Some(skills) = selected_skills(&script, &prompt) {
         response["skills_invoked"] = json!(skills);
     }
     response
+}
+
+/// Write each `fake-write: <relative path> <text>` marker's text under
+/// `workspace`. A path that would leave the workspace is refused.
+fn write_files(workspace: &Path, script: &str) {
+    for line in script.lines() {
+        let Some(idx) = line.find("fake-write:") else {
+            continue;
+        };
+        let rest = line[idx + "fake-write:".len()..]
+            .trim()
+            .trim_end_matches("-->")
+            .trim();
+        let (relative, text) = rest.split_once(' ').unwrap_or((rest, ""));
+        let relative = Path::new(relative);
+        let inside = !relative.as_os_str().is_empty()
+            && relative
+                .components()
+                .all(|part| matches!(part, std::path::Component::Normal(_)));
+        if !inside {
+            emit_error(&format!(
+                "malformed marker `fake-write: {rest}`; write `fake-write: <relative path> <text>` \
+                 with a path inside the workspace"
+            ));
+        }
+        let target = workspace.join(relative);
+        if let Err(err) = std::fs::write(&target, format!("{text}\n")) {
+            emit_error(&format!("could not write {}: {err}", target.display()));
+        }
+    }
 }
 
 /// The `skills_invoked` the workspace script gives `prompt` (already

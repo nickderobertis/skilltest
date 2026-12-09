@@ -13,7 +13,7 @@ use crate::provider::{JudgeKind, JudgeQuery, Provider, SkillDelivery, SkillRef, 
 use crate::report::{CaseRun, Report};
 use crate::skill::{load_skill, SkillDefinition};
 use crate::testcase::TestCase;
-use crate::workspace::WorkspaceCopy;
+use crate::workspace::RunWorkspace;
 
 /// One streamed tool event, tagged with the run it belongs to: the payload of a
 /// `--format json-stream` `event` line. The runner delivers each one live to its
@@ -58,8 +58,9 @@ struct ConverseOutcome {
 struct CaseOn<'a> {
     case: &'a TestCase,
     skill: &'a SkillDefinition,
-    /// The run's private copy of the case's `workspace` (selection cases).
-    workspace: Option<&'a WorkspaceCopy>,
+    /// The folder the agent runs in (selection cases): a private copy of the
+    /// case's `workspace`, or that folder itself for `workspace_in_place`.
+    workspace: Option<&'a RunWorkspace>,
     platform: &'a str,
     model: &'a str,
 }
@@ -190,11 +191,12 @@ impl<'a> Runner<'a> {
         let mock_set =
             MockSet::build(&self.config.mocks, &case.mocks, self.config.spy || case.spy)?;
         // A selection case's agent runs in a copy of the workspace made for
-        // this run alone and removed when the run ends, however it ends.
+        // this run alone and removed when the run ends, however it ends — or,
+        // for `workspace_in_place`, in the caller's folder itself, untouched.
         let workspace = case
             .workspace
             .as_deref()
-            .map(WorkspaceCopy::of)
+            .map(|dir| RunWorkspace::for_case(dir, case.workspace_in_place))
             .transpose()?;
         let ConverseOutcome {
             transcript,
@@ -271,7 +273,7 @@ impl<'a> Runner<'a> {
             model,
         } = *on;
         let dir = skill.dir.to_string_lossy().into_owned();
-        let workspace_dir = workspace.map(|copy| copy.dir().to_string_lossy().into_owned());
+        let workspace_dir = workspace.map(|run| run.dir().to_string_lossy().into_owned());
         let skill_ref = SkillRef {
             name: &skill.name,
             dir: &dir,
@@ -614,6 +616,7 @@ mod tests {
             skill,
             input: "Greet Dr. Smith".into(),
             workspace: None,
+            workspace_in_place: false,
             user: None,
             mocks: Vec::new(),
             spy: false,

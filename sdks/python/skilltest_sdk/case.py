@@ -288,6 +288,12 @@ class TestCase:
     #: [`invoked`][skilltest_sdk.case.invoked] asks whether it picked ``skill``
     #: on its own.
     workspace: str | Path | None = None
+    #: Run the agent in the ``workspace`` folder itself instead of a temporary
+    #: copy: nothing is copied and nothing is removed after the run. For a
+    #: caller that prepares a disposable folder per run and disposes of it
+    #: afterwards; repeated runs of one case share the folder. Requires
+    #: ``workspace``.
+    workspace_in_place: bool = False
     #: Present => multi-turn (see [`user`][skilltest_sdk.case.user]).
     user: SimulatedUser | None = None
     #: Mock/spy objects for this case — the same builders ``run_skill(mocks=)``
@@ -314,6 +320,7 @@ class TestCase:
             skill=str(self.skill),
             input=self.input,
             workspace=None if self.workspace is None else str(self.workspace),
+            workspace_in_place=True if self.workspace_in_place else None,
             user=self.user,
             mocks=compiled.decls or None,
             spy=True if (self.spy or self.mocks) else None,
