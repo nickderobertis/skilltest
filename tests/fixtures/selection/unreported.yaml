@@ -1,0 +1,6 @@
+# The platform reports no invocations at all: an environment error, not a pass or a fail.
+skill: ./workspace/.claude/skills/scheduler
+workspace: ./workspace
+input: "This prompt is unreported by the platform."
+evals:
+  - type: invoked

@@ -47,6 +47,15 @@ pub struct TestCase {
     pub skill: PathBuf,
     /// The initial data/prompt handed to the skill as the first user message.
     pub input: String,
+    /// The folder holding the AGENTS.md and installed skills the agent runs
+    /// with, relative to the test-case file (or to the working directory for
+    /// `--case-json`). Present for a **selection case**: the agent runs in a
+    /// fresh temporary copy of the folder, removed after the run, and is not
+    /// handed the skill's instructions — it finds the skills the way its
+    /// harness does in any project. `skill` still names the skill under test,
+    /// whose `SKILL.md` front matter `name` is what an `invoked` eval checks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<PathBuf>,
     /// Present for multi-turn cases; absent for single-turn.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub user: Option<SimulatedUser>,
@@ -128,13 +137,15 @@ impl TestCase {
     }
 
     /// Finalize an in-memory case: default `name` to `default_name` when unset,
-    /// resolve a relative `skill` against `base_dir`, and validate. Shared by
+    /// resolve a relative `skill` and `workspace` against `base_dir`, and
+    /// validate. Shared by
     /// [`load`](Self::load) (anchored at the file's directory) and
     /// [`from_json`](Self::from_json) (anchored at the working directory, since
     /// a code-defined case has no file).
     ///
     /// # Errors
-    /// [`Error::Invalid`] if the case is internally inconsistent.
+    /// [`Error::Invalid`] if the case is internally inconsistent, or its
+    /// `workspace` is missing or not a directory.
     pub fn finalize(&mut self, base_dir: &Path, default_name: &str) -> Result<()> {
         if self.name.is_empty() {
             self.name = default_name.to_string();
@@ -142,7 +153,27 @@ impl TestCase {
         if self.skill.is_relative() {
             self.skill = base_dir.join(&self.skill);
         }
+        if let Some(workspace) = &mut self.workspace {
+            if workspace.is_relative() {
+                *workspace = base_dir.join(&*workspace);
+            }
+            if !workspace.is_dir() {
+                return Err(Error::Invalid(format!(
+                    "test case `{}` names a `workspace` that is not a directory: {} — point it \
+                     at the folder holding the AGENTS.md and skills the agent should run with",
+                    self.name,
+                    workspace.display()
+                )));
+            }
+        }
         self.validate()
+    }
+
+    /// Whether this is a selection case (has a `workspace`): the agent is not
+    /// handed the skill and must find it.
+    #[must_use]
+    pub fn is_selection(&self) -> bool {
+        self.workspace.is_some()
     }
 
     /// Whether this is a multi-turn case (has a simulated user).
@@ -154,7 +185,8 @@ impl TestCase {
     /// Validate the case's structure and every eval.
     ///
     /// # Errors
-    /// [`Error::Invalid`] when input/evals are empty or an eval is malformed.
+    /// [`Error::Invalid`] when input/evals are empty, an eval is malformed, or
+    /// an `invoked` eval sits on a case without a `workspace`.
     pub fn validate(&self) -> Result<()> {
         if self.input.trim().is_empty() {
             return Err(Error::Invalid(format!(
@@ -170,6 +202,14 @@ impl TestCase {
         }
         for eval in &self.evals {
             eval.validate()?;
+            if matches!(eval, Eval::Invoked(_)) && !self.is_selection() {
+                return Err(Error::Invalid(format!(
+                    "test case `{}` has an `invoked` eval but no `workspace` — `invoked` asks \
+                     whether the agent selected the skill on its own, so set `workspace` to the \
+                     folder holding the AGENTS.md and skills it runs with",
+                    self.name
+                )));
+            }
         }
         for (i, decl) in self.mocks.iter().enumerate() {
             let label = decl.name.clone().unwrap_or_else(|| format!("#{i}"));
@@ -381,6 +421,7 @@ evals:
             name: "t".into(),
             skill: PathBuf::from("./s"),
             input: "   ".into(),
+            workspace: None,
             user: None,
             mocks: Vec::new(),
             spy: false,
@@ -402,6 +443,7 @@ evals:
             name: "t".into(),
             skill: PathBuf::from("./s"),
             input: "ok".into(),
+            workspace: None,
             user: None,
             mocks: Vec::new(),
             spy: false,
@@ -426,6 +468,45 @@ evals:
             max_turns: Some(0),
         });
         assert!(zero_turns.validate().is_err());
+    }
+
+    #[test]
+    fn workspace_resolves_against_the_case_and_must_be_a_directory() {
+        let yaml =
+            "skill: ./ws/.claude/skills/s\ninput: hi\nworkspace: ./ws\nevals:\n  - type: invoked\n";
+        let path = case_file("ws", "select.yaml", yaml);
+        let dir = path.parent().unwrap();
+        // Missing folder: refused, naming the path.
+        let err = TestCase::load(&path).unwrap_err();
+        assert!(matches!(err, Error::Invalid(_)), "{err}");
+        assert!(err.to_string().contains("not a directory"), "{err}");
+        // A file is not a workspace either.
+        std::fs::write(dir.join("ws"), "x").unwrap();
+        assert!(matches!(TestCase::load(&path), Err(Error::Invalid(_))));
+        std::fs::remove_file(dir.join("ws")).unwrap();
+        std::fs::create_dir_all(dir.join("ws")).unwrap();
+        let case = TestCase::load(&path).unwrap();
+        assert!(case.is_selection());
+        assert_eq!(case.workspace.as_deref(), Some(dir.join("ws").as_path()));
+        // The JSON path resolves against its base directory the same way.
+        let json = r#"{"skill":"./s","input":"hi","workspace":"ws","evals":[{"type":"invoked"}]}"#;
+        let cases = TestCase::from_json(json, dir).unwrap();
+        assert_eq!(
+            cases[0].workspace.as_deref(),
+            Some(dir.join("ws").as_path())
+        );
+    }
+
+    #[test]
+    fn invoked_without_a_workspace_is_invalid() {
+        let json = r#"{"skill":"./s","input":"hi","evals":[{"type":"invoked"}]}"#;
+        let err = TestCase::from_json(json, Path::new(".")).unwrap_err();
+        assert!(matches!(err, Error::Invalid(_)), "{err}");
+        assert!(
+            err.to_string()
+                .contains("`invoked` eval but no `workspace`"),
+            "{err}"
+        );
     }
 
     #[test]

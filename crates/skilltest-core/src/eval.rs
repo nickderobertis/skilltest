@@ -3,6 +3,9 @@
 //! numeric score compared against a threshold). The deterministic kinds
 //! (`called` / `not_called`) assert on the mock/spy channel's observed tool
 //! calls — no judge, no flakiness — referencing a `mocks:` declaration by name.
+//! `invoked` is deterministic too: it asks whether the agent of a selection
+//! case (one with a `workspace`) invoked the skill under test on its own, from
+//! the skill names the run reported.
 
 use std::collections::BTreeMap;
 
@@ -126,6 +129,18 @@ pub struct NotCalledEval {
     pub name: Option<String>,
 }
 
+/// Deterministic: assert the agent invoked the skill under test on its own.
+/// Only valid on a selection case (one with a `workspace`), where the agent is
+/// not handed the skill and must find it. Passes when the skill's `SKILL.md`
+/// front matter `name` is among the skills the run reported invoking.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct InvokedEval {
+    /// Optional human label for reports.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
 /// An eval specification, as written in a test case's YAML (or compiled by an
 /// SDK's case builders).
 ///
@@ -147,22 +162,25 @@ pub enum Eval {
     #[serde(rename = "not_called")]
     #[schemars(title = "NotCalledEval")]
     NotCalled(NotCalledEval),
+    #[schemars(title = "InvokedEval")]
+    Invoked(InvokedEval),
 }
 
 impl Eval {
     /// The criterion text the judge sees; `None` for the deterministic
-    /// (`called`/`not_called`) kinds, which no judge ever scores.
+    /// (`called`/`not_called`/`invoked`) kinds, which no judge ever scores.
     #[must_use]
     pub fn criterion(&self) -> Option<&str> {
         match self {
             Eval::Boolean(BooleanEval { criterion, .. })
             | Eval::Numeric(NumericEval { criterion, .. }) => Some(criterion),
-            Eval::Called(_) | Eval::NotCalled(_) => None,
+            Eval::Called(_) | Eval::NotCalled(_) | Eval::Invoked(_) => None,
         }
     }
 
     /// A short label for reports: the explicit `name` if given, else the
-    /// criterion (judge kinds) or `called: <mock>` / `not_called: <mock>`.
+    /// criterion (judge kinds), `called: <mock>` / `not_called: <mock>`, or
+    /// `invoked`.
     #[must_use]
     pub fn label(&self) -> String {
         match self {
@@ -178,6 +196,9 @@ impl Eval {
             Eval::NotCalled(NotCalledEval { name, mock, .. }) => name
                 .clone()
                 .unwrap_or_else(|| format!("not_called: {mock}")),
+            Eval::Invoked(InvokedEval { name }) => {
+                name.clone().unwrap_or_else(|| "invoked".to_string())
+            }
         }
     }
 
@@ -238,9 +259,39 @@ impl Eval {
                 }
                 validate_where(r#where, &format!("eval `{}`", self.label()))?;
             }
-            Eval::Boolean(_) => {}
+            Eval::Boolean(_) | Eval::Invoked(_) => {}
         }
         Ok(())
+    }
+
+    /// Apply the `invoked` eval's pass rule: `skill` (the skill under test's
+    /// declared name) is among `skills_invoked`, the names the run reported.
+    /// Only meaningful for [`Eval::Invoked`].
+    ///
+    /// # Errors
+    /// [`Error::Invalid`] if invoked on any other eval kind (a runner bug,
+    /// surfaced loudly rather than scored vacuously).
+    pub fn outcome_for_invocations(
+        &self,
+        skill: &str,
+        skills_invoked: &[String],
+    ) -> Result<EvalOutcome> {
+        if !matches!(self, Eval::Invoked(_)) {
+            return Err(Error::Invalid(
+                "outcome_for_invocations invoked on an eval that is not `invoked`".into(),
+            ));
+        }
+        let detail = EvalDetail::Invoked {
+            skill: skill.to_string(),
+            invoked: skills_invoked.iter().any(|name| name == skill),
+            skills_invoked: skills_invoked.to_vec(),
+        };
+        Ok(EvalOutcome {
+            label: self.label(),
+            passed: matches!(detail, EvalDetail::Invoked { invoked: true, .. }),
+            reason: detail.summary(),
+            detail,
+        })
     }
 
     /// Apply a deterministic call eval's pass rule to the number of matching
@@ -338,10 +389,11 @@ impl Eval {
                 "judge",
                 "numeric eval received a boolean verdict",
             )),
-            // Deterministic kinds are scored via `outcome_for_calls`, never by
-            // a judge verdict — routing one here is a runner bug.
-            (Eval::Called(_) | Eval::NotCalled(_), _) => Err(Error::Invalid(
-                "a call eval cannot be scored by a judge verdict".into(),
+            // Deterministic kinds are scored via `outcome_for_calls` and
+            // `outcome_for_invocations`, never by a judge verdict — routing
+            // one here is a runner bug.
+            (Eval::Called(_) | Eval::NotCalled(_) | Eval::Invoked(_), _) => Err(Error::Invalid(
+                "a deterministic eval cannot be scored by a judge verdict".into(),
             )),
         }
     }
@@ -395,7 +447,7 @@ impl CallExpectation {
 ///
 /// The variant titles name the generated SDK model for each union arm, so keep
 /// them stable: they are part of the SDK API surface.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum EvalDetail {
     #[schemars(title = "BooleanDetail")]
@@ -415,11 +467,25 @@ pub enum EvalDetail {
         /// What the eval required of that count.
         expected: CallExpectation,
     },
+    /// The deterministic `invoked` verdict: whether the agent invoked the
+    /// skill under test, and everything it did invoke.
+    #[schemars(title = "InvokedDetail")]
+    Invoked {
+        /// The name checked: the skill under test's `SKILL.md` front matter
+        /// `name`.
+        skill: String,
+        /// Whether `skill` is among `skills_invoked`.
+        invoked: bool,
+        /// Every skill name the run reported invoking, in order of first
+        /// invocation.
+        skills_invoked: Vec<String>,
+    },
 }
 
 impl EvalDetail {
     /// A compact human description of the verdict, e.g. `8.0 >= 7`,
-    /// `true (expected true)`, or `2 calls (expected exactly 1)`.
+    /// `true (expected true)`, `2 calls (expected exactly 1)`, or
+    /// `` `scheduler` not invoked; the agent invoked `calendar` instead ``.
     #[must_use]
     pub fn summary(&self) -> String {
         match self {
@@ -439,6 +505,32 @@ impl EvalDetail {
                     CallExpectation::Exactly { times } => format!("exactly {times}"),
                 };
                 format!("{count} {noun} (expected {expected})")
+            }
+            EvalDetail::Invoked {
+                skill,
+                invoked: true,
+                ..
+            } => format!("`{skill}` invoked"),
+            EvalDetail::Invoked {
+                skill,
+                invoked: false,
+                skills_invoked,
+            } if skills_invoked.is_empty() => {
+                format!("`{skill}` not invoked; the agent invoked no skill")
+            }
+            EvalDetail::Invoked {
+                skill,
+                invoked: false,
+                skills_invoked,
+            } => {
+                let others: Vec<String> = skills_invoked
+                    .iter()
+                    .map(|name| format!("`{name}`"))
+                    .collect();
+                format!(
+                    "`{skill}` not invoked; the agent invoked {} instead",
+                    others.join(", ")
+                )
             }
         }
     }
@@ -728,6 +820,57 @@ mod tests {
         // Routing a judge eval here is a loud bug, not a vacuous score.
         let judge: Eval = serde_saphyr::from_str("type: boolean\ncriterion: x\n").unwrap();
         assert!(judge.outcome_for_calls(0, "").is_err());
+    }
+
+    #[test]
+    fn invoked_parses_and_scores_from_the_reported_names() {
+        let eval: Eval = serde_saphyr::from_str("type: invoked\n").unwrap();
+        eval.validate().unwrap();
+        assert_eq!(eval.label(), "invoked");
+        assert!(eval.criterion().is_none());
+        let named: Eval = serde_saphyr::from_str("type: invoked\nname: picks it\n").unwrap();
+        assert_eq!(named.label(), "picks it");
+        // Only `name` is accepted.
+        assert!(serde_saphyr::from_str::<Eval>("type: invoked\nskill: x\n").is_err());
+
+        let names = |list: &[&str]| list.iter().map(ToString::to_string).collect::<Vec<_>>();
+        let hit = eval
+            .outcome_for_invocations("scheduler", &names(&["calendar", "scheduler"]))
+            .unwrap();
+        assert!(hit.passed);
+        assert_eq!(hit.reason, "`scheduler` invoked");
+
+        let other = eval
+            .outcome_for_invocations("scheduler", &names(&["calendar", "reminders"]))
+            .unwrap();
+        assert!(!other.passed);
+        assert_eq!(
+            other.reason,
+            "`scheduler` not invoked; the agent invoked `calendar`, `reminders` instead"
+        );
+        assert_eq!(
+            other.detail,
+            EvalDetail::Invoked {
+                skill: "scheduler".into(),
+                invoked: false,
+                skills_invoked: names(&["calendar", "reminders"]),
+            }
+        );
+
+        let none = eval.outcome_for_invocations("scheduler", &[]).unwrap();
+        assert!(!none.passed);
+        assert_eq!(
+            none.reason,
+            "`scheduler` not invoked; the agent invoked no skill"
+        );
+
+        // Routing another kind here, or this kind to a judge, is a loud bug.
+        let judge: Eval = serde_saphyr::from_str("type: boolean\ncriterion: x\n").unwrap();
+        assert!(judge.outcome_for_invocations("s", &[]).is_err());
+        assert!(eval
+            .outcome(&JudgeValue::Bool(true), String::new())
+            .is_err());
+        assert!(eval.outcome_for_calls(0, "").is_err());
     }
 
     #[test]

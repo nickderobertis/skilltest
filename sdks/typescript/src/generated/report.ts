@@ -11,7 +11,7 @@
  * The variant titles name the generated SDK model for each union arm, so keep
  * them stable: they are part of the SDK API surface.
  */
-export type EvalDetail = BooleanDetail | NumericDetail | CallsDetail;
+export type EvalDetail = BooleanDetail | NumericDetail | CallsDetail | InvokedDetail;
 /**
  * How a numeric score is compared to its threshold.
  */
@@ -191,6 +191,27 @@ export interface ExpectExactCalls {
    * The required count (never 0: that is `not_called`).
    */
   times: number;
+}
+/**
+ * The deterministic `invoked` verdict: whether the agent invoked the
+ * skill under test, and everything it did invoke.
+ */
+export interface InvokedDetail {
+  /**
+   * Whether `skill` is among `skills_invoked`.
+   */
+  invoked: boolean;
+  kind: "invoked";
+  /**
+   * The name checked: the skill under test's `SKILL.md` front matter
+   * `name`.
+   */
+  skill: string;
+  /**
+   * Every skill name the run reported invoking, in order of first
+   * invocation.
+   */
+  skills_invoked: string[];
 }
 /**
  * One observed tool call, as recorded by the mock/spy channel: the harness

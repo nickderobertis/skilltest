@@ -16,7 +16,7 @@
  * for each union arm, so keep them stable: they are part of the SDK API
  * surface (the input contract, `schemas/case.schema.json`).
  */
-export type Eval = BooleanEval | NumericEval | CalledEval | NotCalledEval;
+export type Eval = BooleanEval | NumericEval | CalledEval | NotCalledEval | InvokedEval;
 /**
  * How a numeric score is compared to its threshold.
  */
@@ -95,6 +95,16 @@ export interface TestCase {
    * Present for multi-turn cases; absent for single-turn.
    */
   user?: SimulatedUser | null;
+  /**
+   * The folder holding the AGENTS.md and installed skills the agent runs
+   * with, relative to the test-case file (or to the working directory for
+   * `--case-json`). Present for a **selection case**: the agent runs in a
+   * fresh temporary copy of the folder, removed after the run, and is not
+   * handed the skill's instructions — it finds the skills the way its
+   * harness does in any project. `skill` still names the skill under test,
+   * whose `SKILL.md` front matter `name` is what an `invoked` eval checks.
+   */
+  workspace?: string | null;
 }
 /**
  * Assert a plain-English criterion holds (or, with `expected: false`, that
@@ -203,6 +213,19 @@ export interface NotCalledEval {
   where?: {
     [k: string]: FieldPredicate;
   };
+}
+/**
+ * Deterministic: assert the agent invoked the skill under test on its own.
+ * Only valid on a selection case (one with a `workspace`), where the agent is
+ * not handed the skill and must find it. Passes when the skill's `SKILL.md`
+ * front matter `name` is among the skills the run reported invoking.
+ */
+export interface InvokedEval {
+  /**
+   * Optional human label for reports.
+   */
+  name?: string | null;
+  type: "invoked";
 }
 /**
  * One mock or spy declaration — an entry of a test case's `mocks:` block, of

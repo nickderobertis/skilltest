@@ -274,6 +274,38 @@
             "count",
             "expected"
           ]
+        },
+        {
+          "title": "InvokedDetail",
+          "description": "The deterministic `invoked` verdict: whether the agent invoked the\nskill under test, and everything it did invoke.",
+          "type": "object",
+          "properties": {
+            "invoked": {
+              "description": "Whether `skill` is among `skills_invoked`.",
+              "type": "boolean"
+            },
+            "kind": {
+              "type": "string",
+              "const": "invoked"
+            },
+            "skill": {
+              "description": "The name checked: the skill under test's `SKILL.md` front matter\n`name`.",
+              "type": "string"
+            },
+            "skills_invoked": {
+              "description": "Every skill name the run reported invoking, in order of first\ninvocation.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "kind",
+            "skill",
+            "invoked",
+            "skills_invoked"
+          ]
         }
       ]
     },

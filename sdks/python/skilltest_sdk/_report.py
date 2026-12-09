@@ -73,12 +73,29 @@ class CallsDetail(BaseModel):
     kind: Literal["calls"]
 
 
+class InvokedDetail(BaseModel):
+    """
+    The deterministic `invoked` verdict: whether the agent invoked the
+    skill under test, and everything it did invoke.
+    """
+
+    invoked: bool = Field(..., description="Whether `skill` is among `skills_invoked`.")
+    kind: Literal["invoked"]
+    skill: str = Field(
+        ..., description="The name checked: the skill under test's `SKILL.md` front matter\n`name`."
+    )
+    skills_invoked: list[str] = Field(
+        ...,
+        description="Every skill name the run reported invoking, in order of first\ninvocation.",
+    )
+
+
 class EvalOutcome(BaseModel):
     """
     The result of running one eval against a transcript.
     """
 
-    detail: BooleanDetail | NumericDetail | CallsDetail = Field(
+    detail: BooleanDetail | NumericDetail | CallsDetail | InvokedDetail = Field(
         ..., description="Kind-specific verdict detail."
     )
     label: str = Field(..., description="The eval's label (name or criterion).")

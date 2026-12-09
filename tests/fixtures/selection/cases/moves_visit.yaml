@@ -1,0 +1,6 @@
+# A second prompt for the same skill: one small file per request users really type.
+skill: ../workspace/.claude/skills/scheduler
+workspace: ../workspace
+input: "Mrs. Lindqvist needs to reschedule her 3pm to sometime Thursday."
+evals:
+  - type: invoked

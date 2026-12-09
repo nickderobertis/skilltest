@@ -1,0 +1,6 @@
+# Not a selection case (no `workspace`), so `invoked` has nothing to ask: the
+# skill is handed to the agent. Refused as invalid input.
+skill: ./workspace/.claude/skills/scheduler
+input: "Can you book Mr. Okafor in for a check-up?"
+evals:
+  - type: invoked

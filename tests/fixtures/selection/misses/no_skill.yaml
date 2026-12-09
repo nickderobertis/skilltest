@@ -1,0 +1,6 @@
+# The agent answers without invoking any skill, so the invoked eval fails.
+skill: ../workspace/.claude/skills/scheduler
+workspace: ../workspace
+input: "What are the clinic's opening hours?"
+evals:
+  - type: invoked

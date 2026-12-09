@@ -401,3 +401,80 @@ fn respond_spy_only_mocks_block_records_allows() {
     let resp = response(&unmocked.to_string());
     assert!(resp.get("mock_calls").is_none());
 }
+
+/// A scratch workspace whose `AGENTS.md` carries `script`.
+fn workspace(tag: &str, script: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("skilltest-fake-ws-{}-{tag}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("AGENTS.md"), script).unwrap();
+    dir
+}
+
+fn respond_in(workspace: &std::path::Path, prompt: &str) -> String {
+    json!({
+        "op": "respond",
+        "skill": { "name": "s", "path": "/tmp/s", "instructions": "" },
+        "messages": [{ "role": "user", "content": prompt }],
+        "workspace": workspace,
+    })
+    .to_string()
+}
+
+#[test]
+fn respond_in_a_workspace_reports_the_skills_its_agents_md_scripts() {
+    let ws = workspace(
+        "select",
+        "fake-reply: From the workspace\n\
+         <!-- fake-select: book -> scheduler, calendar -->\n\
+         <!-- fake-select: hours -> - -->\n\
+         <!-- fake-select: silent -> ? -->\n",
+    );
+    // The first marker whose keyword the prompt carries wins, case-insensitively.
+    let resp = response(&respond_in(&ws, "Please BOOK a visit"));
+    assert_eq!(resp["message"], "From the workspace");
+    assert_eq!(resp["skills_invoked"], json!(["scheduler", "calendar"]));
+    // `-` reports that no skill was invoked; so does a prompt no marker matches.
+    assert_eq!(
+        response(&respond_in(&ws, "opening hours?"))["skills_invoked"],
+        json!([])
+    );
+    assert_eq!(
+        response(&respond_in(&ws, "unrelated"))["skills_invoked"],
+        json!([])
+    );
+    // `?` reports nothing at all: the key is absent, as from a harness that
+    // does not report invocations.
+    assert!(response(&respond_in(&ws, "stay silent"))
+        .get("skills_invoked")
+        .is_none());
+    // Without a workspace the response never carries the key.
+    let plain = json!({
+        "op": "respond",
+        "skill": { "name": "s", "path": "/tmp/s", "instructions": "fake-reply: hi" },
+        "messages": [],
+    });
+    assert!(response(&plain.to_string()).get("skills_invoked").is_none());
+}
+
+#[test]
+fn respond_in_a_workspace_refuses_a_missing_agents_md_and_a_malformed_marker() {
+    let empty =
+        std::env::temp_dir().join(format!("skilltest-fake-ws-{}-empty", std::process::id()));
+    std::fs::create_dir_all(&empty).unwrap();
+    let out = run(&respond_in(&empty, "hi"));
+    assert!(!out.status.success());
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("needs an AGENTS.md"),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    let ws = workspace("malformed", "fake-select: book scheduler\n");
+    let out = run(&respond_in(&ws, "book"));
+    assert!(!out.status.success());
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("fake-select: <keyword> -> <skills>"),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}

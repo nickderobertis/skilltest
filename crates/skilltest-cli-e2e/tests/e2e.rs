@@ -560,6 +560,7 @@ fn kitchen_sink_golden_matches_rust_construction() {
         name: "kitchen_sink".into(),
         skill: "tests/fixtures/skills/deployer".into(),
         input: "Deploy the app".into(),
+        workspace: None,
         user: Some(SimulatedUser {
             persona: "a terse operator\nsay: Yes, proceed.".into(),
             done_when: Some("the conversation has reached turns>=1".into()),

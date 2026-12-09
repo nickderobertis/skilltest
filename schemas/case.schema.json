@@ -44,6 +44,13 @@
           "type": "null"
         }
       ]
+    },
+    "workspace": {
+      "description": "The folder holding the AGENTS.md and installed skills the agent runs\nwith, relative to the test-case file (or to the working directory for\n`--case-json`). Present for a **selection case**: the agent runs in a\nfresh temporary copy of the folder, removed after the run, and is not\nhanded the skill's instructions — it finds the skills the way its\nharness does in any project. `skill` still names the skill under test,\nwhose `SKILL.md` front matter `name` is what an `invoked` eval checks.",
+      "type": [
+        "string",
+        "null"
+      ]
     }
   },
   "additionalProperties": false,
@@ -266,6 +273,28 @@
           "required": [
             "type",
             "mock"
+          ]
+        },
+        {
+          "title": "InvokedEval",
+          "description": "Deterministic: assert the agent invoked the skill under test on its own.\nOnly valid on a selection case (one with a `workspace`), where the agent is\nnot handed the skill and must find it. Passes when the skill's `SKILL.md`\nfront matter `name` is among the skills the run reported invoking.",
+          "type": "object",
+          "properties": {
+            "name": {
+              "description": "Optional human label for reports.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "type": "string",
+              "const": "invoked"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
           ]
         }
       ]

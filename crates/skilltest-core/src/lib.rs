@@ -26,6 +26,7 @@ pub mod report;
 pub mod runner;
 pub mod skill;
 pub mod testcase;
+mod workspace;
 
 pub use config::{
     ApiJudgeConfig, ApiVendor, CommandConfig, Config, JudgeConfig, OneharnessConfig,
@@ -35,7 +36,7 @@ pub use conversation::{Message, Role, ToolEvent, ToolEventKind, Transcript};
 pub use error::{Error, ProviderErrorKind, Result};
 pub use eval::{
     BooleanEval, CallExpectation, CalledEval, Comparator, Eval, EvalDetail, EvalOutcome,
-    JudgeValue, NotCalledEval, NumericEval,
+    InvokedEval, JudgeValue, NotCalledEval, NumericEval,
 };
 pub use exit::ExitCode;
 pub use mock::{
@@ -48,7 +49,8 @@ pub use protocol::{
 };
 pub use provider::{
     supports_resume, ApiJudgeProvider, AssistantTurn, CommandProvider, JudgeKind, JudgeQuery,
-    JudgeVerdict, OneharnessProvider, Provider, SkillRef, SplitProvider, Usage, UserTurn,
+    JudgeVerdict, OneharnessProvider, Provider, SkillDelivery, SkillRef, SplitProvider, Usage,
+    UserTurn,
 };
 pub use report::{
     CaseRun, ErrorCode, Report, ReportError, StreamLine, Summary, ValidationFinding,

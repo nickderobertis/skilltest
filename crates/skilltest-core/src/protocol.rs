@@ -26,7 +26,8 @@ pub struct SkillPayload<'a> {
     pub name: &'a str,
     /// The skill's directory.
     pub path: &'a str,
-    /// The skill's instructions (the `SKILL.md` body).
+    /// The skill's instructions (the `SKILL.md` body); empty when the request
+    /// carries a `workspace`, where the agent is not handed them.
     pub instructions: &'a str,
 }
 
@@ -63,6 +64,12 @@ pub enum ProviderRequest<'a> {
         /// Present only when the run declares tool mocks or spies.
         #[serde(skip_serializing_if = "Option::is_none")]
         mocks: Option<MocksPayload<'a>>,
+        /// Present only on a selection case: the absolute path of the run's
+        /// private copy of the case's `workspace`. The provider runs the agent
+        /// there and does not supply `skill.instructions`, so the agent finds
+        /// the skills the way its harness does in any project.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        workspace: Option<&'a str>,
     },
     /// Play the simulated user for one turn.
     User {
@@ -115,6 +122,12 @@ pub struct RespondResponse {
     /// and absent otherwise.
     #[serde(default)]
     pub mock_calls: Option<Vec<MockCall>>,
+    /// The skills the agent invoked this turn, each by the `name` its
+    /// `SKILL.md` front matter declares; `[]` when it invoked none. Absent or
+    /// `null` means the provider does not report invocations, and a case's
+    /// `invoked` eval then ends the run as a provider error.
+    #[serde(default)]
+    pub skills_invoked: Option<Vec<String>>,
 }
 
 /// The response to a `user` request.

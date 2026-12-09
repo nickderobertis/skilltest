@@ -186,6 +186,17 @@
           ],
           "default": null
         },
+        "skills_invoked": {
+          "description": "The skills the agent invoked this turn, each by the `name` its\n`SKILL.md` front matter declares; `[]` when it invoked none. Absent or\n`null` means the provider does not report invocations, and a case's\n`invoked` eval then ends the run as a provider error.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "default": null,
+          "items": {
+            "type": "string"
+          }
+        },
         "usage": {
           "description": "Token/cost usage for this call, each field individually optional.",
           "anyOf": [

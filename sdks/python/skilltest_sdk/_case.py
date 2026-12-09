@@ -56,6 +56,21 @@ class NumericEval(BaseModel):
     type: Literal["numeric"]
 
 
+class InvokedEval(BaseModel):
+    """
+    Deterministic: assert the agent invoked the skill under test on its own.
+    Only valid on a selection case (one with a `workspace`), where the agent is
+    not handed the skill and must find it. Passes when the skill's `SKILL.md`
+    front matter `name` is among the skills the run reported invoking.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    name: str | None = Field(None, description="Optional human label for reports.")
+    type: Literal["invoked"]
+
+
 class FieldPredicateSpec(BaseModel):
     """
     The explicit form of a [`FieldPredicate`]; every given key must hold.
@@ -226,7 +241,7 @@ class TestCase(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    evals: list[BooleanEval | NumericEval | CalledEval | NotCalledEval] = Field(
+    evals: list[BooleanEval | NumericEval | CalledEval | NotCalledEval | InvokedEval] = Field(
         ..., description="The evals that decide whether this case passes. Must be non-empty."
     )
     input: str = Field(
@@ -248,4 +263,8 @@ class TestCase(BaseModel):
     )
     user: SimulatedUser | None = Field(
         None, description="Present for multi-turn cases; absent for single-turn."
+    )
+    workspace: str | None = Field(
+        None,
+        description="The folder holding the AGENTS.md and installed skills the agent runs\nwith, relative to the test-case file (or to the working directory for\n`--case-json`). Present for a **selection case**: the agent runs in a\nfresh temporary copy of the folder, removed after the run, and is not\nhanded the skill's instructions — it finds the skills the way its\nharness does in any project. `skill` still names the skill under test,\nwhose `SKILL.md` front matter `name` is what an `invoked` eval checks.",
     )

@@ -51,6 +51,13 @@
               "$ref": "#/definitions/SkillPayload"
             }
           ]
+        },
+        "workspace": {
+          "description": "Present only on a selection case: the absolute path of the run's\nprivate copy of the case's `workspace`. The provider runs the agent\nthere and does not supply `skill.instructions`, so the agent finds\nthe skills the way its harness does in any project.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
@@ -218,7 +225,7 @@
       "type": "object",
       "properties": {
         "instructions": {
-          "description": "The skill's instructions (the `SKILL.md` body).",
+          "description": "The skill's instructions (the `SKILL.md` body); empty when the request\ncarries a `workspace`, where the agent is not handed them.",
           "type": "string"
         },
         "name": {

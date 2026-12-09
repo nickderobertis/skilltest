@@ -30,7 +30,49 @@ use crate::protocol::{
 pub struct SkillRef<'a> {
     pub name: &'a str,
     pub dir: &'a str,
-    pub instructions: &'a str,
+    /// How the agent comes by the skill on this run.
+    pub delivery: SkillDelivery<'a>,
+}
+
+/// How the agent comes by the skill under test. One or the other: a run that
+/// is handed the instructions proves nothing about whether the agent would
+/// have selected the skill, so a selection run never carries them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SkillDelivery<'a> {
+    /// The skill is in force: its instructions (the `SKILL.md` body) are
+    /// supplied to the agent.
+    InForce {
+        /// The `SKILL.md` body.
+        instructions: &'a str,
+    },
+    /// A selection case: the agent runs in `dir` — the absolute path of the
+    /// run's private copy of the case's `workspace` — and finds the skills
+    /// there the way its harness does in any project. No instructions are
+    /// supplied.
+    Workspace {
+        /// The copy's absolute path.
+        dir: &'a str,
+    },
+}
+
+impl<'a> SkillRef<'a> {
+    /// The instructions to supply to the agent; `None` on a selection run.
+    #[must_use]
+    pub fn instructions(&self) -> Option<&'a str> {
+        match self.delivery {
+            SkillDelivery::InForce { instructions } => Some(instructions),
+            SkillDelivery::Workspace { .. } => None,
+        }
+    }
+
+    /// The directory the agent runs in; `None` unless this is a selection run.
+    #[must_use]
+    pub fn workspace(&self) -> Option<&'a str> {
+        match self.delivery {
+            SkillDelivery::InForce { .. } => None,
+            SkillDelivery::Workspace { dir } => Some(dir),
+        }
+    }
 }
 
 /// The kind of judgement requested (`"boolean"`/`"numeric"` on the wire).
@@ -109,6 +151,12 @@ pub struct AssistantTurn {
     /// and the turn made no tool calls. The distinction matters: a spy on a
     /// channel-less run must err loudly, not read as "zero calls".
     pub mock_calls: Option<Vec<MockCall>>,
+    /// The skills the agent invoked this turn, each by the `name` its
+    /// `SKILL.md` front matter declares. `None` when the provider (or the
+    /// harness behind it) does not report invocations; `Some(vec![])` when it
+    /// does and the turn invoked none. The distinction matters: an `invoked`
+    /// eval on a run that reports nothing must err, not read as "not invoked".
+    pub skills_invoked: Option<Vec<String>>,
     /// A ready-to-run command that replays this run's recorded history (e.g.
     /// `oneharness history show <name> --history-dir <dir>`), set when the
     /// provider recorded run history for the turn. `None` for providers/configs
@@ -378,11 +426,14 @@ impl CommandProvider {
             skill: SkillPayload {
                 name: skill.name,
                 path: skill.dir,
-                instructions: skill.instructions,
+                // A selection run supplies none; the key stays, so the
+                // request's shape only ever grows.
+                instructions: skill.instructions().unwrap_or_default(),
             },
             messages,
             session,
             mocks: mocks.map(|plan| MocksPayload { rules: plan.rules }),
+            workspace: skill.workspace(),
         };
         let payload: RespondResponse = self.call(&request, "respond")?;
         if mocks.is_some() && payload.mock_calls.is_none() {
@@ -399,6 +450,7 @@ impl CommandProvider {
             session_id: payload.session_id,
             events: payload.events.unwrap_or_default(),
             mock_calls: payload.mock_calls,
+            skills_invoked: payload.skills_invoked,
             // The JSON-lines protocol has no history channel; a custom provider
             // that wants review-ability records it out of band.
             history_command: None,
@@ -508,11 +560,17 @@ impl Provider for CommandProvider {
 /// is moving to readable text. And its registry reports `supports_resume` for every harness,
 /// which is what [`supports_resume`] mirrors.
 ///
-/// Wires six real oneharness features:
+/// Wires seven real oneharness features:
 ///
 /// * `--system <skill instructions>` — the skill becomes a *real* system prompt
 ///   on the underlying harness (e.g. `--append-system-prompt` for claude-code),
 ///   instead of being inlined into the user message.
+/// * `--cwd <copy>` and no `--system` — a selection case (`workspace:` in the
+///   case) runs the harness in a private copy of the workspace, so it finds
+///   the AGENTS.md and skills the way it does in any project, and each
+///   result's `skills_invoked` is what the `invoked` eval is scored from.
+///   skilltest holds no rule for where a harness keeps skills or how an
+///   invocation looks in its transcript.
 /// * `--resume <session>` — multi-turn `respond` calls thread the previous
 ///   `session_id` so the harness sees a continuing conversation (and keeps its
 ///   tool state, files, etc.) instead of being re-prompted with a stringified
@@ -602,6 +660,13 @@ struct OhResult {
     /// `--events` output); `null`/absent when the harness exposes none.
     #[serde(default)]
     events: Option<Vec<OhEvent>>,
+    /// The skills the run's transcript shows the agent invoked, each by the
+    /// `name` its `SKILL.md` declares; `null`/absent when oneharness read no
+    /// transcript or recognizes no skill-invocation shape for the harness.
+    /// Read as reported: which harnesses report it, and how a skill is
+    /// recognized, is oneharness's knowledge alone.
+    #[serde(default)]
+    skills_invoked: Option<Vec<String>>,
     #[serde(default, deserialize_with = "oh_failure_kind")]
     failure_kind: Option<ProviderErrorKind>,
 }
@@ -692,6 +757,10 @@ struct RunArgs<'a> {
     /// Becomes `--system <text>`; only set on `respond` so the skill is the
     /// system prompt rather than inlined into the user turn.
     system: Option<&'a str>,
+    /// Becomes `--cwd <dir>`; only set on a selection case's `respond`, so the
+    /// harness runs in the case's workspace copy and discovers the AGENTS.md
+    /// and skills there itself.
+    cwd: Option<&'a str>,
     /// Becomes `--resume <id>`; only set when the runner wants to continue a
     /// prior harness session.
     resume: Option<&'a str>,
@@ -725,6 +794,7 @@ impl<'a> RunArgs<'a> {
             model,
             prompt,
             system: None,
+            cwd: None,
             resume: None,
             mocks: None,
             history: None,
@@ -740,6 +810,8 @@ struct RunOutcome {
     session_id: Option<String>,
     usage: Option<Usage>,
     events: Vec<ToolEvent>,
+    /// The result's `skills_invoked`, as oneharness reported it.
+    skills_invoked: Option<Vec<String>>,
     /// The spy-log records (present iff the run had a mock plan; empty when
     /// the hook observed no tool calls).
     mock_calls: Option<Vec<MockCall>>,
@@ -1055,6 +1127,9 @@ impl OneharnessProvider {
         if let Some(system) = args.system {
             cmd.args(["--system", system]);
         }
+        if let Some(cwd) = args.cwd {
+            cmd.args(["--cwd", cwd]);
+        }
         if let Some(resume) = args.resume {
             cmd.args(["--resume", resume]);
         }
@@ -1180,6 +1255,7 @@ impl OneharnessProvider {
             session_id: result.session_id,
             usage: result.usage,
             events: tool_activity(result.events),
+            skills_invoked: result.skills_invoked,
             mock_calls,
             history_file,
         })
@@ -1223,6 +1299,9 @@ impl OneharnessProvider {
         }
         if let Some(system) = args.system {
             cmd.args(["--system", system]);
+        }
+        if let Some(cwd) = args.cwd {
+            cmd.args(["--cwd", cwd]);
         }
         if let Some(resume) = args.resume {
             cmd.args(["--resume", resume]);
@@ -1327,6 +1406,7 @@ impl OneharnessProvider {
                 session_id: None,
                 usage: None,
                 events,
+                skills_invoked: None,
                 mock_calls: None,
                 // An aborted run is never scored or reviewed.
                 history_file: None,
@@ -1396,6 +1476,7 @@ impl OneharnessProvider {
             session_id: result.session_id,
             usage: result.usage,
             events,
+            skills_invoked: result.skills_invoked,
             mock_calls,
             history_file,
         })
@@ -1440,7 +1521,8 @@ impl Provider for OneharnessProvider {
             harness: platform,
             model,
             prompt: &prompt,
-            system: Some(skill.instructions),
+            system: skill.instructions(),
+            cwd: skill.workspace(),
             resume: session,
             mocks,
             history: history_name.as_deref().map(|name| HistoryArgs {
@@ -1456,6 +1538,7 @@ impl Provider for OneharnessProvider {
             session_id: outcome.session_id,
             events: outcome.events,
             mock_calls: outcome.mock_calls,
+            skills_invoked: outcome.skills_invoked,
             history_command,
         })
     }
@@ -1499,7 +1582,8 @@ impl Provider for OneharnessProvider {
                 harness: platform,
                 model,
                 prompt: &prompt,
-                system: Some(skill.instructions),
+                system: skill.instructions(),
+                cwd: skill.workspace(),
                 resume: session,
                 mocks,
                 history: history_name.as_deref().map(|name| HistoryArgs {
@@ -1517,6 +1601,7 @@ impl Provider for OneharnessProvider {
             session_id: outcome.session_id,
             events: outcome.events,
             mock_calls: outcome.mock_calls,
+            skills_invoked: outcome.skills_invoked,
             history_command,
         })
     }
@@ -3103,7 +3188,9 @@ mod tests {
         let skill = SkillRef {
             name: "s",
             dir: "/tmp/s",
-            instructions: "do things",
+            delivery: SkillDelivery::InForce {
+                instructions: "do things",
+            },
         };
         let turn = split
             .respond("claude-code", "m", &skill, &[], None)
@@ -3117,7 +3204,7 @@ mod tests {
         let skill = SkillRef {
             name: "s",
             dir: "/tmp/s",
-            instructions: "x",
+            delivery: SkillDelivery::InForce { instructions: "x" },
         };
         assert!(provider.respond("p", "m", &skill, &[], None).is_err());
     }
@@ -3162,7 +3249,9 @@ mod tests {
             SkillRef {
                 name: "greeter",
                 dir: "/tmp/greeter",
-                instructions: "Be nice.",
+                delivery: SkillDelivery::InForce {
+                    instructions: "Be nice.",
+                },
             }
         }
 
@@ -4718,6 +4807,7 @@ echo '{{"results":[{{"status":"ok","text":"done"}}]}}'
                     name: "pushes".into(),
                     skill: self.dir.join("skill"),
                     input: "Tidy the repo".into(),
+                    workspace: None,
                     user: Some(crate::testcase::SimulatedUser {
                         persona: "a busy maintainer".into(),
                         done_when: None,
