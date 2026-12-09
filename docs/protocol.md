@@ -7,7 +7,7 @@ provider backends.
 
 ## 1. The oneharness provider (default)
 
-[`oneharness`](https://github.com/nickderobertis/oneharness) (v0.34.0) is a
+[`oneharness`](https://github.com/nickderobertis/oneharness) (v0.35.0) is a
 prompt→text runner over many agentic harnesses (Claude Code, Codex, OpenCode,
 Cursor, …). skilltest's `OneharnessProvider` wires six real oneharness features
 into the runner:
@@ -16,7 +16,7 @@ into the runner:
   prompt (e.g. `--append-system-prompt` for claude-code), not inlined into the
   user turn.
 - **`--resume <session>`** — for harnesses that support session continuation
-  (every harness in the v0.34 registry; see `oneharness list` and
+  (every harness in the v0.35 registry; see `oneharness list` and
   `supports_resume`), the runner threads the `session_id` returned on each turn
   into the next `respond` call, so the harness sees a real continuing
   conversation and keeps its tool state. A harness that reports no `session_id`
