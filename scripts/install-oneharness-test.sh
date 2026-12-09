@@ -78,10 +78,10 @@ case "$1" in -s) echo "${HOST_OS:-Linux}" ;; -m) echo "${HOST_ARCH:-x86_64}" ;; 
 DOUBLE
 chmod +x "$work/bin/gh" "$work/bin/uname" || setup_failed "the doubles"
 
-run() { # run <dest> [args…] — the installer with the doubles first on PATH
+run() { # run <dest> [args…] — the installer with the doubles first on PATH, $FAILING_TOOLS before them
   local dest="$1"
   shift
-  PATH="$work/bin:$PATH" ONEHARNESS_INSTALL_DIR="$dest" bash "$script" "$@" 2>&1
+  PATH="${FAILING_TOOLS:+$FAILING_TOOLS:}$work/bin:$PATH" ONEHARNESS_INSTALL_DIR="$dest" bash "$script" "$@" 2>&1
 }
 refused() { # refused <case> <needle> <dest> [args…]
   local name="$1" needle="$2" dest="$3" out status=0
@@ -103,7 +103,12 @@ CHECKSUM=corrupt refused "a checksum mismatch" "checksum mismatch" "$work/bad-su
 CHECKSUM=empty refused "an empty checksum file" "oneharness-v1.2.3-x86_64-unknown-linux-gnu.sha256 from nickderobertis/oneharness@v1.2.3 is empty or unreadable; re-run to download it again" "$work/empty-sum" v1.2.3
 ARCHIVE=garbage refused "an archive that cannot be unpacked" "could not unpack oneharness-v1.2.3-x86_64-unknown-linux-gnu.tar.gz; check free space in" "$work/garbage-dest" v1.2.3
 ARCHIVE=nobinary refused "an archive holding no binary" "oneharness-v1.2.3-x86_64-unknown-linux-gnu.tar.gz holds no oneharness binary; report the release at https://github.com/nickderobertis/oneharness/issues" "$work/nobinary-dest" v1.2.3
-TMPDIR="$work/no-such-tmp" refused "a scratch directory that cannot be created" "could not create a scratch directory; check that \$TMPDIR (or /tmp) is writable" "$work/no-scratch" v1.2.3
+# A failing mktemp, because macOS's falls back to its per-user directory when
+# $TMPDIR names a missing one.
+mkdir -p "$work/mktemp-fails" || setup_failed "the failing mktemp directory"
+printf '#!/bin/sh\nexit 1\n' >"$work/mktemp-fails/mktemp" || setup_failed "the failing mktemp double"
+chmod +x "$work/mktemp-fails/mktemp" || setup_failed "the failing mktemp double"
+FAILING_TOOLS="$work/mktemp-fails" refused "a scratch directory that cannot be created" "could not create a scratch directory; check that \$TMPDIR (or /tmp) is writable" "$work/no-scratch" v1.2.3
 # A directory already sitting where the binary goes cannot be replaced by it.
 mkdir -p "$work/occupied/oneharness/oneharness" || setup_failed "the occupied install path"
 status=0

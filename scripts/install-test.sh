@@ -312,7 +312,11 @@ printf '{\n  "name": "x"\n}\n' >"$work/latest.json" || fail "could not write $wo
 expect_refusal "a latest release without a tag_name" "could not determine the latest release from https://api.github.com/repos/nickderobertis/skilltest/releases/latest; set SKILLTEST_VERSION" "$bin:$PATH"
 unset tag
 
-# A scratch directory that cannot be created.
-expect_refusal "an unusable \$TMPDIR" "could not create a scratch directory; check that \$TMPDIR (or /tmp) is writable" "$bin:$PATH" TMPDIR="$work/no-such-tmp"
+# A scratch directory that cannot be created: a failing mktemp, because macOS's
+# falls back to its per-user directory when $TMPDIR names a missing one.
+mkdir -p "$work/mktemp-fails" || fail "could not create $work/mktemp-fails; check that $work is writable"
+printf '#!/bin/sh\nexit 1\n' >"$work/mktemp-fails/mktemp" || fail "could not write the failing mktemp double; check that $work is writable"
+chmod +x "$work/mktemp-fails/mktemp" || fail "could not make the mktemp double executable; check that $work honors chmod"
+expect_refusal "a host whose mktemp fails" "could not create a scratch directory; check that \$TMPDIR (or /tmp) is writable" "$work/mktemp-fails:$bin:$PATH"
 
 echo "install-test: install.sh installs on Linux and Apple Silicon macOS from either checksum name or the latest release, in one line; refuses a version or fetched tag that is not a release tag before downloading, a missing, wrong or uncomputable checksum, a host without a download tool, an archive, scratch or install directory it cannot use, and Intel macOS"
