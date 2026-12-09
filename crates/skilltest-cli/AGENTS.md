@@ -27,7 +27,9 @@ the deterministic reference provider the e2e suites drive.
 - `run --set` and derived config environment leaves delegate to the core
   resolver; adapters must not become a second resolution authority.
 - Library errors become exit codes **here**, never in the core: 0 success, 1 a
-  case/skill failed, 2 bad input, 3 provider failure (`skilltest_core::ExitCode`).
+  case/skill failed, 2 bad input or usage (a bare `skilltest` included: only
+  `--help`/`--version` are a success that runs nothing), 3 provider failure
+  (`skilltest_core::ExitCode`).
   On failure, print the exact problem plus a suggested action on stderr; with
   `--format json`, emit the structured `ReportError` (classified
   `ProviderErrorKind`) so SDKs branch on a typed `kind`, not stderr text.

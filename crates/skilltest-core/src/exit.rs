@@ -13,8 +13,9 @@ pub enum ExitCode {
     /// The run completed but at least one test case failed its evals, or a
     /// skill failed validation. The tool worked; the thing under test did not.
     TestFailure = 1,
-    /// Bad usage or bad input: malformed config, malformed test-case YAML, a
-    /// missing file. The user must fix the input.
+    /// Bad usage or bad input: an invocation that names no subcommand or does
+    /// not parse, malformed config, malformed test-case YAML, a missing file.
+    /// The user must fix the input.
     UsageError = 2,
     /// The provider command failed: not found, crashed, or returned output that
     /// did not satisfy the protocol. The environment must be fixed.

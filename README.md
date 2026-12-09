@@ -219,8 +219,9 @@ skilltest validate skills/             # a folder of skills
 Scaffold a new project: `skilltest init [DIR]` writes a `skilltest.yaml`, an
 example skill, and an example case (refusing to overwrite existing files).
 
-Exit codes: `0` all passed · `1` a case/skill failed · `2` bad input ·
-`3` provider failure.
+Exit codes: `0` all passed · `1` a case/skill failed · `2` bad input or bad
+usage, including `skilltest` with no subcommand (it prints the help to stderr) ·
+`3` provider failure. `--help` and `--version` exit `0`.
 
 ## Use from your language and test runner
 

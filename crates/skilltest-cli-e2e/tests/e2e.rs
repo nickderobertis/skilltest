@@ -832,6 +832,19 @@ fn help_exits_zero() {
     assert!(stdout.contains("validate"));
 }
 
+#[test]
+fn a_bare_invocation_is_a_usage_error_that_prints_the_help() {
+    // No subcommand is a missing argument, not a request for help: the help
+    // goes to stderr and the exit code says the invocation did nothing, so a
+    // script that drops its arguments cannot read the run as a success.
+    let out = Command::new(skilltest()).output().expect("executes");
+    assert_eq!(out.status.code(), Some(2));
+    assert!(out.stdout.is_empty(), "stdout: {:?}", out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("Usage: skilltest"), "stderr: {stderr}");
+    assert!(stderr.contains("validate"), "stderr: {stderr}");
+}
+
 /// An empty temp directory for a test, keyed by this process and `tag`: any
 /// contents a previous call left there are removed, so give each test its own tag.
 fn fresh_dir(tag: &str) -> PathBuf {
