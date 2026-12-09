@@ -68,7 +68,9 @@ failures and exits non-zero — not just that the happy path works.
 always replies "pong" and an `echo-ok` two-turn skill — kept *separate* from
 `fixtures/cases/` so the deterministic directory-run test still sees exactly the
 fake-provider cases. They are near-deterministic on purpose so a real judge has an
-unambiguous verdict.
+unambiguous verdict. `live/selection/` is the live selection case: a workspace
+whose two skills have descriptions that do not overlap, so one prompt has one
+right pick (`CLAUDE.md` there links to `AGENTS.md`, the file Claude Code reads).
 
 Only two kinds of suite may be `#[ignore]` (never to speed up the gate — split
 genuinely slow journeys into a target CI still runs instead): the live projects'

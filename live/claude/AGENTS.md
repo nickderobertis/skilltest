@@ -8,8 +8,9 @@ and a real claude-code, with real model calls (money, network, non-determinism).
 
 - **What it proves.** The `OneharnessProvider` path end to end: `--system` skill
   delivery, `--resume` multi-turn against the real session, boolean + numeric
-  judging, the simulated-user loop, and normalized tool events — on the
-  near-deterministic fixtures in `tests/fixtures/live/`.
+  judging, the simulated-user loop, normalized tool events, and a selection
+  case (`--cwd` at a workspace copy, the real transcript's `skills_invoked`) —
+  on the near-deterministic fixtures in `tests/fixtures/live/`.
 - **Depends on.** `skilltest-cli` (its `live` target builds it first) and
   `skilltest-core`. Nothing may depend on a live project.
 - **Run.** `just test-live` (`nx run skilltest-live-claude:live`); needs
