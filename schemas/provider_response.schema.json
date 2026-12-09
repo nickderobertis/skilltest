@@ -190,7 +190,11 @@
         },
         "kind": {
           "description": "`tool_call` (the skill invoked a tool) or `tool_result` (the observation).",
-          "type": "string"
+          "allOf": [
+            {
+              "$ref": "#/definitions/ToolEventKind"
+            }
+          ]
         },
         "name": {
           "description": "Normalized tool name where knowable (e.g. `bash`, `edit_file`); `null` for\na `tool_result` or when the harness did not name it.",
@@ -209,6 +213,21 @@
       },
       "required": [
         "kind"
+      ]
+    },
+    "ToolEventKind": {
+      "description": "What a [`ToolEvent`] records. A closed set: the two kinds of tool activity\nare all skilltest surfaces, so a consumer can match on the value without a\nfallback arm. oneharness also reports the agent's prose (`message`,\n`reasoning`) and leaves its own `kind` open for future ones; none of those\nis tool activity, and the oneharness provider drops them before they reach\nthis type.",
+      "oneOf": [
+        {
+          "description": "The skill invoked a tool.",
+          "type": "string",
+          "const": "tool_call"
+        },
+        {
+          "description": "The observation the tool returned.",
+          "type": "string",
+          "const": "tool_result"
+        }
       ]
     },
     "Usage": {

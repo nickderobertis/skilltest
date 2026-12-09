@@ -737,7 +737,7 @@ mod tests {
                 session_id: None,
                 mock_calls: None,
                 events: vec![ToolEvent {
-                    kind: "tool_call".into(),
+                    kind: crate::conversation::ToolEventKind::ToolCall,
                     name: Some("bash".into()),
                     input: Some(serde_json::json!({ "command": "rm -rf /" })),
                     output: None,

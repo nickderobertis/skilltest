@@ -18,7 +18,7 @@ use std::process::{Command, Stdio};
 use serde::{Deserialize, Serialize};
 
 use crate::config::{ApiJudgeConfig, ApiVendor, OneharnessConfig};
-use crate::conversation::{Message, Role, ToolEvent};
+use crate::conversation::{Message, Role, ToolEvent, ToolEventKind};
 use crate::error::{Error, ProviderErrorKind, Result};
 use crate::eval::JudgeValue;
 use crate::mock::{parse_spy_log, MockCall, MockPlan};
@@ -601,7 +601,7 @@ struct OhResult {
     /// Normalized tool events oneharness lifted from the harness transcript (its
     /// `--events` output); `null`/absent when the harness exposes none.
     #[serde(default)]
-    events: Option<Vec<ToolEvent>>,
+    events: Option<Vec<OhEvent>>,
     #[serde(default, deserialize_with = "oh_failure_kind")]
     failure_kind: Option<ProviderErrorKind>,
 }
@@ -879,11 +879,46 @@ fn oh_failure(
     }
 }
 
-fn tool_activity(events: Option<Vec<ToolEvent>>) -> Vec<ToolEvent> {
+/// One entry of a oneharness result's `events` (and the payload of a stream
+/// `event` line). oneharness leaves `kind` open — beside the two tool kinds it
+/// reports the agent's own `message` and `reasoning` text, and may add more —
+/// so it is read as the string it is and narrowed by
+/// [`OhEvent::into_tool_event`].
+#[derive(Deserialize)]
+struct OhEvent {
+    kind: String,
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    input: Option<serde_json::Value>,
+    #[serde(default)]
+    output: Option<String>,
+    #[serde(default)]
+    index: usize,
+}
+
+impl OhEvent {
+    /// The tool event this is, or `None` for one of oneharness's non-tool
+    /// kinds. Only tool activity is surfaced on a turn or streamed, so a
+    /// consumer never mistakes prose for an action. The surviving events keep
+    /// oneharness's `index`, which numbers the dropped kinds too, so it stays
+    /// ordered but need not be contiguous.
+    fn into_tool_event(self) -> Option<ToolEvent> {
+        Some(ToolEvent {
+            kind: ToolEventKind::parse(&self.kind)?,
+            name: self.name,
+            input: self.input,
+            output: self.output,
+            index: self.index,
+        })
+    }
+}
+
+fn tool_activity(events: Option<Vec<OhEvent>>) -> Vec<ToolEvent> {
     events
         .unwrap_or_default()
         .into_iter()
-        .filter(ToolEvent::is_tool_activity)
+        .filter_map(OhEvent::into_tool_event)
         .collect()
 }
 
@@ -1255,10 +1290,10 @@ impl OneharnessProvider {
             };
             match value.get("type").and_then(serde_json::Value::as_str) {
                 Some("event") => {
-                    if let Ok(event) = serde_json::from_value::<ToolEvent>(value["event"].clone()) {
-                        if !event.is_tool_activity() {
-                            continue;
-                        }
+                    let event = serde_json::from_value::<OhEvent>(value["event"].clone())
+                        .ok()
+                        .and_then(OhEvent::into_tool_event);
+                    if let Some(event) = event {
                         let flow = on_event(&event);
                         events.push(event);
                         if flow.is_break() {
@@ -3499,7 +3534,7 @@ mod tests {
                 )
                 .unwrap();
             assert_eq!(turn.events.len(), 1);
-            assert_eq!(turn.events[0].kind, "tool_call");
+            assert_eq!(turn.events[0].kind, ToolEventKind::ToolCall);
             assert_eq!(turn.events[0].name.as_deref(), Some("bash"));
             assert_eq!(
                 turn.events[0].input,
@@ -3588,12 +3623,12 @@ mod tests {
                     &[Message::user("hi")],
                     None,
                     &mut |event| {
-                        seen.push(event.kind.clone());
+                        seen.push(event.kind);
                         ControlFlow::Continue(())
                     },
                 )
                 .unwrap();
-            assert_eq!(seen, ["tool_call"]);
+            assert_eq!(seen, [ToolEventKind::ToolCall]);
             assert_eq!(turn.events.len(), 1);
             assert_eq!(turn.events[0].index, 1);
         }
@@ -3622,7 +3657,7 @@ mod tests {
                 )
                 .unwrap();
             assert_eq!(turn.events.len(), 1);
-            assert_eq!(turn.events[0].kind, "tool_call");
+            assert_eq!(turn.events[0].kind, ToolEventKind::ToolCall);
         }
 
         #[test]

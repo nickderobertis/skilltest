@@ -94,6 +94,36 @@ class MockCall(BaseModel):
     )
 
 
+class Usage(BaseModel):
+    """
+    Token / cost usage for one provider call.
+
+    Each field is independently optional because not every harness reports every
+    signal (cost is commonly absent on subscription auth; some harnesses report
+    no usage at all). The whole struct is `Option<Usage>` on a turn — `None`
+    means "no signal," not "zero."
+    """
+
+    cost_usd: float | None = None
+    input_tokens: int | None = Field(None, ge=0)
+    output_tokens: int | None = Field(None, ge=0)
+
+
+class Summary(BaseModel):
+    """
+    Aggregate pass/fail counts for a report.
+    """
+
+    cases: int = Field(..., description="Distinct test cases represented.", ge=0)
+    failed: int = Field(..., description="Runs that failed.", ge=0)
+    passed: int = Field(..., description="Runs that passed.", ge=0)
+    runs: int = Field(..., description="Total (case × platform × model) runs.", ge=0)
+    usage: Usage | None = Field(
+        None,
+        description="Aggregated token/cost usage across every run in the report. Omitted\nwhen no run reported usage.",
+    )
+
+
 class ToolEvent(BaseModel):
     """
     One normalized tool-call / action event the skill took during a turn, lifted
@@ -116,7 +146,7 @@ class ToolEvent(BaseModel):
         None,
         description="Structured tool arguments (the command, the file path); `null` when none.",
     )
-    kind: str = Field(
+    kind: Literal["tool_call", "tool_result"] = Field(
         ...,
         description="`tool_call` (the skill invoked a tool) or `tool_result` (the observation).",
     )
@@ -127,21 +157,6 @@ class ToolEvent(BaseModel):
     output: str | None = Field(
         None, description="The result/observation text, when the transcript exposed it."
     )
-
-
-class Usage(BaseModel):
-    """
-    Token / cost usage for one provider call.
-
-    Each field is independently optional because not every harness reports every
-    signal (cost is commonly absent on subscription auth; some harnesses report
-    no usage at all). The whole struct is `Option<Usage>` on a turn — `None`
-    means "no signal," not "zero."
-    """
-
-    cost_usd: float | None = None
-    input_tokens: int | None = Field(None, ge=0)
-    output_tokens: int | None = Field(None, ge=0)
 
 
 class Message(BaseModel):
@@ -155,21 +170,6 @@ class Message(BaseModel):
         description="The normalized tool events the skill took producing this turn (assistant\nturns only, and only when the harness exposed a tool transcript via\noneharness `--events`). Empty otherwise. Surfaced for post-hoc analysis\nand streamed live for short-circuiting.",
     )
     role: Literal["user", "assistant", "system"] = Field(..., description="Who produced a message.")
-
-
-class Summary(BaseModel):
-    """
-    Aggregate pass/fail counts for a report.
-    """
-
-    cases: int = Field(..., description="Distinct test cases represented.", ge=0)
-    failed: int = Field(..., description="Runs that failed.", ge=0)
-    passed: int = Field(..., description="Runs that passed.", ge=0)
-    runs: int = Field(..., description="Total (case × platform × model) runs.", ge=0)
-    usage: Usage | None = Field(
-        None,
-        description="Aggregated token/cost usage across every run in the report. Omitted\nwhen no run reported usage.",
-    )
 
 
 class Transcript(BaseModel):

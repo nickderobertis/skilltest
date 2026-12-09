@@ -351,7 +351,8 @@ on subscription auth.
 
 Each assistant `Message` carries an **`events`** array: the normalized tool
 events the skill took producing that turn (`kind` is `tool_call` or
-`tool_result`; `name` is the normalized tool where knowable; `input` is the
+`tool_result`, a closed set — the agent's own prose and reasoning, which
+oneharness also reports, are never surfaced here; `name` is the normalized tool where knowable; `input` is the
 structured, tool-shaped args; `output` is the observation when exposed; `index`
 is the position in the turn). It is lifted from oneharness's `--events` output,
 so consumers can assert on *what the skill did* — shell commands, file edits,

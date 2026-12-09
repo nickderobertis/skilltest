@@ -23,6 +23,15 @@ export type StreamEventLine = StreamEvent & {
   type: "event";
 };
 /**
+ * What a [`ToolEvent`] records. A closed set: the two kinds of tool activity
+ * are all skilltest surfaces, so a consumer can match on the value without a
+ * fallback arm. oneharness also reports the agent's prose (`message`,
+ * `reasoning`) and leaves its own `kind` open for future ones; none of those
+ * is tool activity, and the oneharness provider drops them before they reach
+ * this type.
+ */
+export type ToolEventKind = "tool_call" | "tool_result";
+/**
  * The kind-specific detail of an eval outcome, for reporting.
  *
  * The variant titles name the generated SDK model for each union arm, so keep
@@ -114,7 +123,7 @@ export interface ToolEvent {
   /**
    * `tool_call` (the skill invoked a tool) or `tool_result` (the observation).
    */
-  kind: string;
+  kind: ToolEventKind;
   /**
    * Normalized tool name where knowable (e.g. `bash`, `edit_file`); `null` for
    * a `tool_result` or when the harness did not name it.

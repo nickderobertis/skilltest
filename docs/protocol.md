@@ -162,7 +162,9 @@ response: `{"message": "...", "done": false}`, plus optional `usage`
 `session_id` (which the runner will pass back as `session` next turn), and
 `events` — an optional array of normalized tool events (`{kind, name, input,
 output, index}`, parallel to oneharness's) the runner attaches to the assistant
-turn so consumers can inspect what the provider did.
+turn so consumers can inspect what the provider did. `kind` is a closed set,
+`tool_call` or `tool_result`: a response carrying any other value is a
+**provider error** naming the field.
 
 When the run declares tool mocks/spies, the `respond` request additionally
 carries a **`mocks`** block: `{"mocks": {"rules": <ruleset|null>}}`, where
