@@ -313,6 +313,30 @@ test("a git_only crate the last release tag lacks is released with the rest", (t
   assert.equal(copy.git("diff"), before);
 });
 
+// The run that merges a release pull request cuts its tag through GitHub's API after the
+// checkout, then prepares the next version: it once failed `tag v0.14.0 is not in this clone`.
+test("the last release's tag, pushed to origin after the clone was checked out, is fetched", (t) => {
+  const copy = releasedCopy(t);
+  const tag = `v${copy.version}`;
+  const origin = mkdtempSync(join(scratch, "release-version-origin-"));
+  t.after(() => rmSync(origin, { recursive: true, force: true }));
+  execFileSync("git", ["init", "--quiet", "--bare", origin]);
+  copy.git("remote", "add", "origin", origin);
+  copy.git("tag", "--delete", tag);
+  copy.change("fix(core): a change that warrants a patch release");
+  copy.git("push", "--quiet", "origin", "main");
+  // What `release-plz release` does on the forge: the tag lands on origin alone.
+  execFileSync("git", ["tag", tag, "main~1"], { cwd: origin });
+
+  const result = copy.prepare();
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(
+    result.stdout,
+    `prepare-release-version: every manifest moved from ${copy.version} to ${bumped(copy.version, "patch")}\n`,
+  );
+  assert.equal(copy.git("rev-parse", `${tag}^{commit}`), copy.git("rev-parse", "HEAD~1"));
+});
+
 test("a change that warrants no release leaves every manifest alone", (t) => {
   const copy = releasedCopy(t);
   copy.change("docs(core): a comment");
@@ -514,12 +538,16 @@ test("a failed step names itself and moves nothing it has not finished", (t) => 
   assert.match(dirty.stderr, /uncommitted changes to tracked files; commit or restore them/);
   copy.git("checkout", "--", "README.md");
 
-  // Without the last release's tag there is no workspace to read each crate's baseline from.
+  // Without the last release's tag, here or on origin, there is no workspace to read each
+  // crate's baseline from.
   copy.git("tag", "--delete", `v${copy.version}`);
   const untagged = copy.prepare();
   copy.git("tag", `v${copy.version}`, "HEAD~1");
   assert.equal(untagged.status, 1);
-  assert.match(untagged.stderr, /tag v\d+\.\d+\.\d+ is not in this clone; fetch it/);
+  assert.match(
+    untagged.stderr,
+    /tag v\d+\.\d+\.\d+ is not in this clone, and origin did not serve it \(git's reason above\); fetch it/,
+  );
   assert.equal(copy.git("status", "--porcelain", "--untracked-files=no"), "");
 
   // set-version.sh's lock refresh fails: the run stops red, naming the script.

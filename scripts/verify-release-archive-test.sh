@@ -315,6 +315,23 @@ aggregate "$work/products" 1.2.3 ||
 grep -Fq "$(wc -l <<<"$declared" | tr -d ' ') declared archives verified" "$work/out" ||
   fail "the aggregation did not verify every declared platform's archive; it must read every [[platform]] in release-platforms.toml"
 
+# The build-windows job's aggregation runs Windows' python3, whose printed lines
+# end in CRLF; a sitecustomize gives this host's python3 that line ending, and
+# the Windows targets, whose binary name is the last field read, still verify.
+{ mkdir -p "$work/crlf" && printf 'import sys\nsys.stdout.reconfigure(newline="\\r\\n")\n' >"$work/crlf/sitecustomize.py"; } ||
+  fail "could not write the CRLF sitecustomize into $work/crlf; check that $work is writable"
+[ "$(PYTHONPATH="$work/crlf" python3 -c 'print("x")' | od -An -c | tr -d ' \n')" = 'x\r\n' ] ||
+  fail "the sitecustomize in $work/crlf did not make python3 print CRLF lines, so this case would not stand in for Windows; check that python3 imports sitecustomize from PYTHONPATH"
+windows="$(awk '$2 == "skilltest.exe" { print $1 }' <<<"$declared")"
+[ -n "$windows" ] || fail "release-platforms.toml declares no skilltest.exe platform, so the Windows aggregation case has nothing to check"
+mkdir -p "$work/windows-products" || fail "could not create $work/windows-products; check that $work is writable"
+for target in $windows; do
+  cp -R "$work/products/$target" "$work/windows-products/" || fail "could not stage $target into $work/windows-products; check that $work is writable"
+done
+# shellcheck disable=SC2086 # one argument per declared Windows target
+PYTHONPATH="$work/crlf" aggregate "$work/windows-products" 1.2.3 $windows ||
+  fail "the aggregation refused the Windows archives when python3 prints CRLF lines (it said: $(cat "$work/out")); write scripts/verify-staged-archives.sh's platform list with bare LF line endings"
+
 rm -rf "$work/products/aarch64-apple-darwin" || fail "could not remove a staged target; check $work's permissions"
 expect_aggregate_red "a declared platform was never staged" "has no aarch64-apple-darwin directory" "$work/products" 1.2.3
 
