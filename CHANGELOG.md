@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.16.0](https://github.com/nickderobertis/skilltest/compare/v0.15.0...v0.16.0) - 2026-12-09
+
+### Features
+
+- *(oneharness)* run cases as a sealed agent on the oneharness release that carries confidentiality domains ([#125](https://github.com/nickderobertis/skilltest/pull/125))
+
 ## [0.15.0](https://github.com/nickderobertis/skilltest/compare/v0.14.0...v0.15.0) - 2026-12-09
 
 ### Features
