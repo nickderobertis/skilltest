@@ -3,7 +3,7 @@
   "name": "skilltest-scripts-release",
   "tags": ["type:e2e", "lang:bash", "host:posix"],
   "metadata": {
-    "description": "The release scripts' journeys through real Git and uv's build backend: every phase of scripts/release.sh from a tagged scratch checkout, the pinned release-plz installed from a local release directory, and scripts/open-release-pr.sh against a scratch remote. Their scripts and tests live in scripts/, which lints and formats them. It has no project edge: `just release-targets-check` runs it explicitly on every `just check` tier, and `test`'s cache key is only what the journeys read (namedInputs), so it re-runs exactly when the release path changes."
+    "description": "The release scripts' journeys through real Git and uv's build backend: every phase of scripts/release.sh from a tagged scratch checkout, the pinned release-plz installed from a local release directory, scripts/open-release-pr.sh against a scratch remote, and where the Python wheel scripts write for an absolute out-dir of either form (POSIX, Windows drive-letter). Their scripts and tests live in scripts/, which lints and formats them. It has no project edge: `just release-targets-check` runs it explicitly on every `just check` tier, and `test`'s cache key is only what the journeys read (namedInputs), so it re-runs exactly when the release path changes."
   },
   "namedInputs": {
     "default": [
@@ -13,6 +13,8 @@
       "{workspaceRoot}/.github/ci-tool-versions",
       "{workspaceRoot}/scripts/open-release-pr*",
       "{workspaceRoot}/scripts/check-release-identity.sh",
+      "{workspaceRoot}/scripts/build-python-wheel*",
+      "{workspaceRoot}/scripts/build-python-dist.sh",
       "{workspaceRoot}/scripts/stage-and-verify-release-product.py",
       "{workspaceRoot}/release-platforms.toml",
       "{workspaceRoot}/Cargo.toml",
@@ -31,6 +33,8 @@
       "{workspaceRoot}/.github/ci-tool-versions",
       "{workspaceRoot}/scripts/open-release-pr*",
       "{workspaceRoot}/scripts/check-release-identity.sh",
+      "{workspaceRoot}/scripts/build-python-wheel*",
+      "{workspaceRoot}/scripts/build-python-dist.sh",
       "{workspaceRoot}/scripts/stage-and-verify-release-product.py",
       "{workspaceRoot}/release-platforms.toml",
       "{workspaceRoot}/Cargo.toml",
@@ -45,6 +49,9 @@
   },
   "targets": {
     "test": {
+      "metadata": {
+        "description": "llmlint: ignore-file[shell_test_tiers_stay_split] build-python-wheel-test.sh doubles uv, yet it holds the wheel scripts the release journeys stage through, so it runs where they do: an edit to the release path's wheel staging re-runs the release path's tests, the contract this project's namedInputs state. JSON carries no line comment, so the directive sits on this target."
+      },
       "executor": "nx:run-commands",
       "inputs": [
         "testInputs",
@@ -57,7 +64,8 @@
         "commands": [
           "bash scripts/release-test.sh >/dev/null",
           "bash scripts/install-release-plz-test.sh >/dev/null",
-          "bash scripts/open-release-pr-test.sh >/dev/null"
+          "bash scripts/open-release-pr-test.sh >/dev/null",
+          "bash scripts/build-python-wheel-test.sh >/dev/null"
         ],
         "parallel": false
       },

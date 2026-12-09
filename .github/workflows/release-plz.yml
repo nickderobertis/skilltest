@@ -133,8 +133,9 @@ jobs:
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.guard.outputs.enabled == 'true'
         env:
           GITHUB_TOKEN: ${{ secrets.RELEASE_PLZ_TOKEN }}
+        # The configuration `just release-version` derived from release-plz.toml for this tree.
         # llmlint: ignore[changed_behavior_has_e2e] release-plz reaches GitHub's REST and GraphQL APIs and pushes a branch here, so running it needs a forge double costlier to keep than this line; what it must carry is held on both sides of it: github-workflows:test runs the version step for real, and fails a release pull request whose manifests disagree.
-        run: release-plz release-pr --git-token "$GITHUB_TOKEN"
+        run: release-plz release-pr --config target/release-plz.toml --git-token "$GITHUB_TOKEN"
       # release-plz opens a pull request only for a version it proposed itself.
       - name: Open the release pull request of a release only an SDK or plugin change started
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.guard.outputs.enabled == 'true'

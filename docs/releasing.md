@@ -33,6 +33,11 @@ Nothing is started by hand. Every push to `main` runs `release-plz.yml`:
   and the `skilltest-<target>.sha256` older releases carry).
 - **Windows arm64 is cross-compiled** by `build-windows` on the x64 runner, so
   its archive is held to its contents and nothing runs it before it ships.
+- **A crate new since the last tag is released like any other.** release-plz's
+  `git_only` mode reads each crate at the last `v*` tag and fails on one that tag
+  lacks, so `just release-version` writes `target/release-plz.toml`, which both
+  release-plz steps read: `release-plz.toml` with that crate given a tag name of
+  its own, which no tag carries yet, so release-plz releases it as new.
 - **A change to the SDKs or plugins alone releases too.** release-plz decides
   from the commits that touch the two crates. When it proposes nothing, `just
   release-version` asks Nx: a releasing commit since the last tag that affects a
