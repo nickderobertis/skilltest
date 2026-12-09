@@ -15,7 +15,7 @@
       "outputs": []
     },
     "oneharness": {
-      "command": "cargo test -p skilltest-oneharness-e2e --test oneharness_integration -- --ignored",
+      "command": "cargo test -p skilltest-oneharness-e2e --test oneharness_integration --test sealed_domain -- --ignored",
       "cache": false,
       "dependsOn": [
         {

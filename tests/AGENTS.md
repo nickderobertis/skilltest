@@ -30,7 +30,7 @@ and authored for the `skilltest-fake-provider`.
   selection tests: it records skilltest's argv, then runs the real oneharness
   with `--mock-harness claude-code` and a scripted transcript.
   `sealed-claude.sh` and `sealed/` are the sealed-domain journey's
-  (`crates/skilltest-cli-e2e/tests/sealed_domain.rs`): a scripted Claude Code
+  (`crates/skilltest-oneharness-e2e/tests/sealed_domain.rs`): a scripted Claude Code
   that answers a sealed run's `initialize` handshake, plays subject or judge
   with `SUBJECT-MARKER`/`JUDGE-MARKER` replies, and for a `VIOLATE` prompt
   records a write outside the allowed path when sealed and inside it when

@@ -14,7 +14,9 @@ the project for that external system, apart from the gate's `skilltest-cli-e2e`.
   the repo's `oneharness.toml` parsing on the targeted release,
   `supports_resume` against the real registry, and a selection case's
   `--cwd`/`--events`/no-`--system` argv and `skills_invoked` verdicts through
-  oneharness's own `--mock-harness` (`mock-harness-run.sh`) — the drift alarm between
+  oneharness's own `--mock-harness` (`mock-harness-run.sh`), and `skilltest run`
+  sealed in a confidentiality domain reading replies, tool activity and
+  verdicts back from its history (`sealed_domain.rs`, Linux) — the drift alarm between
   skilltest and the oneharness line it targets.
 - **How to run.** `just install-oneharness`, then `just test-oneharness` (the
   nx `oneharness` target, which builds `skilltest-cli` first). CI's

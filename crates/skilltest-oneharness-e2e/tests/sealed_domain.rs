@@ -5,17 +5,19 @@
 //! A sealed `oneharness run` prints classification only (no reply, no
 //! structured verdict, no tool content), so skilltest reads each sealed run
 //! back through the domain's audited history (`oneharness history show
-//! --domain`) from inside the domain. This journey installs the real CLI
-//! through `just install-oneharness`'s default (so it needs `gh`, authenticated,
-//! and the network), declares a test domain with a passing export check, and
+//! --domain`) from inside the domain. This journey drives the real CLI at the
+//! release `just install-oneharness`'s default installs (it refuses any other),
+//! declares a test domain with a passing export check, and
 //! replaces only the paid Claude Code binary with a scripted stand-in
 //! (`tests/fixtures/oneharness/sealed-claude.sh`) at oneharness's
 //! `ONEHARNESS_BIN_CLAUDE_CODE` seam.
 //!
-//! Linux only: it is the platform the merge path proves it on, and oneharness
-//! itself states its macOS sealed runs were not measured.
+//! Like the rest of this crate it is `#[ignore]`d, needing the host binary
+//! (`just install-oneharness`), and runs from `just test-oneharness`. Linux
+//! only: oneharness itself states its macOS sealed runs were not measured.
+//!
+// llmlint: ignore-file[shell_test_tiers_stay_split] This file is the host-tool tier, and `tests/AGENTS.md` fixes the split: `just test-oneharness` and the `e2e-*` workflows are its only entry points; `just check` only compiles it (every test here is `#[ignore]`d).
 #![cfg(target_os = "linux")]
-mod common;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -55,7 +57,7 @@ struct World {
 impl World {
     fn new() -> Self {
         let scratch = Scratch::new();
-        let oneharness = install_oneharness(&scratch.path("bin"));
+        let oneharness = installed_oneharness();
         let world = World {
             scratch,
             oneharness,
@@ -141,7 +143,7 @@ env = {{ ANTHROPIC_API_KEY = "journey-key" }}
     /// installed oneharness.
     fn skilltest_args(&self, case: &str) -> Vec<std::ffi::OsString> {
         vec![
-            common::built_bin("skilltest").into(),
+            skilltest().into(),
             "run".into(),
             repo_file(&format!("tests/fixtures/oneharness/sealed/{case}.yaml")).into(),
             "--oneharness-bin".into(),
@@ -184,22 +186,41 @@ env = {{ ANTHROPIC_API_KEY = "journey-key" }}
     }
 }
 
-/// Install the real `oneharness` through `just install-oneharness`'s default
-/// version, into `dir`, and check it is the release the installer pins.
-fn install_oneharness(dir: &Path) -> PathBuf {
-    let output = Command::new("just")
-        .arg("--justfile")
-        .arg(repo_file("justfile"))
-        .arg("install-oneharness")
-        .env("ONEHARNESS_INSTALL_DIR", dir)
-        .output()
-        .unwrap_or_else(|e| panic!("could not run `just install-oneharness`: {e}; install just"));
+/// The `skilltest` binary `skilltest-cli:build` produced, beside this test
+/// executable (this crate gets no `CARGO_BIN_EXE_*`).
+fn skilltest() -> PathBuf {
+    let exe = std::env::current_exe().expect("the test executable has a path");
+    let path = exe
+        .parent()
+        .and_then(Path::parent)
+        .expect("test executables live in <target>/<profile>/deps")
+        .join("skilltest");
     assert!(
-        output.status.success(),
-        "`just install-oneharness` failed (it needs `gh`, authenticated, and the network): {}",
-        String::from_utf8_lossy(&output.stderr)
+        path.is_file(),
+        "{} is missing: run this suite with `just test-oneharness`, whose nx target \
+         builds the CLI first (or `cargo build -p skilltest-cli`)",
+        path.display()
     );
-    let installed = dir.join("oneharness");
+    path
+}
+
+/// The real `oneharness` under test, as an absolute path (the sealed runs
+/// start from the domain's live area): `$SKILLTEST_ONEHARNESS_BIN`, else
+/// `oneharness` on PATH. It must be the release `just install-oneharness`'s
+/// default installs.
+fn installed_oneharness() -> PathBuf {
+    let named = std::env::var_os("SKILLTEST_ONEHARNESS_BIN").unwrap_or_else(|| "oneharness".into());
+    let named = PathBuf::from(named);
+    let installed = if named.components().count() > 1 {
+        named
+    } else {
+        std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
+            .map(|dir| dir.join(&named))
+            .find(|candidate| candidate.is_file())
+            .unwrap_or_else(|| {
+                panic!("no `oneharness` on PATH: run `just install-oneharness`, or set SKILLTEST_ONEHARNESS_BIN")
+            })
+    };
     let pinned = std::fs::read_to_string(repo_file("scripts/install-oneharness.sh"))
         .unwrap()
         .lines()
@@ -215,7 +236,8 @@ fn install_oneharness(dir: &Path) -> PathBuf {
     assert_eq!(
         String::from_utf8_lossy(&version.stdout).trim(),
         format!("oneharness {pinned}"),
-        "the installer's default must install the pinned release"
+        "{} is not the release `just install-oneharness` installs; run it",
+        installed.display()
     );
     installed
 }
@@ -242,6 +264,7 @@ fn assistant(run: &Value) -> &Value {
 }
 
 #[test]
+#[ignore = "needs the host oneharness binary; run with `just test-oneharness`"]
 fn sealed_cases_read_their_reply_tool_activity_and_verdict_back_from_the_domain() {
     let world = World::new();
 

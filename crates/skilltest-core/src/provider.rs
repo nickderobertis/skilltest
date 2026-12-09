@@ -1095,7 +1095,7 @@ impl Drop for PointerFile {
 }
 
 /// The subset of a oneharness history pointer line skilltest consumes.
-// llmlint: ignore-block[contracts_have_one_source_or_a_drift_gate] oneharness publishes no machine-readable form of its pointer-line contract, so there is nothing to generate these fields from or diff them against. The read fails closed: a line missing `history_id` is refused, and a sealed run whose id is not found fails the case naming the cause. The real binary writes these lines in the sealed journey of crates/skilltest-cli-e2e/tests/sealed_domain.rs, at the release the pin gate fixes.
+// llmlint: ignore-block[contracts_have_one_source_or_a_drift_gate] oneharness publishes no machine-readable form of its pointer-line contract, so there is nothing to generate these fields from or diff them against. The read fails closed: a line missing `history_id` is refused, and a sealed run whose id is not found fails the case naming the cause. The real binary writes these lines in the sealed journey of crates/skilltest-oneharness-e2e/tests/sealed_domain.rs, at the release the pin gate fixes.
 #[derive(Deserialize)]
 struct OhPointer {
     #[serde(default)]

@@ -54,9 +54,7 @@
       "{workspaceRoot}/nx.json",
       "{workspaceRoot}/biome.json",
       "{workspaceRoot}/tests/fixtures/**/*",
-      "!{workspaceRoot}/tests/fixtures/contract/**/*",
-      "{workspaceRoot}/justfile",
-      "{workspaceRoot}/scripts/install-oneharness.sh"
+      "!{workspaceRoot}/tests/fixtures/contract/**/*"
     ]
   }
 }

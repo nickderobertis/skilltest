@@ -2,7 +2,7 @@
 #
 # sealed-claude.sh — a scripted stand-in for the paid Claude Code CLI, put at
 # oneharness's `ONEHARNESS_BIN_CLAUDE_CODE` seam by the sealed-domain journey
-# (crates/skilltest-cli-e2e/tests/sealed_domain.rs). Everything around it is
+# (crates/skilltest-oneharness-e2e/tests/sealed_domain.rs). Everything around it is
 # real: the installed `oneharness` binary, its confidentiality domain, and the
 # built `skilltest`.
 #

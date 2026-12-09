@@ -24,8 +24,7 @@ What `just workflows-check` holds, and why:
 `reporting/` are what create-repo's `compose_repo_plan.py --ci-cd` writes. Do
 not restructure them by hand: re-run the composer and keep only the local
 edits — the `setup-uv` step in each Nx and release job, the screenshot-renderer
-step in `lint`, `test-linux`'s `GH_TOKEN` for the sealed-domain journey's
-oneharness install, the `llmlint: ignore` markers, `release-plz.yml`'s `just
+step in `lint`, the `llmlint: ignore` markers, `release-plz.yml`'s `just
 release-version` and `just release-pr` steps with the tools and workspace
 install they need, and `release.yml`'s `UV_PUBLISH_TOKEN`. `actionlint.yaml` ignores the two
 findings actionlint reports on the composed workflows' background steps,
