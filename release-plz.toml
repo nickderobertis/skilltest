@@ -36,10 +36,14 @@ name = "skilltest-cli"
 git_only = true
 changelog_update = true
 changelog_path = "CHANGELOG.md"
-changelog_include = ["skilltest-core"]
+changelog_include = ["skilltest-core", "skilltest-fake-provider"]
 git_tag_enable = true
 git_release_enable = true
 git_release_name = "v{{ version }}"
+
+[[package]]
+name = "skilltest-fake-provider"
+git_only = true
 
 [[package]]
 name = "skilltest-cli-e2e"

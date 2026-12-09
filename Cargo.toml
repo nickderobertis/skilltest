@@ -3,6 +3,7 @@ resolver = "2"
 members = [
   "crates/skilltest-core",
   "crates/skilltest-cli",
+  "crates/skilltest-fake-provider",
   # Test-only crates (publish = false): the binary e2e tier, the suite against
   # the oneharness host binary and the live suites, each an nx project of its
   # own (see AGENTS.md "Project graph").

@@ -24,6 +24,12 @@ export function skillDir(name: string): string {
   return join(FIXTURES, "skills", name);
 }
 
+/** The selection fixtures' workspace: an AGENTS.md, the `scheduler` skill under
+ * test and the `reminders` distractor. */
+export function selectionWorkspace(): string {
+  return join(FIXTURES, "selection", "workspace");
+}
+
 /** Directory of self-contained `*.skilltest.yaml` cases for the discovery test. */
 export function collectedDir(): string {
   return join(here, "collected");

@@ -30,7 +30,7 @@ esac
 cli="target/debug/skilltest$exe"
 provider="target/debug/skilltest-fake-provider$exe"
 if [ ! -f "$cli" ] || [ ! -f "$provider" ]; then
-  echo "install-smoke: $cli or $provider is missing; build both with \`bunx nx run skilltest-cli:build\`" >&2
+  echo "install-smoke: $cli or $provider is missing; build both with \`just build\`" >&2
   exit 2
 fi
 

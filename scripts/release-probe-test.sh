@@ -166,8 +166,8 @@ declared="$(awk '
   /^[[:space:]]*\[/ { inside = ($0 == "[[target]]"); next }
   inside && /^id = "[^"]+"$/ { v = $0; sub(/^id = "/, "", v); sub(/"$/, "", v); print v; inside = 0 }
 ' release-targets.toml)" || fail "could not read release-targets.toml; restore it from git"
-[ "$(printf '%s\n' "$declared" | wc -l | tr -d ' ')" -eq 6 ] ||
-  fail "release-targets.toml declares $(printf '%s\n' "$declared" | wc -l | tr -d ' ') target ids where this test expects the six skilltest publishes; if that set changed on purpose, update this count with it"
+[ "$(printf '%s\n' "$declared" | wc -l | tr -d ' ')" -eq 7 ] ||
+  fail "release-targets.toml declares $(printf '%s\n' "$declared" | wc -l | tr -d ' ') target ids where this test expects the seven skilltest publishes; if that set changed on purpose, update this count with it"
 
 while read -r id; do
   name="${id#*:}"
@@ -432,4 +432,4 @@ for reader in scripts/release-probe.sh scripts/check-release-targets.sh; do
     fail "$reader reads schema_version '$reader_version' and release-targets.toml declares '$declared_version'; bring whichever is behind up to the other"
 done
 
-echo "release-probe-test: all six targets answer a version and a 404's empty answer, and every unanswerable case is refused ($readers reader(s))"
+echo "release-probe-test: all seven targets answer a version and a 404's empty answer, and every unanswerable case is refused ($readers reader(s))"

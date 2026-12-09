@@ -6,11 +6,14 @@ bun.lock
 crates/skilltest-cli/Cargo.toml
 crates/skilltest-cli/build.rs
 crates/skilltest-cli/src/**
-crates/skilltest-cli/src/bin/fake_provider.rs
 crates/skilltest-cli/src/main.rs
 crates/skilltest-core/Cargo.toml
 crates/skilltest-core/build.rs
 crates/skilltest-core/src/**
+crates/skilltest-fake-provider/Cargo.toml
+crates/skilltest-fake-provider/build.rs
+crates/skilltest-fake-provider/src/**
+crates/skilltest-fake-provider/src/main.rs
 package-lock.json
 plugins/pytest/pyproject.toml
 plugins/pytest/skilltest_pytest/**

@@ -42,7 +42,7 @@ command_line="$(jq -r '.targets["budgets-host"].options.command // empty' <<<"$c
 [ -n "$command_line" ] || fail "the pool-maintenance project has no budgets-host command"
 
 # The fixture: the committed files the command path reads, over a one-crate
-# workspace with the `fake-provider` feature measure.sh builds with.
+# workspace.
 repo="$work/repo"
 mkdir -p "$repo/pool-maintenance" "$repo/.cargo" "$repo/src" || fail "cannot create the fixture under $work"
 cp "$root/justfile" "$root/package.json" "$repo/" || fail "cannot copy the justfile and package.json into $repo"
@@ -59,9 +59,6 @@ name = "pool-fixture"
 version = "0.0.0"
 edition = "2021"
 publish = false
-
-[features]
-fake-provider = []
 
 [workspace]
 EOF

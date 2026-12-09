@@ -184,11 +184,12 @@ where
         Ok(cli) => cli,
         Err(err) => {
             let _ = err.print();
+            // Help and the version are what the user asked for. A missing
+            // subcommand also prints the help, but nothing ran: it is a usage
+            // error like any other unparseable invocation.
             return if matches!(
                 err.kind(),
-                clap::error::ErrorKind::DisplayHelp
-                    | clap::error::ErrorKind::DisplayVersion
-                    | clap::error::ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand
+                clap::error::ErrorKind::DisplayHelp | clap::error::ErrorKind::DisplayVersion
             ) {
                 ExitCode::Success
             } else {
@@ -435,7 +436,8 @@ fn cmd_init(args: &InitArgs) -> Result<ExitCode> {
     }
     println!(
         "\nNext: skilltest run cases/example.yaml\n\
-         Try it offline:  skilltest run cases/example.yaml --provider skilltest-fake-provider"
+         Try it offline:  skilltest run cases/example.yaml --provider skilltest-fake-provider\n\
+         \x20                (cargo install skilltest-fake-provider)"
     );
     Ok(ExitCode::Success)
 }

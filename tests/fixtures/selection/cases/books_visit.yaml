@@ -1,0 +1,6 @@
+# A selection case: the agent runs in a copy of ../workspace and must pick the scheduler skill itself.
+skill: ../workspace/.claude/skills/scheduler
+workspace: ../workspace
+input: "Can you book Mr. Okafor in for a check-up next Tuesday morning?"
+evals:
+  - type: invoked

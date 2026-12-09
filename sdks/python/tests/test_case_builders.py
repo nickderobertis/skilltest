@@ -114,3 +114,23 @@ def test_builders_compile_to_the_kitchen_sink_golden(fixtures: Path) -> None:
         "the compiled case drifted from the kitchen-sink golden — "
         "update the golden, the Rust construction, and both SDKs' builders together"
     )
+
+
+def test_invoked_and_workspace_compile_to_the_selection_case_shape() -> None:
+    from skilltest_sdk import invoked
+
+    case = TestCase(
+        skill="ws/.claude/skills/scheduler",
+        workspace="ws",
+        input="Book a visit",
+        evals=[invoked(), invoked(name="picks the scheduler")],
+    )
+    assert case._compile() == {
+        "skill": "ws/.claude/skills/scheduler",
+        "workspace": "ws",
+        "input": "Book a visit",
+        "evals": [{"type": "invoked"}, {"type": "invoked", "name": "picks the scheduler"}],
+    }
+    # Absent, `workspace` is omitted: an in-force case's payload is unchanged.
+    plain = TestCase(skill="s", input="hi", evals=[boolean("c")])
+    assert "workspace" not in plain._compile()

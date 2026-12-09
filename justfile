@@ -370,7 +370,7 @@ screenshots:
 screenshots-gif:
     @command -v python3 >/dev/null || { echo "python3 not found: needed to render the demo GIF; install Python 3 (https://www.python.org/downloads/) and run \`just screenshots-gif\` again" >&2; exit 1; }
     @python3 -c "import PIL" 2>/dev/null || { echo "Pillow not installed: pip install Pillow" >&2; exit 1; }
-    cargo build --release --locked --features fake-provider -p skilltest-cli --bin skilltest --bin skilltest-fake-provider
+    cargo build --release --locked -p skilltest-cli -p skilltest-fake-provider
     python3 scripts/demo-gif.py
 
 # Refresh the committed baseline manifest from a fresh capture (after an intended
@@ -392,7 +392,7 @@ screenshots-bless: screenshots
 # both SDKs' bounds restate it, and the gate's
 # `oneharness_pin_is_lockstep_across_installer_recipe_and_both_sdks` reconciles
 # all four.
-install-oneharness version="v0.34.0":
+install-oneharness version="v0.35.0":
     @bash scripts/install-oneharness.sh {{version}}
 
 # Deep live suite against real oneharness + claude-code (needs CLAUDE_CODE_OAUTH_TOKEN

@@ -265,7 +265,7 @@ for (let flags = 0; flags < 4; flags++) {
   });
   assert.deepEqual(
     calls.filter((c) => c.command === "cargo").map((c) => c.args.at(-1)),
-    flags & 1 ? [] : ["skilltest-core", "skilltest-cli"],
+    flags & 1 ? [] : ["skilltest-core", "skilltest-cli", "skilltest-fake-provider"],
   );
   // Every platform carrier, then the SDK and the vitest plugin.
   assert.equal(

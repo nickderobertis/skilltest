@@ -91,11 +91,15 @@ fails while they disagree with package.json).
 
 ## Per-registry specifics
 
-- **crates.io** must publish `skilltest-core` before `skilltest-cli` and wait for
+- **crates.io** must publish `skilltest-core` before `skilltest-cli` and
+  `skilltest-fake-provider`, which both resolve it from the index, and wait for
   it to be indexed (cargo blocks for this; the phase polls as a backstop).
-  The published `skilltest` crate ships a single binary — `skilltest-fake-provider`
-  is gated behind the non-default `fake-provider` feature
-  (`crates/skilltest-cli/AGENTS.md`).
+  Each of the two binary crates ships one binary: `cargo install skilltest-cli`
+  installs `skilltest`, and `cargo install skilltest-fake-provider` the
+  deterministic reference provider (`crates/skilltest-fake-provider/AGENTS.md`).
+  The first release that carries `skilltest-fake-provider` creates the crate, so
+  `CARGO_REGISTRY_TOKEN` must be allowed to publish a new crate, not only to
+  update the two existing ones.
 - **npm** packages are scoped to the **`skill-test` org**. The platform carriers
   publish from their build jobs, before the SDK whose `optionalDependencies` pin
   them. The SDK and the vitest plugin are packed with `bun pm pack`, which

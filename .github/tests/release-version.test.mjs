@@ -114,7 +114,7 @@ function versions(dir, packed = true) {
     at("Cargo.toml"),
     /^skilltest-core = \{ path = "crates\/skilltest-core", version = "([^"]+)" \}$/m,
   );
-  // cargo's own reading of both crates, through the workspace inheritance.
+  // cargo's own reading of each published crate, through the workspace inheritance.
   const metadata = JSON.parse(
     execFileSync("cargo", ["metadata", "--no-deps", "--format-version", "1", "--offline"], {
       cwd: dir,
@@ -122,7 +122,7 @@ function versions(dir, packed = true) {
       maxBuffer: 64 * 1024 * 1024,
     }),
   );
-  for (const crate of ["skilltest-core", "skilltest-cli"]) {
+  for (const crate of ["skilltest-core", "skilltest-cli", "skilltest-fake-provider"]) {
     const pkg = metadata.packages.find((p) => p.name === crate);
     assert.ok(pkg, `cargo metadata lists no ${crate}`);
     found[`crate ${crate}`] = pkg.version;
@@ -362,6 +362,23 @@ test("a release Nx selects is versioned and described exactly as release-plz wou
   assert.match(byNx.said, /Nx selected/);
   assert.equal(byNx.version, byReleasePlz.version);
   assert.equal(byNx.section, byReleasePlz.section);
+});
+
+test("an Nx-selected release dates its changelog section in UTC, as release-plz does, in any zone", (t) => {
+  // UTC+14 and UTC-12: at any instant at least one of them is on another
+  // calendar day than UTC, so a section dated by the host's zone fails here.
+  for (const zone of ["Etc/GMT-14", "Etc/GMT+12"]) {
+    const copy = releasedCopy(t);
+    copy.change("fix: a fix", "sdks/typescript/src/index.ts");
+    const before = new Date().toISOString().slice(0, 10);
+    const result = copy.prepare({ TZ: zone });
+    const after = new Date().toISOString().slice(0, 10);
+    assert.equal(result.status, 0, result.stderr);
+    const changelog = readFileSync(join(copy.dir, "CHANGELOG.md"), "utf8");
+    const dated = changelog.match(/^## \[[^\]]+\]\([^)]+\) - (\d{4}-\d{2}-\d{2})$/m);
+    assert.ok(dated, changelog.slice(0, 300));
+    assert.ok([before, after].includes(dated[1]), `${zone}: dated ${dated[1]}, UTC ${before}`);
+  }
 });
 
 // What a release pull request's own CI run holds: a pull request that moved one manifest

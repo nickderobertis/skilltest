@@ -3,6 +3,7 @@
   "name": "install-smoke",
   "implicitDependencies": [
     "skilltest-cli",
+    "skilltest-fake-provider",
     "skilltest-sdk",
     "skilltest-pytest",
     "@skill-test/sdk",
@@ -49,7 +50,9 @@
     },
     "test": {
       "executor": "nx:run-commands",
-      "dependsOn": [{ "projects": ["skilltest-cli"], "target": "build" }],
+      "dependsOn": [
+        { "projects": ["skilltest-cli", "skilltest-fake-provider"], "target": "build" }
+      ],
       "options": {
         "command": "bash scripts/install-smoke/install-smoke-test.sh"
       },

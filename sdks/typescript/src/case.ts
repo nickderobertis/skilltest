@@ -58,6 +58,7 @@ import type {
   Comparator,
   Eval,
   FieldPredicate,
+  InvokedEval,
   NotCalledEval,
   NumericEval,
   SimulatedUser,
@@ -68,6 +69,7 @@ export type {
   BooleanEval,
   CalledEval,
   Eval,
+  InvokedEval,
   NotCalledEval,
   NumericEval,
   SimulatedUser,
@@ -103,6 +105,12 @@ export interface TestCaseInput {
   evals: CaseEval[];
   /** Optional report label (defaults to `case`). */
   name?: string;
+  /** The folder holding the AGENTS.md and installed skills the agent runs
+   * with, resolved relative to the working directory. Setting it makes this a
+   * **selection case**: the agent runs in a temporary copy of the folder, is
+   * not handed the skill's instructions, and {@link invoked} asks whether it
+   * picked `skill` on its own. */
+  workspace?: string;
   /** Present ⇒ multi-turn (see {@link user}). */
   user?: SimulatedUser;
   /** Mock/spy objects for this case — the same builders `runSkill({ mocks })`
@@ -217,6 +225,14 @@ export function notCalled(
     : { type: "not_called", mock, ...rest };
 }
 
+/** Deterministic: assert the agent invoked the skill under test on its own.
+ * Only valid on a selection case — one with a `workspace` — where the agent is
+ * not handed the skill and must find it. Passes when the skill's `SKILL.md`
+ * `name` is among the skills the run reported invoking; no judge is called. */
+export function invoked(options: { name?: string } = {}): InvokedEval {
+  return { type: "invoked", ...(options.name !== undefined && { name: options.name }) };
+}
+
 /** A simulated user for a multi-turn case: after each assistant turn the judge
  * plays `persona` until `doneWhen` holds, the skill reports done, or `maxTurns`
  * is reached. */
@@ -258,6 +274,7 @@ export function compileCase(input: TestCaseInput): CaseJson {
     input: input.input,
     evals: input.evals.map((entry) => resolveEval(entry, names)),
     ...(input.name !== undefined && { name: input.name }),
+    ...(input.workspace !== undefined && { workspace: input.workspace }),
     ...(input.user !== undefined && { user: input.user }),
     ...(decls.length > 0 && { mocks: decls }),
     ...((input.spy || (input.mocks?.length ?? 0) > 0) && { spy: true }),

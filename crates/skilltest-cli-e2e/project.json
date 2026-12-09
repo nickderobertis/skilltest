@@ -3,13 +3,18 @@
   "name": "skilltest-cli-e2e",
   "projectType": "application",
   "tags": ["type:e2e", "lang:rust", "host:posix"],
-  "implicitDependencies": ["skilltest-cli", "skilltest-contract", "skilltest-core"],
+  "implicitDependencies": [
+    "skilltest-cli",
+    "skilltest-contract",
+    "skilltest-core",
+    "skilltest-fake-provider"
+  ],
   "targets": {
     "test": {
       "command": "bash scripts/coverage-unit.sh skilltest-cli-e2e -- nextest --locked -p skilltest-cli-e2e",
       "dependsOn": [
         {
-          "projects": ["skilltest-cli"],
+          "projects": ["skilltest-cli", "skilltest-fake-provider"],
           "target": "coverage-build"
         }
       ],

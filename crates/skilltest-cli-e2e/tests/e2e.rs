@@ -560,6 +560,7 @@ fn kitchen_sink_golden_matches_rust_construction() {
         name: "kitchen_sink".into(),
         skill: "tests/fixtures/skills/deployer".into(),
         input: "Deploy the app".into(),
+        workspace: None,
         user: Some(SimulatedUser {
             persona: "a terse operator\nsay: Yes, proceed.".into(),
             done_when: Some("the conversation has reached turns>=1".into()),
@@ -831,6 +832,19 @@ fn help_exits_zero() {
     assert!(stdout.contains("validate"));
 }
 
+#[test]
+fn a_bare_invocation_is_a_usage_error_that_prints_the_help() {
+    // No subcommand is a missing argument, not a request for help: the help
+    // goes to stderr and the exit code says the invocation did nothing, so a
+    // script that drops its arguments cannot read the run as a success.
+    let out = Command::new(skilltest()).output().expect("executes");
+    assert_eq!(out.status.code(), Some(2));
+    assert!(out.stdout.is_empty(), "stdout: {:?}", out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("Usage: skilltest"), "stderr: {stderr}");
+    assert!(stderr.contains("validate"), "stderr: {stderr}");
+}
+
 /// An empty temp directory for a test, keyed by this process and `tag`: any
 /// contents a previous call left there are removed, so give each test its own tag.
 fn fresh_dir(tag: &str) -> PathBuf {
@@ -849,6 +863,13 @@ fn init_scaffolds_a_runnable_project() {
         .output()
         .expect("executes");
     assert!(out.status.success(), "init exits 0");
+    // The offline next step names the command that installs its provider.
+    let next = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        next.contains("--provider skilltest-fake-provider")
+            && next.contains("(cargo install skilltest-fake-provider)"),
+        "{next}"
+    );
     assert!(dir.join("skilltest.yaml").is_file());
     assert!(dir.join("skills/example/SKILL.md").is_file());
     assert!(dir.join("cases/example.yaml").is_file());
@@ -934,7 +955,7 @@ fn mock_stub_intercepts_and_call_evals_pass() {
     assert_eq!(evals.len(), 4);
     assert_eq!(evals[1]["detail"]["kind"], "calls");
     assert_eq!(evals[1]["detail"]["count"], 1);
-    assert_eq!(evals[3]["detail"]["negated"], true);
+    assert_eq!(evals[3]["detail"]["expected"]["rule"], "none");
 }
 
 fn sequence_case() -> PathBuf {
@@ -1169,7 +1190,7 @@ fn mock_violation_fails_not_called_and_reports_the_call() {
     assert_eq!(eval["passed"], Value::Bool(false));
     assert_eq!(eval["detail"]["kind"], "calls");
     assert_eq!(eval["detail"]["count"], 1);
-    assert_eq!(eval["detail"]["negated"], true);
+    assert_eq!(eval["detail"]["expected"]["rule"], "none");
     // The failure reason shows the offending call and its verdict, so the
     // report alone diagnoses it.
     let reason = eval["reason"].as_str().unwrap();

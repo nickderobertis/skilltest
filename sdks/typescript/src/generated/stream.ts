@@ -23,16 +23,40 @@ export type StreamEventLine = StreamEvent & {
   type: "event";
 };
 /**
+ * What a [`ToolEvent`] records. A closed set: the two kinds of tool activity
+ * are all skilltest surfaces, so a consumer can match on the value without a
+ * fallback arm. oneharness also reports the agent's prose (`message`,
+ * `reasoning`) and leaves its own `kind` open for future ones; none of those
+ * is tool activity, and the oneharness provider drops them before they reach
+ * this type.
+ */
+export type ToolEventKind = "tool_call" | "tool_result";
+/**
  * The kind-specific detail of an eval outcome, for reporting.
  *
  * The variant titles name the generated SDK model for each union arm, so keep
  * them stable: they are part of the SDK API surface.
  */
-export type EvalDetail = BooleanDetail | NumericDetail | CallsDetail;
+export type EvalDetail = BooleanDetail | NumericDetail | CallsDetail | InvokedDetail;
 /**
  * How a numeric score is compared to its threshold.
  */
 export type Comparator = "gte" | "gt" | "lte" | "lt";
+/**
+ * What a `called` / `not_called` eval required of the number of matching
+ * calls. One value says it whole, so a verdict cannot carry an exact count
+ * beside "none".
+ *
+ * The variant titles name the generated SDK model for each union arm, so keep
+ * them stable: they are part of the SDK API surface.
+ */
+export type CallExpectation = ExpectNoCalls | ExpectAtLeastOneCall | ExpectExactCalls;
+/**
+ * The verdict the mock/spy channel applied to one tool call. A closed set: a
+ * provider's `mock_calls` record or a spy-log line with any other verdict is
+ * refused instead of being counted as an interception.
+ */
+export type MockAction = "allow" | "deny" | "rewrite" | "stub";
 /**
  * Who produced a message.
  */
@@ -114,7 +138,7 @@ export interface ToolEvent {
   /**
    * `tool_call` (the skill invoked a tool) or `tool_result` (the observation).
    */
-  kind: string;
+  kind: ToolEventKind;
   /**
    * Normalized tool name where knowable (e.g. `bash`, `edit_file`); `null` for
    * a `tool_result` or when the harness did not name it.
@@ -254,16 +278,54 @@ export interface CallsDetail {
    * Matching calls observed.
    */
   count: number;
+  /**
+   * What the eval required of that count.
+   */
+  expected: CallExpectation;
   kind: "calls";
+}
+/**
+ * `not_called`: no matching call.
+ */
+export interface ExpectNoCalls {
+  rule: "none";
+}
+/**
+ * `called` without `times`: one matching call or more.
+ */
+export interface ExpectAtLeastOneCall {
+  rule: "at_least_once";
+}
+/**
+ * `called` with `times`: that many matching calls, no more and no fewer.
+ */
+export interface ExpectExactCalls {
+  rule: "exactly";
   /**
-   * True for `not_called` (the eval required absence).
+   * The required count (never 0: that is `not_called`).
    */
-  negated?: boolean;
+  times: number;
+}
+/**
+ * The deterministic `invoked` verdict: whether the agent invoked the
+ * skill under test, and everything it did invoke.
+ */
+export interface InvokedDetail {
   /**
-   * The exact count required (`times`); `null` means "at least one"
-   * (or, with `negated`, "none").
+   * Whether `skill` is among `skills_invoked`.
    */
-  times?: number | null;
+  invoked: boolean;
+  kind: "invoked";
+  /**
+   * The name checked: the skill under test's `SKILL.md` front matter
+   * `name`.
+   */
+  skill: string;
+  /**
+   * Every skill name the run reported invoking, in order of first
+   * invocation.
+   */
+  skills_invoked: string[];
 }
 /**
  * One observed tool call, as recorded by the mock/spy channel: the harness
@@ -274,10 +336,9 @@ export interface CallsDetail {
  */
 export interface MockCall {
   /**
-   * The verdict applied: `allow` (fell through every rule), `deny`,
-   * `rewrite`, or `stub`.
+   * The verdict applied.
    */
-  action: string;
+  action: MockAction;
   /**
    * The tool's original input arguments; `null` when the event carried none.
    */

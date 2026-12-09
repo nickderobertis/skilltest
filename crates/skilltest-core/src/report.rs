@@ -135,12 +135,17 @@ impl Report {
             ));
             for eval in &run.evals {
                 if !eval.passed {
-                    out.push_str(&format!(
-                        "      - {}: {} ({})\n",
-                        eval.label,
-                        eval.detail.summary(),
-                        eval.reason
-                    ));
+                    let summary = eval.detail.summary();
+                    // A deterministic verdict's reason can be its summary
+                    // word for word; say it once.
+                    if eval.reason == summary {
+                        out.push_str(&format!("      - {}: {summary}\n", eval.label));
+                    } else {
+                        out.push_str(&format!(
+                            "      - {}: {summary} ({})\n",
+                            eval.label, eval.reason
+                        ));
+                    }
                 }
             }
             // Surface the review command so a past run can be replayed straight

@@ -34,6 +34,7 @@ staged=(
   scripts/stage-npm-binary.sh
   crates/skilltest-core/Cargo.toml
   crates/skilltest-cli/Cargo.toml
+  crates/skilltest-fake-provider/Cargo.toml
   sdks/python/pyproject.toml
   plugins/pytest/pyproject.toml
   sdks/typescript/package.json

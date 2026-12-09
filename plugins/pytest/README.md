@@ -34,6 +34,13 @@ Multi-turn cases add `user(...)`; deterministic call-count checks use `called` /
 use the mock objects' own assertions — see below). `run_skill` also takes `platforms=`/`models=` to fan a
 case across a matrix.
 
+To test that an agent *picks* a skill, give the case a `workspace=` (a folder
+holding an `AGENTS.md` and installed skills) and the `invoked()` eval: the agent
+runs in a copy of the folder without the skill's instructions, and the eval
+passes when it invoked the skill on its own. Put the prompts in
+`@pytest.mark.parametrize` and each is its own result
+([selection cases](https://github.com/nickderobertis/skilltest/blob/main/docs/schema.md#testing-skill-selection-workspace--invoked)).
+
 ## Or point at a YAML file
 
 `run_skill` accepts a path just as well (`run_skill("cases/greet.yaml")`), and

@@ -18,7 +18,7 @@ use std::process::{Command, Stdio};
 use serde::{Deserialize, Serialize};
 
 use crate::config::{ApiJudgeConfig, ApiVendor, OneharnessConfig};
-use crate::conversation::{Message, Role, ToolEvent};
+use crate::conversation::{Message, Role, ToolEvent, ToolEventKind};
 use crate::error::{Error, ProviderErrorKind, Result};
 use crate::eval::JudgeValue;
 use crate::mock::{parse_spy_log, MockCall, MockPlan};
@@ -30,7 +30,49 @@ use crate::protocol::{
 pub struct SkillRef<'a> {
     pub name: &'a str,
     pub dir: &'a str,
-    pub instructions: &'a str,
+    /// How the agent comes by the skill on this run.
+    pub delivery: SkillDelivery<'a>,
+}
+
+/// How the agent comes by the skill under test. One or the other: a run that
+/// is handed the instructions proves nothing about whether the agent would
+/// have selected the skill, so a selection run never carries them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SkillDelivery<'a> {
+    /// The skill is in force: its instructions (the `SKILL.md` body) are
+    /// supplied to the agent.
+    InForce {
+        /// The `SKILL.md` body.
+        instructions: &'a str,
+    },
+    /// A selection case: the agent runs in `dir` — the absolute path of the
+    /// run's private copy of the case's `workspace` — and finds the skills
+    /// there the way its harness does in any project. No instructions are
+    /// supplied.
+    Workspace {
+        /// The copy's absolute path.
+        dir: &'a str,
+    },
+}
+
+impl<'a> SkillRef<'a> {
+    /// The instructions to supply to the agent; `None` on a selection run.
+    #[must_use]
+    pub fn instructions(&self) -> Option<&'a str> {
+        match self.delivery {
+            SkillDelivery::InForce { instructions } => Some(instructions),
+            SkillDelivery::Workspace { .. } => None,
+        }
+    }
+
+    /// The directory the agent runs in; `None` unless this is a selection run.
+    #[must_use]
+    pub fn workspace(&self) -> Option<&'a str> {
+        match self.delivery {
+            SkillDelivery::InForce { .. } => None,
+            SkillDelivery::Workspace { dir } => Some(dir),
+        }
+    }
 }
 
 /// The kind of judgement requested (`"boolean"`/`"numeric"` on the wire).
@@ -109,6 +151,12 @@ pub struct AssistantTurn {
     /// and the turn made no tool calls. The distinction matters: a spy on a
     /// channel-less run must err loudly, not read as "zero calls".
     pub mock_calls: Option<Vec<MockCall>>,
+    /// The skills the agent invoked this turn, each by the `name` its
+    /// `SKILL.md` front matter declares. `None` when the provider (or the
+    /// harness behind it) does not report invocations; `Some(vec![])` when it
+    /// does and the turn invoked none. The distinction matters: an `invoked`
+    /// eval on a run that reports nothing must err, not read as "not invoked".
+    pub skills_invoked: Option<Vec<String>>,
     /// A ready-to-run command that replays this run's recorded history (e.g.
     /// `oneharness history show <name> --history-dir <dir>`), set when the
     /// provider recorded run history for the turn. `None` for providers/configs
@@ -378,11 +426,14 @@ impl CommandProvider {
             skill: SkillPayload {
                 name: skill.name,
                 path: skill.dir,
-                instructions: skill.instructions,
+                // A selection run supplies none; the key stays, so the
+                // request's shape only ever grows.
+                instructions: skill.instructions().unwrap_or_default(),
             },
             messages,
             session,
             mocks: mocks.map(|plan| MocksPayload { rules: plan.rules }),
+            workspace: skill.workspace(),
         };
         let payload: RespondResponse = self.call(&request, "respond")?;
         if mocks.is_some() && payload.mock_calls.is_none() {
@@ -399,6 +450,7 @@ impl CommandProvider {
             session_id: payload.session_id,
             events: payload.events.unwrap_or_default(),
             mock_calls: payload.mock_calls,
+            skills_invoked: payload.skills_invoked,
             // The JSON-lines protocol has no history channel; a custom provider
             // that wants review-ability records it out of band.
             history_command: None,
@@ -497,7 +549,7 @@ impl Provider for CommandProvider {
 }
 
 /// The default [`Provider`]: runs each prompt on a harness through the
-/// `oneharness` CLI (targets **v0.34.0**, the line both SDKs bundle and
+/// `oneharness` CLI (targets **v0.35.0**, the line both SDKs bundle and
 /// `scripts/install-oneharness.sh` installs).
 ///
 /// Two things about that line shape the argv below. `oneharness run` prints a
@@ -508,16 +560,22 @@ impl Provider for CommandProvider {
 /// is moving to readable text. And its registry reports `supports_resume` for every harness,
 /// which is what [`supports_resume`] mirrors.
 ///
-/// Wires six real oneharness features:
+/// Wires seven real oneharness features:
 ///
 /// * `--system <skill instructions>` — the skill becomes a *real* system prompt
 ///   on the underlying harness (e.g. `--append-system-prompt` for claude-code),
 ///   instead of being inlined into the user message.
+/// * `--cwd <copy>` and no `--system` — a selection case (`workspace:` in the
+///   case) runs the harness in a private copy of the workspace, so it finds
+///   the AGENTS.md and skills the way it does in any project, and each
+///   result's `skills_invoked` is what the `invoked` eval is scored from.
+///   skilltest holds no rule for where a harness keeps skills or how an
+///   invocation looks in its transcript.
 /// * `--resume <session>` — multi-turn `respond` calls thread the previous
 ///   `session_id` so the harness sees a continuing conversation (and keeps its
 ///   tool state, files, etc.) instead of being re-prompted with a stringified
 ///   transcript. Used for harnesses that report `supports_resume` in the
-///   registry — every harness on v0.34 (see [`supports_resume`]). A harness
+///   registry — every harness on v0.35 (see [`supports_resume`]). A harness
 ///   that reports no `session_id` still falls back to the inline-transcript
 ///   path, because there is no handle to continue from.
 /// * `--events` — normalized tool events (`{kind, name, input, output, index}`)
@@ -601,7 +659,16 @@ struct OhResult {
     /// Normalized tool events oneharness lifted from the harness transcript (its
     /// `--events` output); `null`/absent when the harness exposes none.
     #[serde(default)]
-    events: Option<Vec<ToolEvent>>,
+    events: Option<Vec<OhEvent>>,
+    // llmlint: ignore-block[contracts_have_one_source_or_a_drift_gate] oneharness publishes no machine-readable form of its result contract (no `schema` command or file ships with the binary), so there is nothing to generate this field from or diff it against. It fails closed instead: a result without it reads as `null`, which an `invoked` eval reports as a provider error naming the platform, never as a pass or a fail. The pin gate (crates/skilltest-cli-e2e/tests/pins.rs) fixes which oneharness release this describes, and that release's own binary answers it in `just test-oneharness` (CI's e2e-claude workflow), which the gate leaves out because it deliberately requires no oneharness binary.
+    /// The skills the run's transcript shows the agent invoked, each by the
+    /// `name` its `SKILL.md` declares; `null`/absent when oneharness read no
+    /// transcript or recognizes no skill-invocation shape for the harness.
+    /// Read as reported: which harnesses report it, and how a skill is
+    /// recognized, is oneharness's knowledge alone.
+    #[serde(default)]
+    skills_invoked: Option<Vec<String>>,
+    // llmlint: ignore-end[contracts_have_one_source_or_a_drift_gate]
     #[serde(default, deserialize_with = "oh_failure_kind")]
     failure_kind: Option<ProviderErrorKind>,
 }
@@ -692,6 +759,10 @@ struct RunArgs<'a> {
     /// Becomes `--system <text>`; only set on `respond` so the skill is the
     /// system prompt rather than inlined into the user turn.
     system: Option<&'a str>,
+    /// Becomes `--cwd <dir>`; only set on a selection case's `respond`, so the
+    /// harness runs in the case's workspace copy and discovers the AGENTS.md
+    /// and skills there itself.
+    cwd: Option<&'a str>,
     /// Becomes `--resume <id>`; only set when the runner wants to continue a
     /// prior harness session.
     resume: Option<&'a str>,
@@ -725,6 +796,7 @@ impl<'a> RunArgs<'a> {
             model,
             prompt,
             system: None,
+            cwd: None,
             resume: None,
             mocks: None,
             history: None,
@@ -740,6 +812,8 @@ struct RunOutcome {
     session_id: Option<String>,
     usage: Option<Usage>,
     events: Vec<ToolEvent>,
+    /// The result's `skills_invoked`, as oneharness reported it.
+    skills_invoked: Option<Vec<String>>,
     /// The spy-log records (present iff the run had a mock plan; empty when
     /// the hook observed no tool calls).
     mock_calls: Option<Vec<MockCall>>,
@@ -879,11 +953,48 @@ fn oh_failure(
     }
 }
 
-fn tool_activity(events: Option<Vec<ToolEvent>>) -> Vec<ToolEvent> {
+/// One entry of a oneharness result's `events` (and the payload of a stream
+/// `event` line). oneharness leaves `kind` open — beside the two tool kinds it
+/// reports the agent's own `message` and `reasoning` text, and may add more —
+/// so it is read as the string it is and narrowed by
+/// [`OhEvent::into_tool_event`].
+// llmlint: ignore-block[contracts_have_one_source_or_a_drift_gate] oneharness publishes no machine-readable form of its event contract (no `schema` command or file ships with the binary), so there is nothing to generate these fields from or diff them against. The read is tolerant where oneharness is open — an unknown `kind` is dropped, an absent field defaults — and the tool kinds it narrows to are skilltest's own closed set. The pin gate (crates/skilltest-cli-e2e/tests/pins.rs) fixes which oneharness release this describes, and that release's own binary emits the events this parses in `just test-oneharness` (CI's e2e-claude workflow), which the gate leaves out because it deliberately requires no oneharness binary.
+#[derive(Deserialize)]
+struct OhEvent {
+    kind: String,
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    input: Option<serde_json::Value>,
+    #[serde(default)]
+    output: Option<String>,
+    #[serde(default)]
+    index: usize,
+}
+// llmlint: ignore-end[contracts_have_one_source_or_a_drift_gate]
+
+impl OhEvent {
+    /// The tool event this is, or `None` for one of oneharness's non-tool
+    /// kinds. Only tool activity is surfaced on a turn or streamed, so a
+    /// consumer never mistakes prose for an action. The surviving events keep
+    /// oneharness's `index`, which numbers the dropped kinds too, so it stays
+    /// ordered but need not be contiguous.
+    fn into_tool_event(self) -> Option<ToolEvent> {
+        Some(ToolEvent {
+            kind: ToolEventKind::parse(&self.kind)?,
+            name: self.name,
+            input: self.input,
+            output: self.output,
+            index: self.index,
+        })
+    }
+}
+
+fn tool_activity(events: Option<Vec<OhEvent>>) -> Vec<ToolEvent> {
     events
         .unwrap_or_default()
         .into_iter()
-        .filter(ToolEvent::is_tool_activity)
+        .filter_map(OhEvent::into_tool_event)
         .collect()
 }
 
@@ -1020,6 +1131,9 @@ impl OneharnessProvider {
         if let Some(system) = args.system {
             cmd.args(["--system", system]);
         }
+        if let Some(cwd) = args.cwd {
+            cmd.args(["--cwd", cwd]);
+        }
         if let Some(resume) = args.resume {
             cmd.args(["--resume", resume]);
         }
@@ -1145,6 +1259,7 @@ impl OneharnessProvider {
             session_id: result.session_id,
             usage: result.usage,
             events: tool_activity(result.events),
+            skills_invoked: result.skills_invoked,
             mock_calls,
             history_file,
         })
@@ -1188,6 +1303,9 @@ impl OneharnessProvider {
         }
         if let Some(system) = args.system {
             cmd.args(["--system", system]);
+        }
+        if let Some(cwd) = args.cwd {
+            cmd.args(["--cwd", cwd]);
         }
         if let Some(resume) = args.resume {
             cmd.args(["--resume", resume]);
@@ -1255,10 +1373,10 @@ impl OneharnessProvider {
             };
             match value.get("type").and_then(serde_json::Value::as_str) {
                 Some("event") => {
-                    if let Ok(event) = serde_json::from_value::<ToolEvent>(value["event"].clone()) {
-                        if !event.is_tool_activity() {
-                            continue;
-                        }
+                    let event = serde_json::from_value::<OhEvent>(value["event"].clone())
+                        .ok()
+                        .and_then(OhEvent::into_tool_event);
+                    if let Some(event) = event {
                         let flow = on_event(&event);
                         events.push(event);
                         if flow.is_break() {
@@ -1292,6 +1410,7 @@ impl OneharnessProvider {
                 session_id: None,
                 usage: None,
                 events,
+                skills_invoked: None,
                 mock_calls: None,
                 // An aborted run is never scored or reviewed.
                 history_file: None,
@@ -1361,6 +1480,7 @@ impl OneharnessProvider {
             session_id: result.session_id,
             usage: result.usage,
             events,
+            skills_invoked: result.skills_invoked,
             mock_calls,
             history_file,
         })
@@ -1405,7 +1525,8 @@ impl Provider for OneharnessProvider {
             harness: platform,
             model,
             prompt: &prompt,
-            system: Some(skill.instructions),
+            system: skill.instructions(),
+            cwd: skill.workspace(),
             resume: session,
             mocks,
             history: history_name.as_deref().map(|name| HistoryArgs {
@@ -1421,6 +1542,7 @@ impl Provider for OneharnessProvider {
             session_id: outcome.session_id,
             events: outcome.events,
             mock_calls: outcome.mock_calls,
+            skills_invoked: outcome.skills_invoked,
             history_command,
         })
     }
@@ -1464,7 +1586,8 @@ impl Provider for OneharnessProvider {
                 harness: platform,
                 model,
                 prompt: &prompt,
-                system: Some(skill.instructions),
+                system: skill.instructions(),
+                cwd: skill.workspace(),
                 resume: session,
                 mocks,
                 history: history_name.as_deref().map(|name| HistoryArgs {
@@ -1482,6 +1605,7 @@ impl Provider for OneharnessProvider {
             session_id: outcome.session_id,
             events: outcome.events,
             mock_calls: outcome.mock_calls,
+            skills_invoked: outcome.skills_invoked,
             history_command,
         })
     }
@@ -1529,7 +1653,7 @@ impl Provider for OneharnessProvider {
 }
 
 /// The harnesses oneharness's registry marks `supports_resume = true` — the
-/// whole v0.34 matrix. Mirrored rather than probed so a run costs no extra
+/// whole v0.35 matrix. Mirrored rather than probed so a run costs no extra
 /// subprocess; `supports_resume_matches_the_real_registry` (the hermetic
 /// oneharness suite) fails the moment the two disagree.
 ///
@@ -2689,7 +2813,7 @@ mod tests {
 
     #[test]
     fn supports_resume_covers_known_harnesses() {
-        // Every harness in the oneharness v0.34 registry (the drift alarm in
+        // Every harness in the oneharness v0.35 registry (the drift alarm in
         // the skilltest-oneharness-e2e suite holds this to the real
         // `oneharness list`).
         for harness in [
@@ -3068,7 +3192,9 @@ mod tests {
         let skill = SkillRef {
             name: "s",
             dir: "/tmp/s",
-            instructions: "do things",
+            delivery: SkillDelivery::InForce {
+                instructions: "do things",
+            },
         };
         let turn = split
             .respond("claude-code", "m", &skill, &[], None)
@@ -3082,7 +3208,7 @@ mod tests {
         let skill = SkillRef {
             name: "s",
             dir: "/tmp/s",
-            instructions: "x",
+            delivery: SkillDelivery::InForce { instructions: "x" },
         };
         assert!(provider.respond("p", "m", &skill, &[], None).is_err());
     }
@@ -3127,7 +3253,9 @@ mod tests {
             SkillRef {
                 name: "greeter",
                 dir: "/tmp/greeter",
-                instructions: "Be nice.",
+                delivery: SkillDelivery::InForce {
+                    instructions: "Be nice.",
+                },
             }
         }
 
@@ -3499,7 +3627,7 @@ mod tests {
                 )
                 .unwrap();
             assert_eq!(turn.events.len(), 1);
-            assert_eq!(turn.events[0].kind, "tool_call");
+            assert_eq!(turn.events[0].kind, ToolEventKind::ToolCall);
             assert_eq!(turn.events[0].name.as_deref(), Some("bash"));
             assert_eq!(
                 turn.events[0].input,
@@ -3588,12 +3716,12 @@ mod tests {
                     &[Message::user("hi")],
                     None,
                     &mut |event| {
-                        seen.push(event.kind.clone());
+                        seen.push(event.kind);
                         ControlFlow::Continue(())
                     },
                 )
                 .unwrap();
-            assert_eq!(seen, ["tool_call"]);
+            assert_eq!(seen, [ToolEventKind::ToolCall]);
             assert_eq!(turn.events.len(), 1);
             assert_eq!(turn.events[0].index, 1);
         }
@@ -3622,7 +3750,7 @@ mod tests {
                 )
                 .unwrap();
             assert_eq!(turn.events.len(), 1);
-            assert_eq!(turn.events[0].kind, "tool_call");
+            assert_eq!(turn.events[0].kind, ToolEventKind::ToolCall);
         }
 
         #[test]
@@ -4683,6 +4811,7 @@ echo '{{"results":[{{"status":"ok","text":"done"}}]}}'
                     name: "pushes".into(),
                     skill: self.dir.join("skill"),
                     input: "Tidy the repo".into(),
+                    workspace: None,
                     user: Some(crate::testcase::SimulatedUser {
                         persona: "a busy maintainer".into(),
                         done_when: None,

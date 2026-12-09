@@ -1,0 +1,7 @@
+# The live selection case: real Claude Code runs in a copy of ./workspace and
+# must pick clinic-scheduler over clinic-reminders on its own.
+skill: ./workspace/.claude/skills/clinic-scheduler
+workspace: ./workspace
+input: "Please book Mr. Okafor in for a check-up next Tuesday at 9am."
+evals:
+  - type: invoked

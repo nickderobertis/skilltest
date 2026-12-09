@@ -6,6 +6,31 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 
+class ExpectNoCalls(BaseModel):
+    """
+    `not_called`: no matching call.
+    """
+
+    rule: Literal["none"]
+
+
+class ExpectAtLeastOneCall(BaseModel):
+    """
+    `called` without `times`: one matching call or more.
+    """
+
+    rule: Literal["at_least_once"]
+
+
+class ExpectExactCalls(BaseModel):
+    """
+    `called` with `times`: that many matching calls, no more and no fewer.
+    """
+
+    rule: Literal["exactly"]
+    times: int = Field(..., description="The required count (never 0: that is `not_called`).", ge=1)
+
+
 class BooleanDetail(BaseModel):
     """
     The kind-specific detail of an eval outcome, for reporting.
@@ -42,14 +67,26 @@ class CallsDetail(BaseModel):
     """
 
     count: int = Field(..., description="Matching calls observed.", ge=0)
-    kind: Literal["calls"]
-    negated: bool | None = Field(
-        False, description="True for `not_called` (the eval required absence)."
+    expected: ExpectNoCalls | ExpectAtLeastOneCall | ExpectExactCalls = Field(
+        ..., description="What the eval required of that count."
     )
-    times: int | None = Field(
-        None,
-        description='The exact count required (`times`); `null` means "at least one"\n(or, with `negated`, "none").',
-        ge=0,
+    kind: Literal["calls"]
+
+
+class InvokedDetail(BaseModel):
+    """
+    The deterministic `invoked` verdict: whether the agent invoked the
+    skill under test, and everything it did invoke.
+    """
+
+    invoked: bool = Field(..., description="Whether `skill` is among `skills_invoked`.")
+    kind: Literal["invoked"]
+    skill: str = Field(
+        ..., description="The name checked: the skill under test's `SKILL.md` front matter\n`name`."
+    )
+    skills_invoked: list[str] = Field(
+        ...,
+        description="Every skill name the run reported invoking, in order of first\ninvocation.",
     )
 
 
@@ -58,7 +95,7 @@ class EvalOutcome(BaseModel):
     The result of running one eval against a transcript.
     """
 
-    detail: BooleanDetail | NumericDetail | CallsDetail = Field(
+    detail: BooleanDetail | NumericDetail | CallsDetail | InvokedDetail = Field(
         ..., description="Kind-specific verdict detail."
     )
     label: str = Field(..., description="The eval's label (name or criterion).")
@@ -75,9 +112,8 @@ class MockCall(BaseModel):
     ran); this shows what the skill *attempted*.
     """
 
-    action: str = Field(
-        ...,
-        description="The verdict applied: `allow` (fell through every rule), `deny`,\n`rewrite`, or `stub`.",
+    action: Literal["allow", "deny", "rewrite", "stub"] = Field(
+        ..., description="The verdict applied."
     )
     input: Any | None = Field(
         None, description="The tool's original input arguments; `null` when the event carried none."
@@ -91,6 +127,36 @@ class MockCall(BaseModel):
     )
     tool: str | None = Field(
         None, description="Tool name as the harness reported it; `null` when the event named none."
+    )
+
+
+class Usage(BaseModel):
+    """
+    Token / cost usage for one provider call.
+
+    Each field is independently optional because not every harness reports every
+    signal (cost is commonly absent on subscription auth; some harnesses report
+    no usage at all). The whole struct is `Option<Usage>` on a turn — `None`
+    means "no signal," not "zero."
+    """
+
+    cost_usd: float | None = None
+    input_tokens: int | None = Field(None, ge=0)
+    output_tokens: int | None = Field(None, ge=0)
+
+
+class Summary(BaseModel):
+    """
+    Aggregate pass/fail counts for a report.
+    """
+
+    cases: int = Field(..., description="Distinct test cases represented.", ge=0)
+    failed: int = Field(..., description="Runs that failed.", ge=0)
+    passed: int = Field(..., description="Runs that passed.", ge=0)
+    runs: int = Field(..., description="Total (case × platform × model) runs.", ge=0)
+    usage: Usage | None = Field(
+        None,
+        description="Aggregated token/cost usage across every run in the report. Omitted\nwhen no run reported usage.",
     )
 
 
@@ -116,7 +182,7 @@ class ToolEvent(BaseModel):
         None,
         description="Structured tool arguments (the command, the file path); `null` when none.",
     )
-    kind: str = Field(
+    kind: Literal["tool_call", "tool_result"] = Field(
         ...,
         description="`tool_call` (the skill invoked a tool) or `tool_result` (the observation).",
     )
@@ -127,21 +193,6 @@ class ToolEvent(BaseModel):
     output: str | None = Field(
         None, description="The result/observation text, when the transcript exposed it."
     )
-
-
-class Usage(BaseModel):
-    """
-    Token / cost usage for one provider call.
-
-    Each field is independently optional because not every harness reports every
-    signal (cost is commonly absent on subscription auth; some harnesses report
-    no usage at all). The whole struct is `Option<Usage>` on a turn — `None`
-    means "no signal," not "zero."
-    """
-
-    cost_usd: float | None = None
-    input_tokens: int | None = Field(None, ge=0)
-    output_tokens: int | None = Field(None, ge=0)
 
 
 class Message(BaseModel):
@@ -155,21 +206,6 @@ class Message(BaseModel):
         description="The normalized tool events the skill took producing this turn (assistant\nturns only, and only when the harness exposed a tool transcript via\noneharness `--events`). Empty otherwise. Surfaced for post-hoc analysis\nand streamed live for short-circuiting.",
     )
     role: Literal["user", "assistant", "system"] = Field(..., description="Who produced a message.")
-
-
-class Summary(BaseModel):
-    """
-    Aggregate pass/fail counts for a report.
-    """
-
-    cases: int = Field(..., description="Distinct test cases represented.", ge=0)
-    failed: int = Field(..., description="Runs that failed.", ge=0)
-    passed: int = Field(..., description="Runs that passed.", ge=0)
-    runs: int = Field(..., description="Total (case × platform × model) runs.", ge=0)
-    usage: Usage | None = Field(
-        None,
-        description="Aggregated token/cost usage across every run in the report. Omitted\nwhen no run reported usage.",
-    )
 
 
 class Transcript(BaseModel):

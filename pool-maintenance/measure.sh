@@ -77,9 +77,9 @@ only_in() {
 }
 
 # The gate's build of the workspace's test targets (`just coverage` selects the
-# same: the whole workspace with the fake provider). Extra arguments go to cargo.
+# same: the whole workspace). Extra arguments go to cargo.
 build_tests() {
-  cargo test --workspace --features fake-provider --no-run --locked --quiet "$@" >/dev/null
+  cargo test --workspace --no-run --locked --quiet "$@" >/dev/null
 }
 
 # (a) Clear any backlog, untimed; its report is kept apart from the figure.
@@ -95,7 +95,7 @@ while IFS= read -r package; do
   profile_args+=(--config "profile.dev.package.$package.debug=\"line-tables-only\"")
 done <<<"$packages"
 build_tests "${profile_args[@]}" ||
-  fail "the alternative-profile build failed" "run \`cargo test --workspace --features fake-provider --no-run\` to see why"
+  fail "the alternative-profile build failed" "run \`cargo test --workspace --no-run\` to see why"
 entries after-alt
 only_in after-alt before-alt alt
 [ -s "$work/alt.txt" ] ||
@@ -110,7 +110,7 @@ while IFS= read -r entry; do
 done <"$work/alt.txt" || fail "cannot read $work/alt.txt" "check that $work is readable"
 
 # (c) The ordinary gate build: each unit's newest build is now the ordinary one.
-build_tests || fail "the ordinary build failed" "run \`cargo test --workspace --features fake-provider --no-run\` to see why"
+build_tests || fail "the ordinary build failed" "run \`cargo test --workspace --no-run\` to see why"
 entries before-timed
 only_in alt before-timed missing
 missing="$(cat "$work/missing.txt")" || fail "cannot read $work/missing.txt" "check that $work is readable"

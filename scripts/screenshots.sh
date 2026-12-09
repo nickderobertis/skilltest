@@ -3,7 +3,7 @@
 # PRs (see screencomp.toml + the visual-docs steps of .github/workflows/ci.yml).
 #
 # It drives the REAL release `skilltest` binary against the bundled deterministic
-# `skilltest-fake-provider` (the `fake-provider` feature) using dedicated fixtures
+# `skilltest-fake-provider` (its own crate) using dedicated fixtures
 # under screenshots/fixture/ — exactly as the e2e suite drives the built CLI — so
 # the captured output is genuine CLI output; only the model is faked (no harness,
 # no network, no cost). Each scene's output is rendered to a deterministic SVG by
@@ -22,6 +22,11 @@
 #   mocks       a `run` of a case that mocks + spies on tool calls: a `stub`
 #               intercepts `git push`, a `deny` blocks `rm -rf`, and the
 #               deterministic `not_called` eval catches the blocked command.
+#   selection   a `run` of a folder of selection cases sharing one workspace (an
+#               AGENTS.md and two installed skills), one prompt per case: two
+#               select the skill under test, and the third reports the skill
+#               the agent invoked instead. The same `format` toggle: `human`
+#               (the folder) and `json` (the failing case's `invoked` detail).
 #   validate    validating a folder of skills, one of which is missing its
 #               `description` (a real finding).
 #   init        scaffolding a starter project.
@@ -64,13 +69,12 @@ if ! command -v freeze >/dev/null 2>&1; then
 fi
 
 # Build the binaries the capture drives: the real CLI and the deterministic fake
-# provider (the `fake-provider` feature builds both bins). Release, like a user
+# provider, each its own package. Release, like a user
 # would run.
 skilltest_bin="$repo_root/target/release/skilltest"
 fake_bin="$repo_root/target/release/skilltest-fake-provider"
 if [ -z "${SCREENSHOTS_NO_BUILD:-}" ] || [ ! -x "$skilltest_bin" ] || [ ! -x "$fake_bin" ]; then
-  cargo build --release --locked --features fake-provider -p skilltest-cli \
-    --bin skilltest --bin skilltest-fake-provider >&2
+  cargo build --release --locked -p skilltest-cli -p skilltest-fake-provider >&2
 fi
 
 # Portable SHA-256 (Linux coreutils vs macOS/BSD).
@@ -201,6 +205,16 @@ render_scene "run" '{"format":"json"}' "run-json.svg" "$out"
 out="$tmp_state/mocks.txt"
 capture mocks 1 out "$out" "$fixture" "${run_cmd[@]}" mocks/guardrail.yaml
 render_scene "mocks" "{}" "mocks.svg" "$out"
+
+# --- selection: one workspace, one prompt per case, each its own pass/fail -----
+# One prompt selects the other skill, so both captures exit 1.
+out="$tmp_state/selection-human.txt"
+capture selection-human 1 out "$out" "$fixture" "${run_cmd[@]}" selection/cases
+render_scene "selection" '{"format":"human"}' "selection-human.svg" "$out"
+
+out="$tmp_state/selection-json.txt"
+capture selection-json 1 out "$out" "$fixture" "${run_cmd[@]}" selection/cases/moves_after_reminder.yaml --format json
+render_scene "selection" '{"format":"json"}' "selection-json.svg" "$out"
 
 # --- validate: a folder of skills, one missing its `description` --------------
 # Findings print to stderr; run from the fixture dir so the finding's skill path

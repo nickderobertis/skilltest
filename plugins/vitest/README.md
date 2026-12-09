@@ -49,6 +49,13 @@ test("greeter across the matrix", async () => {
 });
 ```
 
+To test that an agent _picks_ a skill, give the case a `workspace` (a folder
+holding an `AGENTS.md` and installed skills) and the `invoked()` eval: the agent
+runs in a copy of the folder without the skill's instructions, and the eval
+passes when it invoked the skill on its own. Call `skillTest` once per prompt in
+a loop and each is its own result
+([selection cases](https://github.com/nickderobertis/skilltest/blob/main/docs/schema.md#testing-skill-selection-workspace--invoked)).
+
 ## Or point at a YAML file
 
 `skillTest` and `runSkill` accept a path just as well

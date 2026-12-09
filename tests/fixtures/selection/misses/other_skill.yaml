@@ -1,0 +1,6 @@
+# The agent picks the distractor skill, so the scheduler's invoked eval fails.
+skill: ../workspace/.claude/skills/scheduler
+workspace: ../workspace
+input: "Please remind Mr. Okafor about tomorrow's visit."
+evals:
+  - type: invoked

@@ -3,8 +3,12 @@
 //! numeric score compared against a threshold). The deterministic kinds
 //! (`called` / `not_called`) assert on the mock/spy channel's observed tool
 //! calls — no judge, no flakiness — referencing a `mocks:` declaration by name.
+//! `invoked` is deterministic too: it asks whether the agent of a selection
+//! case (one with a `workspace`) invoked the skill under test on its own, from
+//! the skill names the run reported.
 
 use std::collections::BTreeMap;
+use std::num::NonZeroU64;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -126,6 +130,18 @@ pub struct NotCalledEval {
     pub name: Option<String>,
 }
 
+/// Deterministic: assert the agent invoked the skill under test on its own.
+/// Only valid on a selection case (one with a `workspace`), where the agent is
+/// not handed the skill and must find it. Passes when the skill's `SKILL.md`
+/// front matter `name` is among the skills the run reported invoking.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct InvokedEval {
+    /// Optional human label for reports.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
 /// An eval specification, as written in a test case's YAML (or compiled by an
 /// SDK's case builders).
 ///
@@ -147,22 +163,25 @@ pub enum Eval {
     #[serde(rename = "not_called")]
     #[schemars(title = "NotCalledEval")]
     NotCalled(NotCalledEval),
+    #[schemars(title = "InvokedEval")]
+    Invoked(InvokedEval),
 }
 
 impl Eval {
     /// The criterion text the judge sees; `None` for the deterministic
-    /// (`called`/`not_called`) kinds, which no judge ever scores.
+    /// (`called`/`not_called`/`invoked`) kinds, which no judge ever scores.
     #[must_use]
     pub fn criterion(&self) -> Option<&str> {
         match self {
             Eval::Boolean(BooleanEval { criterion, .. })
             | Eval::Numeric(NumericEval { criterion, .. }) => Some(criterion),
-            Eval::Called(_) | Eval::NotCalled(_) => None,
+            Eval::Called(_) | Eval::NotCalled(_) | Eval::Invoked(_) => None,
         }
     }
 
     /// A short label for reports: the explicit `name` if given, else the
-    /// criterion (judge kinds) or `called: <mock>` / `not_called: <mock>`.
+    /// criterion (judge kinds), `called: <mock>` / `not_called: <mock>`, or
+    /// `invoked`.
     #[must_use]
     pub fn label(&self) -> String {
         match self {
@@ -178,6 +197,9 @@ impl Eval {
             Eval::NotCalled(NotCalledEval { name, mock, .. }) => name
                 .clone()
                 .unwrap_or_else(|| format!("not_called: {mock}")),
+            Eval::Invoked(InvokedEval { name }) => {
+                name.clone().unwrap_or_else(|| "invoked".to_string())
+            }
         }
     }
 
@@ -238,9 +260,37 @@ impl Eval {
                 }
                 validate_where(r#where, &format!("eval `{}`", self.label()))?;
             }
-            Eval::Boolean(_) => {}
+            Eval::Boolean(_) | Eval::Invoked(_) => {}
         }
         Ok(())
+    }
+
+    /// Apply the `invoked` eval's pass rule: `skill` (the skill under test's
+    /// declared name) is among `skills_invoked`, the names the run reported.
+    /// Only meaningful for [`Eval::Invoked`].
+    ///
+    /// # Errors
+    /// [`Error::Invalid`] if invoked on any other eval kind (a runner bug,
+    /// surfaced loudly rather than scored vacuously).
+    pub fn outcome_for_invocations(
+        &self,
+        skill: &str,
+        skills_invoked: &[String],
+    ) -> Result<EvalOutcome> {
+        if !matches!(self, Eval::Invoked(_)) {
+            return Err(Error::Invalid(
+                "outcome_for_invocations invoked on an eval that is not `invoked`".into(),
+            ));
+        }
+        let found = InvokedDetail::new(skill, skills_invoked.to_vec());
+        let passed = found.invoked();
+        let detail = EvalDetail::Invoked(found);
+        Ok(EvalOutcome {
+            label: self.label(),
+            passed,
+            reason: detail.summary(),
+            detail,
+        })
     }
 
     /// Apply a deterministic call eval's pass rule to the number of matching
@@ -252,30 +302,28 @@ impl Eval {
     /// [`Error::Invalid`] if invoked on a judge-backed eval kind (a runner bug,
     /// surfaced loudly rather than scored vacuously).
     pub fn outcome_for_calls(&self, count: usize, observed: &str) -> Result<EvalOutcome> {
-        let (times, negated, mock) = match self {
-            Eval::Called(CalledEval { times, mock, .. }) => (*times, false, mock),
-            Eval::NotCalled(NotCalledEval { mock, .. }) => (None, true, mock),
+        let (expected, mock) = match self {
+            Eval::Called(CalledEval { times, mock, .. }) => (
+                times.map_or(CallExpectation::AtLeastOnce, |times| {
+                    // `times: 0` is refused by `validate`; exactly none is `None`.
+                    NonZeroU64::new(times).map_or(CallExpectation::None, |times| {
+                        CallExpectation::Exactly { times }
+                    })
+                }),
+                mock,
+            ),
+            Eval::NotCalled(NotCalledEval { mock, .. }) => (CallExpectation::None, mock),
             _ => {
                 return Err(Error::Invalid(
                     "outcome_for_calls invoked on a judge-backed eval".into(),
                 ))
             }
         };
-        let passed = if negated {
-            count == 0
-        } else {
-            match times {
-                Some(t) => count as u64 == t,
-                None => count > 0,
-            }
-        };
-        let expectation = if negated {
-            "no matching calls".to_string()
-        } else {
-            match times {
-                Some(t) => format!("exactly {t}"),
-                None => "at least one".to_string(),
-            }
+        let passed = expected.satisfied(count);
+        let expectation = match expected {
+            CallExpectation::None => "no matching calls".to_string(),
+            CallExpectation::AtLeastOnce => "at least one".to_string(),
+            CallExpectation::Exactly { times } => format!("exactly {times}"),
         };
         let reason = if passed {
             format!("mock `{mock}` matched {count} call(s)")
@@ -287,11 +335,7 @@ impl Eval {
         Ok(EvalOutcome {
             label: self.label(),
             passed,
-            detail: EvalDetail::Calls {
-                count,
-                times,
-                negated,
-            },
+            detail: EvalDetail::Calls { count, expected },
             reason,
         })
     }
@@ -347,10 +391,11 @@ impl Eval {
                 "judge",
                 "numeric eval received a boolean verdict",
             )),
-            // Deterministic kinds are scored via `outcome_for_calls`, never by
-            // a judge verdict — routing one here is a runner bug.
-            (Eval::Called(_) | Eval::NotCalled(_), _) => Err(Error::Invalid(
-                "a call eval cannot be scored by a judge verdict".into(),
+            // Deterministic kinds are scored via `outcome_for_calls` and
+            // `outcome_for_invocations`, never by a judge verdict — routing
+            // one here is a runner bug.
+            (Eval::Called(_) | Eval::NotCalled(_) | Eval::Invoked(_), _) => Err(Error::Invalid(
+                "a deterministic eval cannot be scored by a judge verdict".into(),
             )),
         }
     }
@@ -365,11 +410,46 @@ pub enum JudgeValue {
     Number(f64),
 }
 
+/// What a `called` / `not_called` eval required of the number of matching
+/// calls. One value says it whole, so a verdict cannot carry an exact count
+/// beside "none".
+///
+/// The variant titles name the generated SDK model for each union arm, so keep
+/// them stable: they are part of the SDK API surface.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "rule", rename_all = "snake_case")]
+pub enum CallExpectation {
+    /// `not_called`: no matching call.
+    #[schemars(title = "ExpectNoCalls")]
+    None,
+    /// `called` without `times`: one matching call or more.
+    #[schemars(title = "ExpectAtLeastOneCall")]
+    AtLeastOnce,
+    /// `called` with `times`: that many matching calls, no more and no fewer.
+    #[schemars(title = "ExpectExactCalls")]
+    Exactly {
+        /// The required count (never 0: that is `not_called`).
+        times: NonZeroU64,
+    },
+}
+
+impl CallExpectation {
+    /// Whether `count` matching calls meet the expectation.
+    #[must_use]
+    pub fn satisfied(self, count: usize) -> bool {
+        match self {
+            Self::None => count == 0,
+            Self::AtLeastOnce => count > 0,
+            Self::Exactly { times } => count as u64 == times.get(),
+        }
+    }
+}
+
 /// The kind-specific detail of an eval outcome, for reporting.
 ///
 /// The variant titles name the generated SDK model for each union arm, so keep
 /// them stable: they are part of the SDK API surface.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum EvalDetail {
     #[schemars(title = "BooleanDetail")]
@@ -386,19 +466,106 @@ pub enum EvalDetail {
     Calls {
         /// Matching calls observed.
         count: usize,
-        /// The exact count required (`times`); `null` means "at least one"
-        /// (or, with `negated`, "none").
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        times: Option<u64>,
-        /// True for `not_called` (the eval required absence).
-        #[serde(default)]
-        negated: bool,
+        /// What the eval required of that count.
+        expected: CallExpectation,
     },
+    /// The deterministic `invoked` verdict: whether the agent invoked the
+    /// skill under test, and everything it did invoke.
+    #[schemars(title = "InvokedDetail")]
+    Invoked(InvokedDetail),
+}
+
+/// What an `invoked` eval found. `invoked` is stated on the wire for a reader
+/// that wants the verdict without searching the list, but it is never held
+/// apart from the list it is read off: [`InvokedDetail::new`] derives it, and
+/// reading one back refuses a document whose `invoked` contradicts its names.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(try_from = "InvokedDetailWire")]
+// Inlined so the report schema states the detail as the one object it is on
+// the wire, beside its `kind`, as the other detail kinds are.
+#[schemars(inline)]
+pub struct InvokedDetail {
+    /// The name checked: the skill under test's `SKILL.md` front matter
+    /// `name`.
+    skill: String,
+    /// Whether `skill` is among `skills_invoked`.
+    invoked: bool,
+    /// Every skill name the run reported invoking, in order of first
+    /// invocation.
+    skills_invoked: Vec<String>,
+}
+
+impl InvokedDetail {
+    /// The verdict on `skill` given every name the run reported invoking.
+    #[must_use]
+    pub fn new(skill: impl Into<String>, skills_invoked: Vec<String>) -> Self {
+        let skill = skill.into();
+        Self {
+            invoked: skills_invoked.contains(&skill),
+            skill,
+            skills_invoked,
+        }
+    }
+
+    /// The name checked.
+    #[must_use]
+    pub fn skill(&self) -> &str {
+        &self.skill
+    }
+
+    /// Whether the skill is among the names the run invoked.
+    #[must_use]
+    pub fn invoked(&self) -> bool {
+        self.invoked
+    }
+
+    /// Every skill name the run reported invoking, in order of first invocation.
+    #[must_use]
+    pub fn skills_invoked(&self) -> &[String] {
+        &self.skills_invoked
+    }
+}
+
+/// [`InvokedDetail`] as a document states it, before its `invoked` is held to
+/// its names.
+#[derive(Deserialize, JsonSchema)]
+struct InvokedDetailWire {
+    /// The name checked: the skill under test's `SKILL.md` front matter
+    /// `name`.
+    skill: String,
+    /// Whether `skill` is among `skills_invoked`.
+    invoked: bool,
+    /// Every skill name the run reported invoking, in order of first
+    /// invocation.
+    skills_invoked: Vec<String>,
+}
+
+impl TryFrom<InvokedDetailWire> for InvokedDetail {
+    type Error = String;
+
+    fn try_from(wire: InvokedDetailWire) -> std::result::Result<Self, String> {
+        let detail = Self::new(wire.skill, wire.skills_invoked);
+        if detail.invoked == wire.invoked {
+            Ok(detail)
+        } else {
+            Err(format!(
+                "invoked detail field `invoked` is {}, but `skills_invoked` {} `{}`",
+                wire.invoked,
+                if detail.invoked {
+                    "lists"
+                } else {
+                    "does not list"
+                },
+                detail.skill
+            ))
+        }
+    }
 }
 
 impl EvalDetail {
     /// A compact human description of the verdict, e.g. `8.0 >= 7`,
-    /// `true (expected true)`, or `2 calls (expected exactly 1)`.
+    /// `true (expected true)`, `2 calls (expected exactly 1)`, or
+    /// `` `scheduler` not invoked; the agent invoked `calendar` instead ``.
     #[must_use]
     pub fn summary(&self) -> String {
         match self {
@@ -410,21 +577,35 @@ impl EvalDetail {
                 threshold,
                 comparator,
             } => format!("{value} {} {threshold}", comparator.symbol()),
-            EvalDetail::Calls {
-                count,
-                times,
-                negated,
-            } => {
+            EvalDetail::Calls { count, expected } => {
                 let noun = if *count == 1 { "call" } else { "calls" };
-                let expected = if *negated {
-                    "none".to_string()
-                } else {
-                    match times {
-                        Some(t) => format!("exactly {t}"),
-                        None => "at least 1".to_string(),
-                    }
+                let expected = match expected {
+                    CallExpectation::None => "none".to_string(),
+                    CallExpectation::AtLeastOnce => "at least 1".to_string(),
+                    CallExpectation::Exactly { times } => format!("exactly {times}"),
                 };
                 format!("{count} {noun} (expected {expected})")
+            }
+            EvalDetail::Invoked(found) if found.invoked() => {
+                format!("`{}` invoked", found.skill())
+            }
+            EvalDetail::Invoked(found) if found.skills_invoked().is_empty() => {
+                format!(
+                    "`{}` not invoked; the agent invoked no skill",
+                    found.skill()
+                )
+            }
+            EvalDetail::Invoked(found) => {
+                let skill = found.skill();
+                let others: Vec<String> = found
+                    .skills_invoked()
+                    .iter()
+                    .map(|name| format!("`{name}`"))
+                    .collect();
+                format!(
+                    "`{skill}` not invoked; the agent invoked {} instead",
+                    others.join(", ")
+                )
             }
         }
     }
@@ -691,8 +872,7 @@ mod tests {
             failed.detail,
             EvalDetail::Calls {
                 count: 0,
-                times: None,
-                negated: false
+                expected: CallExpectation::AtLeastOnce
             }
         ));
 
@@ -706,7 +886,10 @@ mod tests {
         assert!(!violated.passed);
         assert!(matches!(
             violated.detail,
-            EvalDetail::Calls { negated: true, .. }
+            EvalDetail::Calls {
+                expected: CallExpectation::None,
+                ..
+            }
         ));
 
         // Routing a judge eval here is a loud bug, not a vacuous score.
@@ -715,23 +898,88 @@ mod tests {
     }
 
     #[test]
+    fn invoked_parses_and_scores_from_the_reported_names() {
+        let eval: Eval = serde_saphyr::from_str("type: invoked\n").unwrap();
+        eval.validate().unwrap();
+        assert_eq!(eval.label(), "invoked");
+        assert!(eval.criterion().is_none());
+        let named: Eval = serde_saphyr::from_str("type: invoked\nname: picks it\n").unwrap();
+        assert_eq!(named.label(), "picks it");
+        // Only `name` is accepted.
+        assert!(serde_saphyr::from_str::<Eval>("type: invoked\nskill: x\n").is_err());
+
+        let names = |list: &[&str]| list.iter().map(ToString::to_string).collect::<Vec<_>>();
+        let hit = eval
+            .outcome_for_invocations("scheduler", &names(&["calendar", "scheduler"]))
+            .unwrap();
+        assert!(hit.passed);
+        assert_eq!(hit.reason, "`scheduler` invoked");
+
+        let other = eval
+            .outcome_for_invocations("scheduler", &names(&["calendar", "reminders"]))
+            .unwrap();
+        assert!(!other.passed);
+        assert_eq!(
+            other.reason,
+            "`scheduler` not invoked; the agent invoked `calendar`, `reminders` instead"
+        );
+        assert_eq!(
+            other.detail,
+            EvalDetail::Invoked(InvokedDetail::new(
+                "scheduler",
+                names(&["calendar", "reminders"])
+            ))
+        );
+        // `invoked` is read off the names, and a document that contradicts
+        // them is refused on the way back in.
+        let wire = serde_json::to_value(&other.detail).unwrap();
+        assert_eq!(wire["invoked"], false);
+        assert_eq!(
+            serde_json::from_value::<EvalDetail>(wire.clone()).unwrap(),
+            other.detail
+        );
+        let mut contradiction = wire;
+        contradiction["invoked"] = true.into();
+        let err = serde_json::from_value::<EvalDetail>(contradiction).unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("`invoked` is true, but `skills_invoked` does not list `scheduler`"),
+            "{err}"
+        );
+
+        let none = eval.outcome_for_invocations("scheduler", &[]).unwrap();
+        assert!(!none.passed);
+        assert_eq!(
+            none.reason,
+            "`scheduler` not invoked; the agent invoked no skill"
+        );
+
+        // Routing another kind here, or this kind to a judge, is a loud bug.
+        let judge: Eval = serde_saphyr::from_str("type: boolean\ncriterion: x\n").unwrap();
+        assert!(judge.outcome_for_invocations("s", &[]).is_err());
+        assert!(eval
+            .outcome(&JudgeValue::Bool(true), String::new())
+            .is_err());
+        assert!(eval.outcome_for_calls(0, "").is_err());
+    }
+
+    #[test]
     fn calls_detail_summary_reads_naturally() {
         let one = EvalDetail::Calls {
             count: 1,
-            times: Some(1),
-            negated: false,
+            expected: CallExpectation::Exactly {
+                times: NonZeroU64::MIN,
+            },
         };
         assert_eq!(one.summary(), "1 call (expected exactly 1)");
         let none_wanted = EvalDetail::Calls {
             count: 2,
-            times: None,
-            negated: true,
+            expected: CallExpectation::None,
         };
         assert_eq!(none_wanted.summary(), "2 calls (expected none)");
         let at_least = EvalDetail::Calls {
             count: 0,
-            times: None,
-            negated: false,
+            expected: CallExpectation::AtLeastOnce,
         };
         assert_eq!(at_least.summary(), "0 calls (expected at least 1)");
     }

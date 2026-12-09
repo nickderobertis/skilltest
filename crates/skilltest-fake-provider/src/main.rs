@@ -22,6 +22,22 @@
 //!     mocked result". A stub sequence arrives as a rewrite to a counter
 //!     command, which is executed through `sh` exactly as a harness's shell
 //!     tool would, so successive calls in a run get successive responses.
+//!     When the request carries a `workspace` (a selection case), the skill's
+//!     instructions are not supplied, so the script is read from the
+//!     workspace's `AGENTS.md` instead — the provider "runs the agent there".
+//!     The same `fake-reply:` / `fake-tool:` markers apply, and each
+//!     `fake-select: <keyword> -> <skills>` marker whose keyword appears in
+//!     the latest user message (case-insensitively; first match wins) decides
+//!     the response's `skills_invoked`: a comma-separated list of names, `-`
+//!     for none (`[]`), or `?` to report nothing (the key is omitted, as a
+//!     harness that reports no invocations does). No matching marker reports
+//!     `[]`.
+//!   * `SKILLTEST_FAKE_PROVIDER_LOG=<file>` — when set, every request is
+//!     appended to the file as one JSON line `{"request": …}`; a request with
+//!     a `workspace` also records `"workspace_files"`, each file under it by
+//!     relative path with its text, and `"workspace_links"`, the relative
+//!     path of each entry that is a link, so a test can see what the agent
+//!     was handed after the run's copy is gone.
 //!   * `user` — replies with the text after a `say:` marker in the persona (or
 //!     `"continue"`). Never stops on its own.
 //!   * `judge` — scores against the concatenated assistant text. Backtick-quoted
@@ -30,14 +46,15 @@
 //!     turns-ok. Numeric = the fraction present, mapped onto `[min, max]` (0 if
 //!     the turns gate fails).
 
-use std::io::Read;
+use std::io::{Read, Write as _};
+use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 use serde_json::{json, Value};
 use skilltest_core::mock::{
     decide, stub_command, validate_rules, AppliedAction, STUB_SEQUENCE_MARKER,
 };
-use skilltest_core::{Message, Role};
+use skilltest_core::{Message, MockAction, Role};
 
 /// One protocol request, owned: the fields these rules read. Parsed rather
 /// than picked out of loose JSON so an unknown `op` or judge `kind` is refused
@@ -48,7 +65,11 @@ enum Request {
     Respond {
         skill: Skill,
         #[serde(default)]
+        messages: Vec<Message>,
+        #[serde(default)]
         mocks: Option<Mocks>,
+        #[serde(default)]
+        workspace: Option<PathBuf>,
     },
     User {
         persona: String,
@@ -104,15 +125,26 @@ fn main() {
         Ok(value) => value,
         Err(err) => emit_error(&format!("request was not valid JSON: {err}")),
     };
-    let request: Request = match serde_json::from_value(value) {
+    // Typed first: the log walks the request's workspace, so only a request
+    // the protocol defines reaches it.
+    let request: Request = match serde_json::from_value(value.clone()) {
         Ok(request) => request,
         Err(err) => emit_error(&format!(
             "request is not one the provider protocol defines: {err}"
         )),
     };
+    log_request(&value);
 
     let response = match request {
-        Request::Respond { skill, mocks } => respond(&skill.instructions, mocks.as_ref()),
+        Request::Respond {
+            skill,
+            messages,
+            mocks,
+            workspace,
+        } => match workspace {
+            None => respond(&skill.instructions, mocks.as_ref()),
+            Some(workspace) => respond_in_workspace(&workspace, &messages, mocks.as_ref()),
+        },
         Request::User { persona } => user(&persona),
         Request::Judge {
             judgement,
@@ -145,7 +177,7 @@ fn respond(instructions: &str, mocks: Option<&Mocks>) -> Value {
         let decision = rules.and_then(|r| decide(r, Some(name), Some(&input)));
         let record_action = decision
             .as_ref()
-            .map_or("allow", |(_, action)| action.kind());
+            .map_or(MockAction::Allow, |(_, action)| action.kind());
         records.push(json!({
             "tool": name,
             "input": input,
@@ -202,6 +234,145 @@ fn respond(instructions: &str, mocks: Option<&Mocks>) -> Value {
         json!({ "message": message, "done": false, "mock_calls": records })
     } else {
         json!({ "message": message, "done": false, "events": events, "mock_calls": records })
+    }
+}
+
+/// A selection case's turn: the script comes from the workspace's `AGENTS.md`
+/// (no skill instructions are supplied), and its `fake-select:` markers decide
+/// which skills the turn reports invoking.
+fn respond_in_workspace(workspace: &Path, messages: &[Message], mocks: Option<&Mocks>) -> Value {
+    let agents = workspace.join("AGENTS.md");
+    let script = match std::fs::read_to_string(&agents) {
+        Ok(script) => script,
+        Err(err) => emit_error(&format!(
+            "could not read {}: {err}; a selection case's workspace needs an AGENTS.md",
+            agents.display()
+        )),
+    };
+    let prompt = messages
+        .iter()
+        .rev()
+        .find(|m| m.role == Role::User)
+        .map(|m| m.content.to_lowercase())
+        .unwrap_or_default();
+    let mut response = respond(&script, mocks);
+    if let Some(skills) = selected_skills(&script, &prompt) {
+        response["skills_invoked"] = json!(skills);
+    }
+    response
+}
+
+/// The `skills_invoked` the workspace script gives `prompt` (already
+/// lowercased): the first `fake-select: <keyword> -> <skills>` marker whose
+/// keyword the prompt contains. `None` means "report nothing" (`?`).
+fn selected_skills(script: &str, prompt: &str) -> Option<Vec<String>> {
+    for line in script.lines() {
+        let Some(idx) = line.find("fake-select:") else {
+            continue;
+        };
+        let rest = line[idx + "fake-select:".len()..]
+            .trim()
+            .trim_end_matches("-->")
+            .trim();
+        let Some((keyword, skills)) = rest.split_once("->") else {
+            emit_error(&format!(
+                "malformed marker `fake-select: {rest}`; write `fake-select: <keyword> -> <skills>`"
+            ));
+        };
+        // Validated before the keyword is tried, so a marker that can never
+        // mean anything is refused whichever prompt arrives: an empty keyword
+        // would match every prompt, and an empty name is no skill.
+        let keyword = keyword.trim().to_lowercase();
+        let selection = match skills.trim() {
+            "?" => None,
+            "-" => Some(Vec::new()),
+            names => Some(
+                names
+                    .split(',')
+                    .map(|name| name.trim().to_string())
+                    .collect::<Vec<_>>(),
+            ),
+        };
+        let unnamed = selection
+            .as_ref()
+            .is_some_and(|names| names.iter().any(String::is_empty));
+        if keyword.is_empty() || unnamed {
+            emit_error(&format!(
+                "malformed marker `fake-select: {rest}`; write `fake-select: <keyword> -> <skills>` \
+                 with a keyword and, after the arrow, skill names separated by commas, `-` or `?`"
+            ));
+        }
+        if !prompt.contains(&keyword) {
+            continue;
+        }
+        return selection;
+    }
+    Some(Vec::new())
+}
+
+/// Append the request to `$SKILLTEST_FAKE_PROVIDER_LOG`, when set, with the
+/// files of any workspace it names.
+fn log_request(request: &Value) {
+    let Some(log) = std::env::var_os("SKILLTEST_FAKE_PROVIDER_LOG") else {
+        return;
+    };
+    let mut line = json!({ "request": request });
+    if let Some(workspace) = request.get("workspace").and_then(Value::as_str) {
+        let mut files = serde_json::Map::new();
+        let mut links = Vec::new();
+        collect_files(
+            Path::new(workspace),
+            Path::new(workspace),
+            &mut files,
+            &mut links,
+        );
+        line["workspace_files"] = Value::Object(files);
+        line["workspace_links"] = json!(links);
+    }
+    let written = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&log)
+        .and_then(|mut file| writeln!(file, "{line}"));
+    if let Err(err) = written {
+        emit_error(&format!(
+            "could not append to SKILLTEST_FAKE_PROVIDER_LOG ({}): {err}",
+            Path::new(&log).display()
+        ));
+    }
+}
+
+/// Every file under `dir`, keyed by its `/`-separated path relative to `root`,
+/// and the relative path of every entry that is a link. A linked directory is
+/// named, not entered.
+fn collect_files(
+    root: &Path,
+    dir: &Path,
+    files: &mut serde_json::Map<String, Value>,
+    links: &mut Vec<String>,
+) {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(err) => emit_error(&format!("could not list {}: {err}", dir.display())),
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(relative) = path.strip_prefix(root) else {
+            continue;
+        };
+        let key = relative
+            .components()
+            .map(|part| part.as_os_str().to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
+            .join("/");
+        if entry.file_type().is_ok_and(|kind| kind.is_symlink()) {
+            links.push(key);
+        } else if path.is_dir() {
+            collect_files(root, &path, files, links);
+        } else {
+            let text = std::fs::read(&path).unwrap_or_default();
+            files.insert(key, json!(String::from_utf8_lossy(&text).into_owned()));
+        }
     }
 }
 

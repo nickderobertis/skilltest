@@ -9,15 +9,15 @@
 # holds this file to it in both directions; it runs in `just check`.
 #
 # Every id is `<registry>:<name>`, and the qualification is load-bearing:
-# skilltest publishes a Rust crate, a Python SDK and a TypeScript SDK from one
+# skilltest publishes Rust crates, a Python SDK and a TypeScript SDK from one
 # repository, so a bare name says which registry serves it only by luck.
 #
-# **The six short names are a contract.** A consuming plan's `consumes` map and a
+# **The seven short names are a contract.** A consuming plan's `consumes` map and a
 # host's `releases.yml` name a target by them, and neither can read this file to
 # learn that one moved — so they are renamed, added or dropped deliberately or
 # not at all. Targets are listed in the `publish` job's publication order.
 #
-# All six publish at the one lockstep version release-plz proposes and
+# All seven publish at the one lockstep version release-plz proposes and
 # scripts/set-version.sh writes into every manifest, from the GitHub Release
 # release-plz publishes for the `v*` tag. They are still
 # separate targets because each is what a different dependent names: a Rust
@@ -70,6 +70,15 @@ name = "cli-crate"
 what = "The `skilltest` binary as `cargo install skilltest-cli` builds it, compiled against the skilltest-core version it pins."
 published_by = ".github/workflows/release.yml — the publish job's `just release publish publish` step (scripts/release.sh), second publish_crate call, under crates/skilltest-cli/Cargo.toml's [package] name at the workspace version."
 manifest = "crates/skilltest-cli/Cargo.toml"
+
+# Its own crate so that `cargo install` can ship it: `skilltest-cli` installs the
+# `skilltest` binary alone.
+[[target]]
+id = "crate:skilltest-fake-provider"
+name = "fake-provider-crate"
+what = "The `skilltest-fake-provider` binary as `cargo install skilltest-fake-provider` builds it: the deterministic reference provider that runs skilltest with no model, compiled against the skilltest-core version it pins."
+published_by = ".github/workflows/release.yml — the publish job's `just release publish publish` step (scripts/release.sh), third publish_crate call, under crates/skilltest-fake-provider/Cargo.toml's [package] name at the workspace version."
+manifest = "crates/skilltest-fake-provider/Cargo.toml"
 
 [[target]]
 id = "pypi:skilltest-sdk"

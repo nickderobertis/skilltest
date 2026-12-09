@@ -1,14 +1,12 @@
 # crates/skilltest-cli — the `skilltest` binary
 
 Nx project `skilltest-cli` (`type:app`, `lang:rust`). The shipped artifact: the
-clap CLI (`run`, `validate`, `init`, `schema`), plus `skilltest-fake-provider`,
-the deterministic reference provider the e2e suites drive.
+clap CLI (`run`, `validate`, `init`, `schema`).
 
 <!-- llmlint: ignore-block[agents_md_durable_and_terse] Every project's AGENTS.md states what it proves, what it depends on and how to run it (AGENTS.md "Conventions"); these bullets are that required record for this project — the entry point a reader of this subtree needs — not a copy of its tests or targets. -->
 
 - **What it proves.** Its `test` target (`just test`) runs the unit suites
-  in `src/` (`kind(lib) | kind(bin)`). Its `build` enables the `fake-provider`
-  feature, and every suite that drives the binary waits on it. The binary is
+  in `src/` (`kind(lib) | kind(bin)`). Every suite that drives the binary waits on its `build`. The binary is
   proven end to end by the separate `skilltest-cli-e2e` project
   (`crates/skilltest-cli-e2e/AGENTS.md`), and by the SDKs' e2e suites, which
   shell out to it.
@@ -27,18 +25,18 @@ the deterministic reference provider the e2e suites drive.
 - `run --set` and derived config environment leaves delegate to the core
   resolver; adapters must not become a second resolution authority.
 - Library errors become exit codes **here**, never in the core: 0 success, 1 a
-  case/skill failed, 2 bad input, 3 provider failure (`skilltest_core::ExitCode`).
+  case/skill failed, 2 bad input or usage (a bare `skilltest` included: only
+  `--help`/`--version` are a success that runs nothing), 3 provider failure
+  (`skilltest_core::ExitCode`).
   On failure, print the exact problem plus a suggested action on stderr; with
   `--format json`, emit the structured `ReportError` (classified
   `ProviderErrorKind`) so SDKs branch on a typed `kind`, not stderr text.
-- `skilltest-fake-provider` is a second `[[bin]]` behind the non-default
-  `fake-provider` feature, so a published `cargo install` ships only `skilltest`.
-  The nx `build`/`lint` targets and the coverage run enable the feature; release
-  builds do not. It implements the `CommandProvider` protocol deterministically —
-  only the model is faked — which is why the whole pipeline is testable offline.
+- The package ships one binary, `skilltest`. The deterministic reference
+  provider the suites drive is its own published crate,
+  `crates/skilltest-fake-provider`.
 - Suites that spawn the binary live in their own crates: `skilltest-cli-e2e`
   (the gate) and `skilltest-oneharness-e2e` (against the real `oneharness`
   binary). Keep `tests/bin_targets.rs`, this package's one integration test:
   cargo builds a package's binaries only for its own integration tests, so it
   is what makes `cargo llvm-cov nextest --workspace` (`just coverage`) build
-  the instrumented binaries those crates resolve.
+  the instrumented binary those crates resolve.

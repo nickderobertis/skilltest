@@ -60,6 +60,7 @@ from ._case import (
     BooleanEval,
     CalledEval,
     FieldPredicateSpec,
+    InvokedEval,
     MockDecl,
     NotCalledEval,
     NumericEval,
@@ -81,6 +82,7 @@ __all__ = [
     "TestCase",
     "boolean",
     "called",
+    "invoked",
     "not_called",
     "numeric",
     "user",
@@ -89,11 +91,12 @@ __all__ = [
 #: One eval, as accepted by a [`TestCase`][skilltest_sdk.case.TestCase] —
 #: build with [`boolean`][skilltest_sdk.case.boolean] /
 #: [`numeric`][skilltest_sdk.case.numeric] / [`called`][skilltest_sdk.case.called]
-#: / [`not_called`][skilltest_sdk.case.not_called]. The union arms are models
+#: / [`not_called`][skilltest_sdk.case.not_called] /
+#: [`invoked`][skilltest_sdk.case.invoked]. The union arms are models
 #: generated from the input contract, plus [`MockRefEval`][skilltest_sdk.case.MockRefEval]
 #: (a `called`/`not_called` holding the spy/mock object itself, resolved at
 #: compile time).
-type Eval = BooleanEval | NumericEval | CalledEval | NotCalledEval | MockRefEval
+type Eval = BooleanEval | NumericEval | CalledEval | NotCalledEval | InvokedEval | MockRefEval
 
 
 def boolean(criterion: str, *, expected: bool = True, name: str | None = None) -> BooleanEval:
@@ -236,6 +239,16 @@ def not_called(
     return NotCalledEval(type="not_called", mock=mock, where=_compile_where(where), name=name)
 
 
+def invoked(*, name: str | None = None) -> InvokedEval:
+    """Deterministic: assert the agent invoked the skill under test on its own.
+
+    Only valid on a selection case — a [`TestCase`][skilltest_sdk.case.TestCase]
+    with a ``workspace`` — where the agent is not handed the skill and must
+    find it. Passes when the skill's ``SKILL.md`` ``name`` is among the skills
+    the run reported invoking; no judge is called."""
+    return InvokedEval(type="invoked", name=name)
+
+
 def user(
     persona: str, *, done_when: str | None = None, max_turns: int | None = None
 ) -> SimulatedUser:
@@ -268,6 +281,13 @@ class TestCase:
     evals: Sequence[Eval]
     #: Optional report label (defaults to ``case`` when omitted).
     name: str | None = None
+    #: The folder holding the AGENTS.md and installed skills the agent runs
+    #: with, resolved relative to the working directory. Setting it makes this
+    #: a **selection case**: the agent runs in a temporary copy of the folder,
+    #: is not handed the skill's instructions, and
+    #: [`invoked`][skilltest_sdk.case.invoked] asks whether it picked ``skill``
+    #: on its own.
+    workspace: str | Path | None = None
     #: Present => multi-turn (see [`user`][skilltest_sdk.case.user]).
     user: SimulatedUser | None = None
     #: Mock/spy objects for this case — the same builders ``run_skill(mocks=)``
@@ -293,6 +313,7 @@ class TestCase:
             name=self.name,
             skill=str(self.skill),
             input=self.input,
+            workspace=None if self.workspace is None else str(self.workspace),
             user=self.user,
             mocks=compiled.decls or None,
             spy=True if (self.spy or self.mocks) else None,

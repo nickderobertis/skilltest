@@ -42,7 +42,7 @@ title and surname.
 const CASE: &str = "\
 # An example test case. Run it with:
 #   skilltest run cases/example.yaml
-# or try it offline against the bundled fake provider:
+# or try it offline against the fake provider (cargo install skilltest-fake-provider):
 #   skilltest run cases/example.yaml --provider skilltest-fake-provider
 name: example
 skill: ../skills/example

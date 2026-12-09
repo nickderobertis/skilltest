@@ -1,0 +1,65 @@
+{
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "name": "skilltest-fake-provider",
+  "projectType": "application",
+  "tags": ["type:app", "lang:rust", "host:posix"],
+  "implicitDependencies": ["skilltest-core"],
+  "targets": {
+    "build": {
+      "command": "cargo build -p skilltest-fake-provider",
+      "inputs": [
+        "default",
+        "^production",
+        {
+          "runtime": "node -p process.platform"
+        },
+        "{workspaceRoot}/.github/ci-tool-versions",
+        "{workspaceRoot}/rust-toolchain.toml"
+      ]
+    },
+    "lint": {
+      "command": "cargo clippy -p skilltest-fake-provider --all-targets -- -D warnings",
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/.github/ci-tool-versions",
+        "{workspaceRoot}/rust-toolchain.toml"
+      ]
+    },
+    "format-check": {
+      "command": "cargo fmt -p skilltest-fake-provider --check"
+    },
+    "format": {
+      "command": "cargo fmt -p skilltest-fake-provider"
+    },
+    "test": {
+      "command": "bash scripts/coverage-unit.sh skilltest-fake-provider -- nextest --locked -p skilltest-fake-provider",
+      "inputs": ["testInputs", "^coverageDependencyInputs", "coverageTools"],
+      "outputs": ["{workspaceRoot}/target/coverage-units/skilltest-fake-provider.lcov"],
+      "cache": true
+    },
+    "test-compile": {
+      "command": "bash scripts/coverage-unit.sh --cargo -- nextest run --no-run --locked -p skilltest-fake-provider",
+      "cache": false
+    },
+    "coverage-build": {
+      "command": "bash scripts/coverage-unit.sh --cargo -- build --locked -p skilltest-fake-provider",
+      "cache": false
+    }
+  },
+  "namedInputs": {
+    "testInputs": [
+      "cargoTestInputs",
+      "{projectRoot}/**/*",
+      "{workspaceRoot}/rustfmt.toml",
+      "{workspaceRoot}/clippy.toml",
+      "{workspaceRoot}/rust-toolchain.toml",
+      "{workspaceRoot}/.cargo/config.toml",
+      "{workspaceRoot}/deny.toml",
+      "{workspaceRoot}/nx.json",
+      "{workspaceRoot}/biome.json",
+      "{workspaceRoot}/tests/fixtures/**/*",
+      "!{workspaceRoot}/tests/fixtures/contract/**/*"
+    ]
+  }
+}

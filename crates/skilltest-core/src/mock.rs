@@ -506,6 +506,72 @@ impl MockDecl {
     }
 }
 
+// llmlint: ignore-block[contracts_have_one_source_or_a_drift_gate] This set is skilltest's own contract (the report's `mock_calls[].action` and the provider protocol's, generated into `schemas/` and both SDKs), and it is also what `oneharness mock` writes to its spy log. oneharness publishes no machine-readable form of that log (the verdicts are an enum in its own repository), so there is nothing to generate from or diff against. The copy fails closed instead: a verdict outside it is refused as a provider error rather than counted as an interception, and `just test-oneharness` reads the log the real `oneharness mock` writes (crates/skilltest-oneharness-e2e).
+/// The verdict the mock/spy channel applied to one tool call. A closed set: a
+/// provider's `mock_calls` record or a spy-log line with any other verdict is
+/// refused instead of being counted as an interception.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum MockAction {
+    /// The call fell through every rule and ran as the skill issued it.
+    Allow,
+    /// A `deny` rule blocked the call with a model-visible message.
+    Deny,
+    /// A `rewrite` rule replaced the call's input.
+    Rewrite,
+    /// A `stub` rule answered the call with canned output.
+    Stub,
+}
+// llmlint: ignore-end[contracts_have_one_source_or_a_drift_gate]
+
+impl MockAction {
+    /// Every verdict, in wire order.
+    pub const ALL: [Self; 4] = [Self::Allow, Self::Deny, Self::Rewrite, Self::Stub];
+
+    /// The wire string (`allow` / `deny` / `rewrite` / `stub`).
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Allow => "allow",
+            Self::Deny => "deny",
+            Self::Rewrite => "rewrite",
+            Self::Stub => "stub",
+        }
+    }
+}
+
+impl std::fmt::Display for MockAction {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// Compares against the wire string, so `record.action == "stub"` reads as
+/// the report does.
+impl PartialEq<&str> for MockAction {
+    fn eq(&self, other: &&str) -> bool {
+        self.as_str() == *other
+    }
+}
+
+/// Refuses a value outside the set, naming the field: serde's own
+/// unknown-variant error says which value was wrong but not where.
+impl<'de> Deserialize<'de> for MockAction {
+    fn deserialize<D: serde::Deserializer<'de>>(de: D) -> std::result::Result<Self, D::Error> {
+        let raw = String::deserialize(de)?;
+        Self::ALL
+            .into_iter()
+            .find(|action| action.as_str() == raw)
+            .ok_or_else(|| {
+                serde::de::Error::custom(format!(
+                    "mock call field `action` is `{raw}`, which is not a verdict \
+                     (expected one of: {})",
+                    Self::ALL.map(Self::as_str).join(", ")
+                ))
+            })
+    }
+}
+
 /// One observed tool call, as recorded by the mock/spy channel: the harness
 /// hook's spy log for real runs, or the provider's `mock_calls` response for
 /// the command protocol. Carries the **original, pre-rewrite** input — the
@@ -519,9 +585,8 @@ pub struct MockCall {
     /// The tool's original input arguments; `null` when the event carried none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input: Option<Value>,
-    /// The verdict applied: `allow` (fell through every rule), `deny`,
-    /// `rewrite`, or `stub`.
-    pub action: String,
+    /// The verdict applied.
+    pub action: MockAction,
     /// Index of the compiled rule that intercepted; `null` for `allow`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rule: Option<usize>,
@@ -536,7 +601,7 @@ impl MockCall {
     /// True iff a mock's verdict was applied to this call.
     #[must_use]
     pub fn mocked(&self) -> bool {
-        self.action != "allow"
+        self.action != MockAction::Allow
     }
 }
 
@@ -681,9 +746,9 @@ impl MockSet {
             let decl = record.rule.and_then(|rule| self.rule_to_decl.get(rule));
             record.mock = decl.map(|&decl| decl_label(&self.decls[decl], decl));
             if decl.is_some_and(|&decl| self.decls[decl].is_stub_sequence())
-                && record.action == "rewrite"
+                && record.action == MockAction::Rewrite
             {
-                record.action = "stub".to_string();
+                record.action = MockAction::Stub;
             }
         }
         records
@@ -770,13 +835,13 @@ pub enum AppliedAction<'r> {
 }
 
 impl AppliedAction<'_> {
-    /// Stable token for records (`deny`/`rewrite`/`stub`).
+    /// The verdict a record of this interception carries.
     #[must_use]
-    pub fn kind(&self) -> &'static str {
+    pub fn kind(&self) -> MockAction {
         match self {
-            AppliedAction::Deny { .. } => "deny",
-            AppliedAction::Rewrite { .. } => "rewrite",
-            AppliedAction::Stub { .. } => "stub",
+            AppliedAction::Deny { .. } => MockAction::Deny,
+            AppliedAction::Rewrite { .. } => MockAction::Rewrite,
+            AppliedAction::Stub { .. } => MockAction::Stub,
         }
     }
 }
@@ -1071,34 +1136,9 @@ pub fn validate_where(clause: &BTreeMap<String, FieldPredicate>, who: &str) -> R
 struct SpyLine {
     /// The raw hook event (parsed JSON, or a string for a non-JSON event).
     event: Value,
-    action: SpyAction,
+    action: MockAction,
     #[serde(default)]
     rule: Option<usize>,
-}
-
-// llmlint: ignore-block[contracts_have_one_source_or_a_drift_gate] oneharness publishes no machine-readable form of its spy log (the verdicts are an enum in its own repository), so there is nothing to generate from or diff against. The copy fails closed instead: a verdict outside it is refused as a provider error rather than counted as an interception, and `just test-oneharness` reads the log the real `oneharness mock` writes (crates/skilltest-oneharness-e2e).
-/// The verdict `oneharness mock` logs for a call. Closed here so a log line
-/// with any other verdict is refused instead of being counted as an
-/// interception; [`MockCall::action`] carries its wire string.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "lowercase")]
-enum SpyAction {
-    Allow,
-    Deny,
-    Rewrite,
-    Stub,
-}
-// llmlint: ignore-end[contracts_have_one_source_or_a_drift_gate]
-
-impl SpyAction {
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::Allow => "allow",
-            Self::Deny => "deny",
-            Self::Rewrite => "rewrite",
-            Self::Stub => "stub",
-        }
-    }
 }
 
 /// Parse an oneharness spy-log (JSONL) into records. Unparseable lines are an
@@ -1122,7 +1162,7 @@ pub fn parse_spy_log(text: &str) -> Result<Vec<MockCall>> {
         records.push(MockCall {
             tool: event_tool_name(&parsed.event),
             input: event_tool_input(&parsed.event).cloned(),
-            action: parsed.action.as_str().to_string(),
+            action: parsed.action,
             rule: parsed.rule,
             mock: None,
         });
@@ -1400,7 +1440,7 @@ mod tests {
         MockCall {
             tool: Some(tool.into()),
             input: Some(json!({ "command": command })),
-            action: action.into(),
+            action: serde_json::from_value(serde_json::json!(action)).unwrap(),
             rule,
             mock: None,
         }
@@ -1696,7 +1736,7 @@ mod tests {
         records[1] = MockCall {
             tool: Some("read".into()),
             input: Some(json!({ "file_path": "/x" })),
-            action: "allow".into(),
+            action: MockAction::Allow,
             rule: None,
             mock: None,
         };
@@ -1708,7 +1748,7 @@ mod tests {
         let bare = MockCall {
             tool: None,
             input: None,
-            action: "allow".into(),
+            action: MockAction::Allow,
             rule: None,
             mock: None,
         };

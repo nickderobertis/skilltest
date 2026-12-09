@@ -24,6 +24,12 @@ export function skillDir(name: string): string {
   return join(FIXTURES, "skills", name);
 }
 
+/** The selection fixtures' workspace: an AGENTS.md, the `scheduler` skill under
+ * test and the `reminders` distractor. */
+export function selectionWorkspace(): string {
+  return join(FIXTURES, "selection", "workspace");
+}
+
 process.env.SKILLTEST_BIN ??= SKILLTEST_BIN;
 process.env.SKILLTEST_PROVIDER ??= FAKE_PROVIDER;
 

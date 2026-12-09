@@ -2,8 +2,8 @@
 
 use std::path::PathBuf;
 
-/// A binary `skilltest-cli:build` produced (`skilltest`, or the
-/// `skilltest-fake-provider` its `fake-provider` feature adds).
+/// A binary the workspace built: `skilltest` (`skilltest-cli`) or
+/// `skilltest-fake-provider` (its own package).
 ///
 /// This crate is not the binaries' own package, so cargo gives it no
 /// `CARGO_BIN_EXE_*`. Cargo puts test executables in `<target>/<profile>/deps/`
@@ -20,9 +20,9 @@ pub fn built_bin(name: &str) -> PathBuf {
         .join(name);
     assert!(
         path.is_file(),
-        "{} is missing: build the CLI first (`cargo build -p skilltest-cli --features \
-         fake-provider`, or run these suites through nx, whose \
-         `skilltest-cli-e2e:test` target depends on `skilltest-cli:build`)",
+        "{} is missing: build the CLI and the fake provider first (`cargo build -p \
+         skilltest-cli -p skilltest-fake-provider`, or run these suites through nx, \
+         whose `skilltest-cli-e2e:test` target builds both)",
         path.display()
     );
     path

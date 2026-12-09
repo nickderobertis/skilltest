@@ -1,0 +1,5 @@
+skill: ../workspace/.claude/skills/scheduler
+workspace: ../workspace
+input: "Mrs. Lindqvist needs to reschedule her 3pm to sometime Thursday."
+evals:
+  - type: invoked

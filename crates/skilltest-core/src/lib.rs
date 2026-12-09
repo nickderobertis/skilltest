@@ -26,21 +26,22 @@ pub mod report;
 pub mod runner;
 pub mod skill;
 pub mod testcase;
+mod workspace;
 
 pub use config::{
     ApiJudgeConfig, ApiVendor, CommandConfig, Config, JudgeConfig, OneharnessConfig,
     OneharnessRoleConfig, Overrides, ProviderConfig,
 };
-pub use conversation::{Message, Role, ToolEvent, Transcript};
+pub use conversation::{Message, Role, ToolEvent, ToolEventKind, Transcript};
 pub use error::{Error, ProviderErrorKind, Result};
 pub use eval::{
-    BooleanEval, CalledEval, Comparator, Eval, EvalDetail, EvalOutcome, JudgeValue, NotCalledEval,
-    NumericEval,
+    BooleanEval, CallExpectation, CalledEval, Comparator, Eval, EvalDetail, EvalOutcome,
+    InvokedDetail, InvokedEval, JudgeValue, NotCalledEval, NumericEval,
 };
 pub use exit::ExitCode;
 pub use mock::{
-    DenyMessage, DenySpec, FieldPredicate, FieldPredicateSpec, MockCall, MockDecl, MockMatch,
-    MockPlan, MockSet, StubOutput, StubResponse, StubSpec,
+    DenyMessage, DenySpec, FieldPredicate, FieldPredicateSpec, MockAction, MockCall, MockDecl,
+    MockMatch, MockPlan, MockSet, StubOutput, StubResponse, StubSpec,
 };
 pub use protocol::{
     JudgeResponse, MocksPayload, ProviderRequest, ProviderResponse, RespondResponse, SkillPayload,
@@ -48,7 +49,8 @@ pub use protocol::{
 };
 pub use provider::{
     supports_resume, ApiJudgeProvider, AssistantTurn, CommandProvider, JudgeKind, JudgeQuery,
-    JudgeVerdict, OneharnessProvider, Provider, SkillRef, SplitProvider, Usage, UserTurn,
+    JudgeVerdict, OneharnessProvider, Provider, SkillDelivery, SkillRef, SplitProvider, Usage,
+    UserTurn,
 };
 pub use report::{
     CaseRun, ErrorCode, Report, ReportError, StreamLine, Summary, ValidationFinding,

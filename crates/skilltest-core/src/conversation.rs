@@ -17,6 +17,62 @@ pub enum Role {
     System,
 }
 
+/// What a [`ToolEvent`] records. A closed set: the two kinds of tool activity
+/// are all skilltest surfaces, so a consumer can match on the value without a
+/// fallback arm. oneharness also reports the agent's prose (`message`,
+/// `reasoning`) and leaves its own `kind` open for future ones; none of those
+/// is tool activity, and the oneharness provider drops them before they reach
+/// this type.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ToolEventKind {
+    /// The skill invoked a tool.
+    ToolCall,
+    /// The observation the tool returned.
+    ToolResult,
+}
+
+impl ToolEventKind {
+    /// Every kind, in wire order.
+    pub const ALL: [Self; 2] = [Self::ToolCall, Self::ToolResult];
+
+    /// The wire string (`tool_call` / `tool_result`).
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::ToolCall => "tool_call",
+            Self::ToolResult => "tool_result",
+        }
+    }
+
+    /// The kind `raw` spells, or `None` when it is outside the set.
+    #[must_use]
+    pub fn parse(raw: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|kind| kind.as_str() == raw)
+    }
+}
+
+impl std::fmt::Display for ToolEventKind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// Refuses a value outside the set, naming the field: serde's own
+/// unknown-variant error says which value was wrong but not where.
+impl<'de> Deserialize<'de> for ToolEventKind {
+    fn deserialize<D: serde::Deserializer<'de>>(de: D) -> Result<Self, D::Error> {
+        let raw = String::deserialize(de)?;
+        Self::parse(&raw).ok_or_else(|| {
+            serde::de::Error::custom(format!(
+                "tool event field `kind` is `{raw}`, which is not a tool event kind \
+                 (expected one of: {})",
+                Self::ALL.map(Self::as_str).join(", ")
+            ))
+        })
+    }
+}
+
 /// One normalized tool-call / action event the skill took during a turn, lifted
 /// from oneharness's `events` array (its `--events` output). Harness-agnostic, so
 /// a consumer can inspect *what the skill did* — shell commands, file edits, tool
@@ -29,7 +85,7 @@ pub enum Role {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct ToolEvent {
     /// `tool_call` (the skill invoked a tool) or `tool_result` (the observation).
-    pub kind: String,
+    pub kind: ToolEventKind,
     /// Normalized tool name where knowable (e.g. `bash`, `edit_file`); `null` for
     /// a `tool_result` or when the harness did not name it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -43,18 +99,6 @@ pub struct ToolEvent {
     /// Position within the turn, so ordering ("did X before Y") is expressible.
     #[serde(default)]
     pub index: usize,
-}
-
-impl ToolEvent {
-    /// Whether this is tool activity — a `tool_call` or its `tool_result` — rather
-    /// than one of the non-tool kinds oneharness v0.19+ also reports (`message`,
-    /// the agent's own text, and `reasoning`). Only tool activity is surfaced on a
-    /// turn or streamed, so a consumer never mistakes prose for an action. The
-    /// surviving events keep oneharness's `index`, which numbers the dropped kinds
-    /// too, so it stays ordered but need not be contiguous.
-    pub fn is_tool_activity(&self) -> bool {
-        matches!(self.kind.as_str(), "tool_call" | "tool_result")
-    }
 }
 
 /// A single turn in the conversation.

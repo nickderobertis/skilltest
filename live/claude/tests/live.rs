@@ -360,3 +360,34 @@ fn live_records_reviewable_history() {
         "history show produced no records for the run"
     );
 }
+
+#[test]
+#[ignore = "live: needs oneharness + a real harness; run with --ignored"]
+fn live_agent_selects_the_skill_under_test_on_its_own() {
+    // A selection case: the agent runs in a copy of a workspace holding an
+    // AGENTS.md and two installed skills, the skill under test is not put in
+    // force, and the harness's own transcript says which skill it invoked.
+    let out = Command::new(skilltest())
+        .arg("run")
+        .arg(live_fixtures().join("selection/books_visit.yaml"))
+        .args(["--oneharness-bin", &oneharness_bin()])
+        .args(["--platform", &platform()])
+        .args(["--model", &model()])
+        .args(["--timeout", "150"])
+        .args(["--format", "json"])
+        .output()
+        .expect("skilltest run executes");
+    let report = report(&out);
+    let detail = &report["runs"][0]["evals"][0]["detail"];
+
+    // Printed so a run's log states what the harness reported.
+    println!("skills_invoked: {}", detail["skills_invoked"]);
+    assert_eq!(detail["kind"], "invoked", "report: {report:#}");
+    assert_eq!(detail["skill"], "clinic-scheduler", "report: {report:#}");
+    assert_eq!(
+        detail["skills_invoked"],
+        serde_json::json!(["clinic-scheduler"]),
+        "the agent should pick the scheduler alone; report: {report:#}"
+    );
+    assert_eq!(report["passed"], Value::Bool(true), "report: {report:#}");
+}

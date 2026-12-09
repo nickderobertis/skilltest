@@ -6,13 +6,14 @@ use std::ops::ControlFlow;
 
 use crate::config::Config;
 use crate::conversation::{Message, ToolEvent, Transcript};
-use crate::error::{Error, Result};
+use crate::error::{Error, ProviderErrorKind, Result};
 use crate::eval::{BooleanEval, CalledEval, Eval, JudgeValue, NotCalledEval, NumericEval};
 use crate::mock::{describe_records, where_matches, MockCall, MockPlan, MockSet};
-use crate::provider::{JudgeKind, JudgeQuery, Provider, SkillRef, Usage};
+use crate::provider::{JudgeKind, JudgeQuery, Provider, SkillDelivery, SkillRef, Usage};
 use crate::report::{CaseRun, Report};
 use crate::skill::{load_skill, SkillDefinition};
 use crate::testcase::TestCase;
+use crate::workspace::WorkspaceCopy;
 
 /// One streamed tool event, tagged with the run it belongs to: the payload of a
 /// `--format json-stream` `event` line. The runner delivers each one live to its
@@ -43,10 +44,39 @@ struct ConverseOutcome {
     transcript: Transcript,
     /// Accumulated mock/spy records across turns (`None` = channel off).
     mock_calls: Option<Vec<MockCall>>,
+    /// The skills the run reported invoking, in order of first invocation
+    /// across its turns; `None` when any turn reported none at all.
+    skills_invoked: Option<Vec<String>>,
     /// The provider's command to review this run's recorded history, if any.
     history_command: Option<String>,
     /// Whether the streaming sink asked to short-circuit the run.
     flow: ControlFlow<()>,
+}
+
+/// One case on one platform/model pair: what [`Runner::converse`] drives.
+#[derive(Clone, Copy)]
+struct CaseOn<'a> {
+    case: &'a TestCase,
+    skill: &'a SkillDefinition,
+    /// The run's private copy of the case's `workspace` (selection cases).
+    workspace: Option<&'a WorkspaceCopy>,
+    platform: &'a str,
+    model: &'a str,
+}
+
+/// What a finished run left to score.
+#[derive(Clone, Copy)]
+struct Observed<'a> {
+    transcript: &'a Transcript,
+    mock_set: &'a MockSet,
+    /// The resolved mock/spy records (`None` = channel off).
+    mock_calls: Option<&'a [MockCall]>,
+    /// The skill under test's declared name, which `invoked` checks.
+    skill: &'a str,
+    /// The platform the run was on, named when it reported no invocations.
+    platform: &'a str,
+    /// The skills the run reported invoking (`None` = not reported).
+    skills_invoked: Option<&'a [String]>,
 }
 
 /// Runs test cases against a provider using a configuration.
@@ -159,20 +189,32 @@ impl<'a> Runner<'a> {
         // wins, so the most local rule shadows), then the case's own.
         let mock_set =
             MockSet::build(&self.config.mocks, &case.mocks, self.config.spy || case.spy)?;
+        // A selection case's agent runs in a copy of the workspace made for
+        // this run alone and removed when the run ends, however it ends.
+        let workspace = case
+            .workspace
+            .as_deref()
+            .map(WorkspaceCopy::of)
+            .transpose()?;
         let ConverseOutcome {
             transcript,
             mock_calls,
+            skills_invoked,
             history_command,
             flow,
         } = self.converse(
-            case,
-            skill,
-            platform,
-            model,
+            &CaseOn {
+                case,
+                skill,
+                workspace: workspace.as_ref(),
+                platform,
+                model,
+            },
             &mock_set,
             &mut totals,
             streaming,
         )?;
+        drop(workspace);
         let mock_calls = mock_calls.map(|records| mock_set.resolve(records));
         // On an abort we don't spend judge calls scoring a torn-off transcript.
         let evals = if flow.is_break() {
@@ -180,9 +222,14 @@ impl<'a> Runner<'a> {
         } else {
             self.score(
                 case,
-                &transcript,
-                &mock_set,
-                mock_calls.as_deref(),
+                &Observed {
+                    transcript: &transcript,
+                    mock_set: &mock_set,
+                    mock_calls: mock_calls.as_deref(),
+                    skill: &skill.name,
+                    platform,
+                    skills_invoked: skills_invoked.as_deref(),
+                },
                 &mut totals,
             )?
         };
@@ -209,25 +256,31 @@ impl<'a> Runner<'a> {
     /// a simulated-user loop for multi-turn cases. Streams each turn's tool
     /// events to `on_event`; returns the transcript plus whether the sink asked
     /// to short-circuit.
-    // One over clippy's arg limit: `run_case_on`'s own inputs plus the mock set
-    // it builds and the usage totals this loop accumulates into. It is the one
-    // private call site's loop body, so a params struct would only rename them.
-    #[allow(clippy::too_many_arguments)]
     fn converse(
         &self,
-        case: &TestCase,
-        skill: &SkillDefinition,
-        platform: &str,
-        model: &str,
+        on: &CaseOn<'_>,
         mock_set: &MockSet,
         totals: &mut Usage,
         streaming: &mut Streaming,
     ) -> Result<ConverseOutcome> {
+        let CaseOn {
+            case,
+            skill,
+            workspace,
+            platform,
+            model,
+        } = *on;
         let dir = skill.dir.to_string_lossy().into_owned();
+        let workspace_dir = workspace.map(|copy| copy.dir().to_string_lossy().into_owned());
         let skill_ref = SkillRef {
             name: &skill.name,
             dir: &dir,
-            instructions: &skill.instructions,
+            delivery: match &workspace_dir {
+                Some(dir) => SkillDelivery::Workspace { dir },
+                None => SkillDelivery::InForce {
+                    instructions: &skill.instructions,
+                },
+            },
         };
         let judge_model = self.config.effective_judge_model();
         let max_turns = case
@@ -250,6 +303,9 @@ impl<'a> Runner<'a> {
             rules: mock_set.rules(),
         });
         let mut mock_calls: Option<Vec<MockCall>> = None;
+        // Starts as "reported, none yet"; one turn that reports nothing makes
+        // the whole run unreported, since what that turn invoked is unknown.
+        let mut skills_invoked: Option<Vec<String>> = Some(Vec::new());
         // The command to review this run's recorded history (oneharness only,
         // with history enabled). The name is stable across turns, so keeping the
         // latest non-empty one yields a single command that covers the run.
@@ -305,6 +361,17 @@ impl<'a> Runner<'a> {
             if let Some(records) = turn.mock_calls {
                 mock_calls.get_or_insert_with(Vec::new).extend(records);
             }
+            skills_invoked = match (skills_invoked, turn.skills_invoked) {
+                (Some(mut seen), Some(names)) => {
+                    for name in names {
+                        if !seen.contains(&name) {
+                            seen.push(name);
+                        }
+                    }
+                    Some(seen)
+                }
+                _ => None,
+            };
             if let Some(u) = &turn.usage {
                 totals.add(u);
             }
@@ -321,6 +388,7 @@ impl<'a> Runner<'a> {
                 return Ok(ConverseOutcome {
                     transcript,
                     mock_calls,
+                    skills_invoked,
                     history_command,
                     flow: ControlFlow::Break(()),
                 });
@@ -367,22 +435,30 @@ impl<'a> Runner<'a> {
         Ok(ConverseOutcome {
             transcript,
             mock_calls,
+            skills_invoked,
             history_command,
             flow: ControlFlow::Continue(()),
         })
     }
 
-    /// Run every eval against the finished transcript: judge-backed kinds go
-    /// to the provider's judge; `called`/`not_called` are scored
-    /// deterministically against the mock/spy channel's records.
+    /// Run every eval against the finished run: judge-backed kinds go to the
+    /// provider's judge; `called`/`not_called` are scored deterministically
+    /// against the mock/spy channel's records, and `invoked` against the skill
+    /// names the run reported.
     fn score(
         &self,
         case: &TestCase,
-        transcript: &Transcript,
-        mock_set: &MockSet,
-        mock_calls: Option<&[MockCall]>,
+        observed: &Observed<'_>,
         totals: &mut Usage,
     ) -> Result<Vec<crate::eval::EvalOutcome>> {
+        let Observed {
+            transcript,
+            mock_set,
+            mock_calls,
+            skill,
+            platform,
+            skills_invoked,
+        } = *observed;
         let judge_model = self.config.effective_judge_model();
         let mut outcomes = Vec::with_capacity(case.evals.len());
         for eval in &case.evals {
@@ -418,6 +494,27 @@ impl<'a> Runner<'a> {
                         .filter(|r| where_matches(r#where, r.input.as_ref()))
                         .count();
                     outcomes.push(eval.outcome_for_calls(matching, &describe_records(records))?);
+                    continue;
+                }
+                Eval::Invoked(_) => {
+                    // Deterministic: no judge call. A run that reports no
+                    // invocations is not a run that invoked none, so it is the
+                    // environment's error, never a pass or a fail.
+                    // Classified, so the CLI does not add its hint for an
+                    // unclassified failure (a provider that is not installed).
+                    let names = skills_invoked.ok_or_else(|| {
+                        Error::provider_classified(
+                            platform,
+                            format!(
+                                "platform `{platform}` did not report which skills the run \
+                                 invoked, so eval `{}` cannot be scored; run this case on a \
+                                 platform whose harness reports skill invocations",
+                                eval.label()
+                            ),
+                            ProviderErrorKind::Other,
+                        )
+                    })?;
+                    outcomes.push(eval.outcome_for_invocations(skill, names)?);
                     continue;
                 }
             };
@@ -516,6 +613,7 @@ mod tests {
             name: "greets".into(),
             skill,
             input: "Greet Dr. Smith".into(),
+            workspace: None,
             user: None,
             mocks: Vec::new(),
             spy: false,
@@ -736,8 +834,9 @@ mod tests {
                 usage: None,
                 session_id: None,
                 mock_calls: None,
+                skills_invoked: None,
                 events: vec![ToolEvent {
-                    kind: "tool_call".into(),
+                    kind: crate::conversation::ToolEventKind::ToolCall,
                     name: Some("bash".into()),
                     input: Some(serde_json::json!({ "command": "rm -rf /" })),
                     output: None,
@@ -808,6 +907,7 @@ mod tests {
                     session_id: Some("sess-1".into()),
                     events: Vec::new(),
                     mock_calls: None,
+                    skills_invoked: None,
                     history_command: None,
                 },
                 AssistantTurn {
@@ -817,6 +917,7 @@ mod tests {
                     session_id: Some("sess-2".into()),
                     events: Vec::new(),
                     mock_calls: None,
+                    skills_invoked: None,
                     history_command: None,
                 },
             ],
@@ -933,7 +1034,7 @@ mod tests {
         crate::mock::MockCall {
             tool: Some(tool.into()),
             input: Some(serde_json::json!({ "command": command })),
-            action: action.into(),
+            action: serde_json::from_value(serde_json::json!(action)).unwrap(),
             rule,
             mock: None,
         }
@@ -1091,6 +1192,7 @@ mod tests {
                     session_id: Some(format!("sess-{n}")),
                     events: Vec::new(),
                     mock_calls: None,
+                    skills_invoked: None,
                     history_command: None,
                 })
             }
