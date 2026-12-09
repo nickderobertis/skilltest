@@ -176,7 +176,9 @@ for entry in filter(None, (e.strip("\n") for e in log.split("\x1e"))):
     if bang or re.search(r"^BREAKING CHANGE:", body, re.M):
         text = f"[**breaking**] {text}"
     groups.setdefault(parser["group"], []).append(f"- *({scope})* {text}" if scope else f"- {text}")
-section = f"## [{version}]({repo}/compare/{tag}...v{version}) - {datetime.date.today().isoformat()}\n"
+# The UTC date, as release-plz stamps its own sections: the two paths must agree in any zone.
+today = datetime.datetime.now(datetime.timezone.utc).date().isoformat()
+section = f"## [{version}]({repo}/compare/{tag}...v{version}) - {today}\n"
 for group in sorted(groups):
     section += f"\n### {group}\n\n" + "\n".join(groups[group]) + "\n"
 path = Path("CHANGELOG.md")
