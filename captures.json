@@ -4,7 +4,7 @@
     {
       "name": "init",
       "toggles": {},
-      "hash": "ebf30c2aca4082ca5e1f09793c10eb9dacf56a6e7a1be3cff66badcb73cbc620",
+      "hash": "f80e5aa817463ca5ec877e5ebb550f56086838bce323b3cd3fa2d590b187231b",
       "image": "init.svg"
     },
     {
@@ -24,6 +24,18 @@
       "toggles": {"format":"json"},
       "hash": "08b190f16d4347b34754c1dbf273f75157a9d7ca064fd685a312ab7dae183a3b",
       "image": "run-json.svg"
+    },
+    {
+      "name": "selection",
+      "toggles": {"format":"human"},
+      "hash": "63dbb487e0587d5ac2109d0d198c1c226e60aa286a871d758153e1c159772f7b",
+      "image": "selection-human.svg"
+    },
+    {
+      "name": "selection",
+      "toggles": {"format":"json"},
+      "hash": "b5daa30ecfe7ca2581b0c999e2ef4376bfeae27f5495700c20ce729af6d4acdd",
+      "image": "selection-json.svg"
     },
     {
       "name": "validate",
