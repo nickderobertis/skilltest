@@ -104,7 +104,6 @@ env = {{ ANTHROPIC_API_KEY = "journey-key" }}
         self.scratch.path("judge.log")
     }
 
-    /// The real `oneharness`, in the journey's environment.
     fn oneharness(&self) -> Command {
         self.command(&self.oneharness)
     }
@@ -254,7 +253,6 @@ fn report(output: &Output) -> Value {
     })
 }
 
-/// The one run of a one-case report.
 fn only_run(report: &Value) -> &Value {
     let runs = report["runs"].as_array().expect("a report has runs");
     assert_eq!(runs.len(), 1, "{report}");
@@ -403,8 +401,10 @@ fn sealed_cases_read_their_reply_tool_activity_and_verdict_back_from_the_domain(
     // A sealed run whose history cannot be read fails, naming that cause, and
     // never passes on an empty reply: the stand-in corrupts the domain's
     // sealed records of its own run.
+    // llmlint: ignore-block[tests_mirror_real_usage] oneharness offers no public way to make a sealed history unreadable, and a corrupted store is the real failure this guards; the stand-in appends to the domain's history files from inside the run, the only way to reach that failure through the real binary. The affected tier's sealed_read.rs drives the same failure through oneharness's `history show` exit instead.
     let tampered = world.scratch.path("root").join("history").join("history");
     let output = world.sealed("marker", &[("STAND_IN_TAMPER", &tampered)]);
+    // llmlint: ignore-end[tests_mirror_real_usage]
     assert_eq!(output.status.code(), Some(3), "{output:?}");
     let error = report(&output);
     assert_eq!(error["code"], "provider", "{error}");

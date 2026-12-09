@@ -680,12 +680,14 @@ struct OhResult {
     // llmlint: ignore-end[contracts_have_one_source_or_a_drift_gate]
     #[serde(default, deserialize_with = "oh_failure_kind")]
     failure_kind: Option<ProviderErrorKind>,
+    // llmlint: ignore-block[contracts_have_one_source_or_a_drift_gate] oneharness publishes no machine-readable form of its result contract, so there is nothing to generate this field from or diff it against. It fails closed instead: a sealed result is read back from the domain's history or the case fails naming why, never passed on an empty reply. The pin gate (crates/skilltest-cli-e2e/tests/pins.rs) fixes the release this describes, and that release's binary writes it in `just test-oneharness`'s sealed_domain.rs.
     /// The confidentiality domain a sealed run ran in. A sealed result carries
     /// classification only (no `text`, `structured`, `session_id`, or event
     /// content); its presence is how the provider knows to read the run back
     /// from the domain's history ([`OneharnessProvider::unseal`]).
     #[serde(default)]
     domain: Option<String>,
+    // llmlint: ignore-end[contracts_have_one_source_or_a_drift_gate]
 }
 
 // llmlint: ignore-block[contracts_have_one_source_or_a_drift_gate] oneharness publishes no machine-readable form of its result contract (its `Status` enum lives in its own repository and no `schema` command or file ships with the binary), so there is nothing to generate from or diff against. The copy fails closed instead: a status outside it is refused with an error naming the field and the release to install, the pin gate (crates/skilltest-cli-e2e/tests/pins.rs) fixes which oneharness release the set describes, and tests/fixtures/oneharness/results holds what that release wrote for each value.
@@ -1274,11 +1276,10 @@ impl OneharnessProvider {
                 String::from_utf8_lossy(&output.stderr).trim()
             )));
         }
+        let stdout = String::from_utf8(output.stdout)
+            .map_err(|e| unreadable(format!("its history is not UTF-8: {e}")))?;
         let mut outcome = None;
-        for line in String::from_utf8_lossy(&output.stdout)
-            .lines()
-            .filter(|line| !line.trim().is_empty())
-        {
+        for line in stdout.lines().filter(|line| !line.trim().is_empty()) {
             let line: SealedLine = serde_json::from_str(line).map_err(|e| {
                 unreadable(format!("a history line is not a well-formed record: {e}"))
             })?;
@@ -3997,7 +3998,6 @@ mod tests {
             assert_eq!(turn.events[0].index, 1);
         }
 
-        /// The classification-only report a sealed run prints.
         const SEALED_REPORT: &str = r#"{"results":[{"status":"ok","domain":"d","text_chars":12,"events":[{"kind":"tool_call","index":0,"category":"shell","chars":9}]}]}"#;
 
         /// A `oneharness` standing in for a sealed run: `run` prints the
@@ -4110,6 +4110,7 @@ mod tests {
                     "--config=/b.toml",
                     "--config",
                     "/c.toml",
+                    "--no-config",
                     "--",
                     "--config",
                     "tail",
@@ -4128,7 +4129,7 @@ mod tests {
             let argv = std::fs::read_to_string(bin.with_file_name("show-argv")).unwrap();
             assert_eq!(
                 argv.trim(),
-                "history show --domain d id-1 --config /a.toml --config=/b.toml --config /c.toml"
+                "history show --domain d id-1 --config /a.toml --config=/b.toml --config /c.toml --no-config"
             );
         }
 
