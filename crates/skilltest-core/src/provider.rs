@@ -1200,21 +1200,27 @@ impl OneharnessProvider {
             return Ok((envelope, None));
         };
         let context = format!("oneharness:{}", args.harness);
-        let history_id = pointer
+        let Some(history_id) = pointer
             .map(|pointer| pointer.history_id(&domain))
             .transpose()?
             .flatten()
-            .ok_or_else(|| {
-                Error::provider(
-                    context.clone(),
-                    format!(
-                        "the run was sealed in confidentiality domain `{domain}`, so its report \
-                         carries no reply, and oneharness named no history id to read it back \
-                         from; run skilltest inside the domain with `oneharness domain exec \
-                         {domain} -- skilltest run …`"
-                    ),
-                )
-            })?;
+        else {
+            // A run refused before any harness began (a `billing` or `sandbox`
+            // refusal) has no history to read; its classified failure is
+            // reported as it stands.
+            if envelope.results.iter().all(|r| r.status != OhStatus::Ok) {
+                return Ok((envelope, None));
+            }
+            return Err(Error::provider(
+                context,
+                format!(
+                    "the run was sealed in confidentiality domain `{domain}`, so its report \
+                     carries no reply, and oneharness named no history id to read it back \
+                     from; run skilltest inside the domain with `oneharness domain exec \
+                     {domain} -- skilltest run …`"
+                ),
+            ));
+        };
         let sealed = SealedRecord { domain, history_id };
         let unreadable = |why: String| {
             Error::provider(
@@ -4253,6 +4259,38 @@ mod tests {
                     );
                 }
             }
+        }
+
+        #[test]
+        fn a_sealed_run_refused_before_any_harness_began_keeps_its_classified_failure() {
+            // No harness began, so no history id was named: the sealed report's
+            // own classification is the failure.
+            let bin = script(
+                "oh-sealed-refused",
+                "cat >/dev/null\n\
+                 echo '{\"results\":[{\"status\":\"skipped\",\"domain\":\"d\",\
+                 \"failure_kind\":\"auth\"}]}'\n\
+                 exit 1\n",
+            );
+            let error = sealed_provider(bin)
+                .respond(
+                    "claude-code",
+                    "",
+                    &skill_ref(),
+                    &[Message::user("hi")],
+                    None,
+                )
+                .unwrap_err();
+            assert!(
+                matches!(
+                    &error,
+                    Error::Provider {
+                        kind: Some(ProviderErrorKind::Auth),
+                        ..
+                    }
+                ),
+                "{error:?}"
+            );
         }
 
         #[test]
