@@ -28,7 +28,7 @@ class ExpectExactCalls(BaseModel):
     """
 
     rule: Literal["exactly"]
-    times: int = Field(..., description="The required count (never 0: that is `not_called`).", ge=0)
+    times: int = Field(..., description="The required count (never 0: that is `not_called`).", ge=1)
 
 
 class BooleanDetail(BaseModel):

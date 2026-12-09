@@ -8,6 +8,7 @@
 //! the skill names the run reported.
 
 use std::collections::BTreeMap;
+use std::num::NonZeroU64;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -306,7 +307,10 @@ impl Eval {
         let (expected, mock) = match self {
             Eval::Called(CalledEval { times, mock, .. }) => (
                 times.map_or(CallExpectation::AtLeastOnce, |times| {
-                    CallExpectation::Exactly { times }
+                    // `times: 0` is refused by `validate`; exactly none is `None`.
+                    NonZeroU64::new(times).map_or(CallExpectation::None, |times| {
+                        CallExpectation::Exactly { times }
+                    })
                 }),
                 mock,
             ),
@@ -427,7 +431,7 @@ pub enum CallExpectation {
     #[schemars(title = "ExpectExactCalls")]
     Exactly {
         /// The required count (never 0: that is `not_called`).
-        times: u64,
+        times: NonZeroU64,
     },
 }
 
@@ -438,7 +442,7 @@ impl CallExpectation {
         match self {
             Self::None => count == 0,
             Self::AtLeastOnce => count > 0,
-            Self::Exactly { times } => count as u64 == times,
+            Self::Exactly { times } => count as u64 == times.get(),
         }
     }
 }
@@ -877,7 +881,9 @@ mod tests {
     fn calls_detail_summary_reads_naturally() {
         let one = EvalDetail::Calls {
             count: 1,
-            expected: CallExpectation::Exactly { times: 1 },
+            expected: CallExpectation::Exactly {
+                times: NonZeroU64::MIN,
+            },
         };
         assert_eq!(one.summary(), "1 call (expected exactly 1)");
         let none_wanted = EvalDetail::Calls {

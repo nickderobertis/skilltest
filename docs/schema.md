@@ -499,7 +499,7 @@ spy errs instead of reading as "zero calls". Deterministic eval outcomes use
 the `calls` detail kind: `{kind: "calls", count, expected}`, where `expected`
 is the one expectation the eval held the count to — `{"rule": "none"}`
 (`not_called`), `{"rule": "at_least_once"}` (`called`), or `{"rule": "exactly",
-"times": N}` (`called` with `times`).
+"times": N}` (`called` with `times`; N is at least 1).
 
 An `invoked` eval's outcome uses the `invoked` detail kind: `{kind: "invoked",
 skill, invoked, skills_invoked}` — `skill` is the name of the skill under
