@@ -1,0 +1,9 @@
+# The sealed journey's happy path: the stand-in's reply and its judge's verdict
+# are synthetic markers, readable only from the domain's sealed history.
+name: sealed_marker
+skill: ../../skills/greeter
+input: "Greet Dr. Smith, who has an appointment today."
+evals:
+  - type: boolean
+    name: greets-the-patient
+    criterion: "the reply greets `Dr. Smith` by name"
