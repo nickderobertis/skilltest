@@ -7,7 +7,7 @@ provider backends.
 
 ## 1. The oneharness provider (default)
 
-[`oneharness`](https://github.com/nickderobertis/oneharness) (v0.35.0) is a
+[`oneharness`](https://github.com/nickderobertis/oneharness) (v0.37.0) is a
 prompt→text runner over many agentic harnesses (Claude Code, Codex, OpenCode,
 Cursor, …). skilltest's `OneharnessProvider` wires these real oneharness features
 into the runner:
@@ -21,13 +21,13 @@ into the runner:
   folder itself), so the harness loads the instructions
   file and the skills installed there exactly as it would in a user's project.
 - **`skills_invoked`** — each result's list of the skills the run invoked,
-  which oneharness derives from the harness's transcript (v0.35.0). It decides
+  which oneharness derives from the harness's transcript (v0.37.0). It decides
   the `invoked` eval. `[]` means the transcript was read and no skill ran;
   `null` means oneharness could not tell, which skilltest reports as a provider
   error naming the platform rather than a failed eval. skilltest holds no
   per-harness rule here: which harnesses report it is oneharness's to say.
 - **`--resume <session>`** — for harnesses that support session continuation
-  (every harness in the v0.35 registry; see `oneharness list` and
+  (every harness in the v0.37 registry; see `oneharness list` and
   `supports_resume`), the runner threads the `session_id` returned on each turn
   into the next `respond` call, so the harness sees a real continuing
   conversation and keeps its tool state. A harness that reports no `session_id`

@@ -44,7 +44,7 @@ and the Rust types that are the single source of truth for the JSON contract
 (`src/provider.rs`) has two real backends:
 
 - **`OneharnessProvider` (default).** Targets
-  [`oneharness`](https://github.com/nickderobertis/oneharness) **v0.35.0** (the
+  [`oneharness`](https://github.com/nickderobertis/oneharness) **v0.37.0** (the
   line both SDKs bundle and `scripts/install-oneharness.sh` installs;
   `crates/skilltest-cli-e2e/tests/pins.rs` reconciles every restatement). It uses
   oneharness's normalized features rather than string-munging: `--system <skill
