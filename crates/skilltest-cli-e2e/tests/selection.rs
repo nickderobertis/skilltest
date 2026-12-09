@@ -551,10 +551,11 @@ fn the_copy_is_removed_when_the_run_fails_and_when_the_copy_itself_fails() {
 
 #[cfg(unix)]
 #[test]
-fn links_in_the_workspace_reach_the_agent_and_resolve_inside_the_copy() {
+fn what_the_workspace_links_to_reaches_the_agent_as_files_of_the_copy() {
     // A workspace often links one harness's file names onto another's: an
     // instructions file under a second name, a skills folder under a second
-    // root. The agent must find the same files through both.
+    // root. The agent must find the same files through both — as files of its
+    // own copy, so that nothing it writes follows a link out of the copy.
     let scratch = log_path("links");
     let workspace = scratch.parent().unwrap().join("workspace");
     let skill = workspace.join(".claude/skills/scheduler");
@@ -589,9 +590,43 @@ fn links_in_the_workspace_reach_the_agent_and_resolve_inside_the_copy() {
         files[".agents/skills/scheduler/SKILL.md"], skill_md,
         "{files:#?}"
     );
-    // The links were relative, and the original is untouched and still links.
+    assert_eq!(respond["workspace_links"], serde_json::json!([]));
+    // The original is untouched and still links.
     assert_eq!(
         std::fs::read_link(workspace.join("CLAUDE.md")).unwrap(),
         PathBuf::from("AGENTS.md")
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_workspace_that_links_back_into_itself_is_refused_and_leaves_no_copy() {
+    let scratch = log_path("loop");
+    let tmp = scratch.parent().unwrap().join("tmp");
+    let workspace = scratch.parent().unwrap().join("workspace");
+    let skill = workspace.join(".claude/skills/scheduler");
+    std::fs::create_dir_all(&tmp).unwrap();
+    std::fs::create_dir_all(&skill).unwrap();
+    std::fs::write(workspace.join("AGENTS.md"), "# Front desk\n").unwrap();
+    std::fs::write(
+        skill.join("SKILL.md"),
+        "---\nname: scheduler\ndescription: Books a visit.\n---\n\n# Scheduler\n",
+    )
+    .unwrap();
+    std::os::unix::fs::symlink("..", workspace.join(".claude/up")).unwrap();
+    let case = scratch.parent().unwrap().join("case.yaml");
+    std::fs::write(
+        &case,
+        "skill: ./workspace/.claude/skills/scheduler\nworkspace: ./workspace\ninput: book a visit\nevals:\n  - type: invoked\n",
+    )
+    .unwrap();
+
+    let out = run_with_tmp(&tmp, &case);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "{stderr}");
+    assert!(
+        stderr.contains("links back to a folder that contains it"),
+        "{stderr}"
+    );
+    assert_eq!(copies_left_in(&tmp), Vec::<String>::new(), "{stderr}");
 }

@@ -44,7 +44,7 @@ impl WorkspaceCopy {
             root,
         };
         copy.dir = copy.root.canonicalize().map_err(io(&copy.root))?;
-        copy_tree(source, &copy.dir)?;
+        copy_tree(source, &copy.dir, &mut Vec::new())?;
         Ok(copy)
     }
 
@@ -60,56 +60,42 @@ impl Drop for WorkspaceCopy {
     }
 }
 
-/// Copy every entry under `from` into the existing directory `to`. A symlink
-/// is recreated as a link where the platform has them, so a skill directory
-/// linked into the workspace stays the link the harness would see.
-fn copy_tree(from: &Path, to: &Path) -> Result<()> {
+/// Copy every entry under `from` into the existing directory `to`. A link is
+/// followed and what it points at is copied in its place, on every platform:
+/// the copy holds no link, so nothing the agent writes can leave it for the
+/// case's own folder or anywhere else a link led.
+///
+/// `above` holds the resolved directories being copied down to `from`; a link
+/// back into one of them would never finish copying, so it is refused.
+fn copy_tree(from: &Path, to: &Path, above: &mut Vec<PathBuf>) -> Result<()> {
     let io = |path: &Path| {
         let path = path.to_path_buf();
         move |source| Error::Io { path, source }
     };
+    let resolved = from.canonicalize().map_err(io(from))?;
+    if above.contains(&resolved) {
+        return Err(Error::Invalid(format!(
+            "workspace entry {} links back to a folder that contains it ({}), so it cannot be \
+             copied; remove the link or point it outside its own parents",
+            from.display(),
+            resolved.display()
+        )));
+    }
+    above.push(resolved);
     for entry in std::fs::read_dir(from).map_err(io(from))? {
         let entry = entry.map_err(io(from))?;
         let source = entry.path();
         let target = to.join(entry.file_name());
-        let kind = entry.file_type().map_err(io(&source))?;
-        if kind.is_symlink() {
-            copy_symlink(&source, &target)?;
-        } else if kind.is_dir() {
+        // `metadata` follows a link, so a dangling one is an error naming it.
+        if std::fs::metadata(&source).map_err(io(&source))?.is_dir() {
             std::fs::create_dir(&target).map_err(io(&target))?;
-            copy_tree(&source, &target)?;
+            copy_tree(&source, &target, above)?;
         } else {
             std::fs::copy(&source, &target).map_err(io(&source))?;
         }
     }
+    above.pop();
     Ok(())
-}
-
-#[cfg(unix)]
-fn copy_symlink(source: &Path, target: &Path) -> Result<()> {
-    let io = |path: &Path| {
-        let path = path.to_path_buf();
-        move |source| Error::Io { path, source }
-    };
-    let destination = std::fs::read_link(source).map_err(io(source))?;
-    std::os::unix::fs::symlink(destination, target).map_err(io(target))
-}
-
-/// Without unix symlinks, copy what the link points at instead.
-#[cfg(not(unix))]
-fn copy_symlink(source: &Path, target: &Path) -> Result<()> {
-    let io = |path: &Path| {
-        let path = path.to_path_buf();
-        move |source| Error::Io { path, source }
-    };
-    if source.is_dir() {
-        std::fs::create_dir(target).map_err(io(target))?;
-        copy_tree(source, target)
-    } else {
-        std::fs::copy(source, target)
-            .map(|_| ())
-            .map_err(io(source))
-    }
 }
 
 #[cfg(test)]
@@ -138,11 +124,13 @@ mod tests {
             std::fs::read_to_string(dir.join(".claude/skills/a/SKILL.md")).unwrap(),
             "skill"
         );
+        // A link is copied as what it points at, never as a link.
         #[cfg(unix)]
-        assert_eq!(
-            std::fs::read_link(dir.join("CLAUDE.md")).unwrap(),
-            Path::new("AGENTS.md")
-        );
+        {
+            let linked = dir.join("CLAUDE.md");
+            assert!(!linked.symlink_metadata().unwrap().file_type().is_symlink());
+            assert_eq!(std::fs::read_to_string(linked).unwrap(), "agents");
+        }
         // A write in the copy never reaches the source.
         std::fs::write(dir.join("AGENTS.md"), "changed").unwrap();
         assert_eq!(
@@ -160,5 +148,20 @@ mod tests {
         let missing =
             std::env::temp_dir().join(format!("skilltest-ws-none-{}", std::process::id()));
         assert!(matches!(WorkspaceCopy::of(&missing), Err(Error::Io { .. })));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_back_to_a_containing_folder_is_refused() {
+        let source = std::env::temp_dir().join(format!("skilltest-ws-loop-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&source);
+        std::fs::create_dir_all(source.join("nested")).unwrap();
+        std::os::unix::fs::symlink("..", source.join("nested/up")).unwrap();
+
+        let Err(Error::Invalid(message)) = WorkspaceCopy::of(&source) else {
+            panic!("a workspace that contains itself must be refused");
+        };
+        assert!(message.contains("links back to a folder that contains it"));
+        std::fs::remove_dir_all(&source).unwrap();
     }
 }

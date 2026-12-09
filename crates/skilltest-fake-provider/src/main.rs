@@ -35,8 +35,9 @@
 //!   * `SKILLTEST_FAKE_PROVIDER_LOG=<file>` — when set, every request is
 //!     appended to the file as one JSON line `{"request": …}`; a request with
 //!     a `workspace` also records `"workspace_files"`, each file under it by
-//!     relative path with its text, so a test can see what the agent was
-//!     handed after the run's copy is gone.
+//!     relative path with its text, and `"workspace_links"`, the relative
+//!     path of each entry that is a link, so a test can see what the agent
+//!     was handed after the run's copy is gone.
 //!   * `user` — replies with the text after a `say:` marker in the persona (or
 //!     `"continue"`). Never stops on its own.
 //!   * `judge` — scores against the concatenated assistant text. Backtick-quoted
@@ -318,8 +319,15 @@ fn log_request(request: &Value) {
     let mut line = json!({ "request": request });
     if let Some(workspace) = request.get("workspace").and_then(Value::as_str) {
         let mut files = serde_json::Map::new();
-        collect_files(Path::new(workspace), Path::new(workspace), &mut files);
+        let mut links = Vec::new();
+        collect_files(
+            Path::new(workspace),
+            Path::new(workspace),
+            &mut files,
+            &mut links,
+        );
         line["workspace_files"] = Value::Object(files);
+        line["workspace_links"] = json!(links);
     }
     let written = std::fs::OpenOptions::new()
         .create(true)
@@ -334,26 +342,36 @@ fn log_request(request: &Value) {
     }
 }
 
-/// Every file under `dir`, keyed by its `/`-separated path relative to `root`.
-fn collect_files(root: &Path, dir: &Path, files: &mut serde_json::Map<String, Value>) {
+/// Every file under `dir`, keyed by its `/`-separated path relative to `root`,
+/// and the relative path of every entry that is a link. A linked directory is
+/// named, not entered.
+fn collect_files(
+    root: &Path,
+    dir: &Path,
+    files: &mut serde_json::Map<String, Value>,
+    links: &mut Vec<String>,
+) {
     let entries = match std::fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(err) => emit_error(&format!("could not list {}: {err}", dir.display())),
     };
     for entry in entries.flatten() {
         let path = entry.path();
-        if path.is_dir() {
-            collect_files(root, &path, files);
-        } else if let Ok(relative) = path.strip_prefix(root) {
-            let key: Vec<String> = relative
-                .components()
-                .map(|part| part.as_os_str().to_string_lossy().into_owned())
-                .collect();
+        let Ok(relative) = path.strip_prefix(root) else {
+            continue;
+        };
+        let key = relative
+            .components()
+            .map(|part| part.as_os_str().to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
+            .join("/");
+        if entry.file_type().is_ok_and(|kind| kind.is_symlink()) {
+            links.push(key);
+        } else if path.is_dir() {
+            collect_files(root, &path, files, links);
+        } else {
             let text = std::fs::read(&path).unwrap_or_default();
-            files.insert(
-                key.join("/"),
-                json!(String::from_utf8_lossy(&text).into_owned()),
-            );
+            files.insert(key, json!(String::from_utf8_lossy(&text).into_owned()));
         }
     }
 }

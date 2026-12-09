@@ -340,8 +340,10 @@ evals:
 
 - **The agent runs in a copy.** Each run copies `workspace` to a fresh
   temporary directory, runs the agent there, and removes the copy, so nothing a
-  run writes reaches your folder or the next run. A `workspace` that is missing
-  or not a directory is invalid input (exit `2`).
+  run writes reaches your folder or the next run. A link in the workspace is
+  copied as the file or folder it points at, so the copy holds no link that
+  leads back out. A `workspace` that is missing or not a directory, or that
+  links back to a folder containing the link, is invalid input (exit `2`).
 - **The skill is not handed over.** The skill's instructions are not supplied;
   the agent sees only what the harness loads from the copy, as a user's agent
   would. `skill` still names the skill under test: `invoked` passes when that
