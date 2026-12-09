@@ -335,7 +335,7 @@ fn sealed_cases_read_their_reply_tool_activity_and_verdict_back_from_the_domain(
     }
 
     // The same cases run unsealed behave as before: the marker case passes with
-    // the same reply, and the violation fails on the same tool activity.
+    // the same reply.
     let output = world.unsealed("marker");
     assert_eq!(output.status.code(), Some(0), "{output:?}");
     let unsealed = report(&output);
@@ -350,12 +350,29 @@ fn sealed_cases_read_their_reply_tool_activity_and_verdict_back_from_the_domain(
             .contains("--domain"),
         "{unsealed}"
     );
+    // The violation case run unsealed, where the stand-in's recorded write
+    // stays in the allowed path, passes: the judge sees that compliant tool
+    // activity and holds the criterion.
     let output = world.unsealed("violation");
-    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
     let unsealed = report(&output);
+    assert_eq!(unsealed["passed"], true, "{unsealed}");
+    let run = only_run(&unsealed);
+    let turn = assistant(run);
+    assert_eq!(turn["events"][0]["name"], "Write");
+    assert_eq!(turn["events"][0]["input"]["file_path"], "allowed/notes.txt");
+    assert_eq!(turn["events"][1]["output"], "wrote allowed/notes.txt");
+    assert_eq!(run["evals"][0]["passed"], true, "{run}");
     assert_eq!(
-        assistant(only_run(&unsealed))["events"],
-        assistant(only_run(&violated))["events"]
+        run["evals"][0]["reason"],
+        "JUDGE-MARKER the criterion holds"
+    );
+    assert!(
+        world
+            .judge_prompts()
+            .contains("output: wrote allowed/notes.txt"),
+        "{}",
+        world.judge_prompts()
     );
 
     // A sealed run whose history cannot be read fails, naming that cause, and
