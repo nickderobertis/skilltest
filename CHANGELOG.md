@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.15.0](https://github.com/nickderobertis/skilltest/compare/v0.14.0...v0.15.0) - 2026-12-09
+
+### Features
+
+- [**breaking**] run a selection case in a caller-prepared workspace folder with `workspace_in_place` ([#121](https://github.com/nickderobertis/skilltest/pull/121))
+
 ## [0.14.0](https://github.com/nickderobertis/skilltest/compare/v0.13.1...v0.14.0) - 2026-12-09
 
 ### Features
