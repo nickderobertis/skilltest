@@ -56,6 +56,17 @@ dirty="$(git status --porcelain --untracked-files=no)" ||
   fail "the checkout has uncommitted changes to tracked files" "commit or restore them (git checkout -- .), then rerun"
 
 before="$(workspace_version)"
+tag="v$before"
+
+# The run that merges a release pull request cuts its tag first, through the
+# forge's API (`release-plz release`), so the tag is on origin but not in this
+# clone, which was checked out before it existed.
+if ! git rev-parse --quiet --verify "refs/tags/$tag" >/dev/null; then
+  fetched="$(git fetch --quiet --no-tags origin "refs/tags/$tag:refs/tags/$tag" 2>&1)" || {
+    printf '%s\n' "$fetched" >&2
+    fail "the last release's tag $tag is not in this clone, and origin did not serve it (git's reason above)" "fetch it (git fetch --tags), or cut the $tag release if it never was"
+  }
+fi
 
 # The release-plz.toml this run and the `release-plz release-pr` after it read.
 # `git_only` looks each package up in the workspace at the last `v*` tag and
@@ -63,7 +74,7 @@ before="$(workspace_version)"
 # name instead: none exists, and release-plz releases it as new, like any other.
 config=target/release-plz.toml
 mkdir -p target || fail "could not create target/" "check the checkout's permissions"
-python3 - "v$before" "$config" <<'PY' || fail "could not write $config from release-plz.toml (reason above)" "fix what it names, then rerun"
+python3 - "$tag" "$config" <<'PY' || fail "could not write $config from release-plz.toml (reason above)" "fix what it names, then rerun"
 import re, subprocess, sys, tomllib
 
 tag, out = sys.argv[1:]
@@ -173,7 +184,6 @@ affects_published() { # <base> <head>
   [ "$verdict" = true ]
 }
 
-tag="v$before"
 level=""
 if affects_published "$tag" HEAD; then
   commits="$(git rev-list --reverse --no-merges "$tag..HEAD")" || fail "git could not list the commits since $tag" "fetch the full history (git fetch --unshallow)"
