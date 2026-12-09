@@ -788,7 +788,7 @@ wheels = [
 
 [[package]]
 name = "skilltest-pytest"
-version = "0.14.0"
+version = "0.15.0"
 source = { editable = "plugins/pytest" }
 dependencies = [
     { name = "pytest" },
@@ -844,7 +844,7 @@ dev = [
 
 [[package]]
 name = "skilltest-sdk"
-version = "0.14.0"
+version = "0.15.0"
 source = { editable = "sdks/python" }
 dependencies = [
     { name = "oneharness-cli" },
