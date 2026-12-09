@@ -37,9 +37,12 @@ fi
 here="$(dirname "$0")" || err "could not resolve this script's directory from $0; run it as bash scripts/verify-staged-archives.sh from the repository root"
 
 # Each target names a products/ directory, so only a well-formed, unique target
-# triple and a known binary name are accepted before any path is built.
+# triple and a known binary name are accepted before any path is built. Python
+# on Windows ends each printed line with CRLF, which `read` would leave on the
+# last field (the binary name), so its lines are written with a bare LF.
 platforms="$(python3 -c '
 import re, sys, tomllib
+sys.stdout.reconfigure(newline="\n")
 with open(sys.argv[1], "rb") as f:
     records = tomllib.load(f)["platform"]
 seen = set()
