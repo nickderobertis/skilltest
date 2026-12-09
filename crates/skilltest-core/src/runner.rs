@@ -6,7 +6,7 @@ use std::ops::ControlFlow;
 
 use crate::config::Config;
 use crate::conversation::{Message, ToolEvent, Transcript};
-use crate::error::{Error, Result};
+use crate::error::{Error, ProviderErrorKind, Result};
 use crate::eval::{BooleanEval, CalledEval, Eval, JudgeValue, NotCalledEval, NumericEval};
 use crate::mock::{describe_records, where_matches, MockCall, MockPlan, MockSet};
 use crate::provider::{JudgeKind, JudgeQuery, Provider, SkillDelivery, SkillRef, Usage};
@@ -500,8 +500,10 @@ impl<'a> Runner<'a> {
                     // Deterministic: no judge call. A run that reports no
                     // invocations is not a run that invoked none, so it is the
                     // environment's error, never a pass or a fail.
+                    // Classified, so the CLI does not add its hint for an
+                    // unclassified failure (a provider that is not installed).
                     let names = skills_invoked.ok_or_else(|| {
-                        Error::provider(
+                        Error::provider_classified(
                             platform,
                             format!(
                                 "platform `{platform}` did not report which skills the run \
@@ -509,6 +511,7 @@ impl<'a> Runner<'a> {
                                  platform whose harness reports skill invocations",
                                 eval.label()
                             ),
+                            ProviderErrorKind::Other,
                         )
                     })?;
                     outcomes.push(eval.outcome_for_invocations(skill, names)?);

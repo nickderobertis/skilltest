@@ -204,6 +204,7 @@ fn a_platform_reporting_no_invocations_is_an_environment_error_naming_it() {
         message.contains("platform `demo` did not report which skills the run invoked"),
         "the error names the platform: {message}"
     );
+    assert_eq!(err["kind"], "other", "{err}");
     // Neither a pass nor a fail: no report was produced.
     assert!(err.get("runs").is_none(), "{err}");
 
@@ -211,6 +212,12 @@ fn a_platform_reporting_no_invocations_is_an_environment_error_naming_it() {
     assert_eq!(human.output.status.code(), Some(3));
     assert!(
         human.stderr().contains("platform `demo` did not report"),
+        "{}",
+        human.stderr()
+    );
+    // The provider ran; telling the user to install it would send them the wrong way.
+    assert!(
+        !human.stderr().contains("installed and on PATH"),
         "{}",
         human.stderr()
     );
