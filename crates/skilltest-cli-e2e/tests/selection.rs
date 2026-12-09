@@ -421,3 +421,130 @@ fn a_workspace_in_case_json_resolves_against_the_working_directory() {
     );
     assert_eq!(report["runs"][0]["evals"][0]["passed"], true);
 }
+
+#[test]
+fn a_multi_turn_run_lists_each_invoked_skill_once_in_the_order_it_first_ran() {
+    // Turn one selects the scheduler; the simulated user's reply makes turns
+    // two and three select the reminders skill.
+    let run = run(
+        "turns",
+        &fixture("turns/across_turns.yaml"),
+        &["--format", "json"],
+    );
+    assert_eq!(
+        run.output.status.code(),
+        Some(0),
+        "stderr: {}",
+        run.stderr()
+    );
+    let report = run.json();
+    assert_eq!(report["runs"][0]["turns"], 3, "{report:#}");
+    assert_eq!(
+        report["runs"][0]["evals"][0]["detail"]["skills_invoked"],
+        serde_json::json!(["scheduler", "reminders"]),
+        "{report:#}"
+    );
+}
+
+#[test]
+fn one_turn_reporting_no_invocations_leaves_the_whole_run_without_an_answer() {
+    // The first turn reports the scheduler, which would pass on its own; the
+    // second reports nothing, so what the run invoked is unknown.
+    let run = run(
+        "turns-null",
+        &fixture("turns/unreported_later.yaml"),
+        &["--format", "json"],
+    );
+    assert_eq!(
+        run.output.status.code(),
+        Some(3),
+        "stderr: {}",
+        run.stderr()
+    );
+    assert_eq!(
+        run.ops(),
+        ["respond", "user", "respond"],
+        "both turns ran before the run was refused"
+    );
+    let message = run.json()["message"].as_str().unwrap().to_owned();
+    assert!(
+        message.contains("platform `demo` did not report which skills the run invoked"),
+        "{message}"
+    );
+}
+
+/// The workspace copies left under `tmp`, which a run was pointed at as its
+/// temporary directory.
+fn copies_left_in(tmp: &Path) -> Vec<String> {
+    std::fs::read_dir(tmp)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|name| name.starts_with("skilltest-workspace-"))
+        .collect()
+}
+
+/// `skilltest run <path>` against the fake provider with `tmp` as the
+/// process's temporary directory, so the test can see what the run left there.
+// llmlint: ignore-block[e2e_not_mocked] As `run` above: only the paid model boundary is faked, by `skilltest-fake-provider` speaking the real `CommandProvider` protocol; the copy and its removal, the subject here, are the built CLI's own.
+fn run_with_tmp(tmp: &Path, path: &Path) -> Output {
+    Command::new(skilltest())
+        .arg("run")
+        .arg(path)
+        .arg("--provider")
+        .arg(common::built_bin("skilltest-fake-provider"))
+        .args(["--platform", "demo", "--model", "fake"])
+        .env("TMPDIR", tmp)
+        .output()
+        .expect("skilltest run executes")
+}
+// llmlint: ignore-end[e2e_not_mocked]
+
+#[cfg(unix)]
+#[test]
+fn the_copy_is_removed_when_the_run_fails_and_when_the_copy_itself_fails() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let scratch = log_path("cleanup");
+    let tmp = scratch.parent().unwrap().join("tmp");
+    std::fs::create_dir_all(&tmp).unwrap();
+
+    // A passing run, to show the copy really is made under `tmp`: the provider
+    // log names it, and it is gone afterwards.
+    let passed = run_with_tmp(&tmp, &fixture("cases/books_visit.yaml"));
+    assert_eq!(passed.status.code(), Some(0));
+    assert_eq!(copies_left_in(&tmp), Vec::<String>::new());
+
+    // The provider's turn ends in an environment error.
+    let failed = run_with_tmp(&tmp, &fixture("unreported.yaml"));
+    assert_eq!(failed.status.code(), Some(3));
+    assert_eq!(copies_left_in(&tmp), Vec::<String>::new());
+
+    // The copy fails part-way: one file of the workspace cannot be read.
+    let workspace = scratch.parent().unwrap().join("workspace");
+    let skill = workspace.join(".claude/skills/scheduler");
+    std::fs::create_dir_all(&skill).unwrap();
+    std::fs::write(workspace.join("AGENTS.md"), "# Front desk\n").unwrap();
+    std::fs::write(
+        skill.join("SKILL.md"),
+        "---\nname: scheduler\ndescription: Books a visit.\n---\n\n# Scheduler\n",
+    )
+    .unwrap();
+    let locked = workspace.join("zz-locked.txt");
+    std::fs::write(&locked, "secret\n").unwrap();
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+    if std::fs::read(&locked).is_ok() {
+        // A superuser reads past the mode bits, so the copy cannot be made to fail this way.
+        return;
+    }
+    let case = scratch.parent().unwrap().join("case.yaml");
+    std::fs::write(
+        &case,
+        "skill: ./workspace/.claude/skills/scheduler\nworkspace: ./workspace\ninput: book a visit\nevals:\n  - type: invoked\n",
+    )
+    .unwrap();
+    let uncopied = run_with_tmp(&tmp, &case);
+    let stderr = String::from_utf8_lossy(&uncopied.stderr);
+    assert_ne!(uncopied.status.code(), Some(0), "{stderr}");
+    assert!(stderr.contains("zz-locked.txt"), "{stderr}");
+    assert_eq!(copies_left_in(&tmp), Vec::<String>::new(), "{stderr}");
+}

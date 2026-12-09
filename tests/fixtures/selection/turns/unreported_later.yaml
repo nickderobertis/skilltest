@@ -1,0 +1,12 @@
+# The first turn reports the scheduler; the second reports nothing, so the run
+# as a whole has no answer.
+skill: ../workspace/.claude/skills/scheduler
+workspace: ../workspace
+input: "Can you book Mr. Okafor in for a check-up next Tuesday morning?"
+user:
+  persona: |
+    You are the patient's son, keeping the front desk on the line.
+    say: This one goes unreported.
+  max_turns: 2
+evals:
+  - type: invoked

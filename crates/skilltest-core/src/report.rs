@@ -138,7 +138,7 @@ impl Report {
                     let summary = eval.detail.summary();
                     // A deterministic verdict's reason can be its summary
                     // word for word; say it once.
-                    if eval.reason.is_empty() || eval.reason == summary {
+                    if eval.reason == summary {
                         out.push_str(&format!("      - {}: {summary}\n", eval.label));
                     } else {
                         out.push_str(&format!(

@@ -469,12 +469,21 @@ fn respond_in_a_workspace_refuses_a_missing_agents_md_and_a_malformed_marker() {
         String::from_utf8_lossy(&out.stderr)
     );
 
-    let ws = workspace("malformed", "fake-select: book scheduler\n");
-    let out = run(&respond_in(&ws, "book"));
-    assert!(!out.status.success());
-    assert!(
-        String::from_utf8_lossy(&out.stderr).contains("fake-select: <keyword> -> <skills>"),
-        "stderr: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
+    // No arrow; no keyword (it would match every prompt); a list with an
+    // empty name; no skills at all. Each is refused whatever the prompt is.
+    for (tag, marker) in [
+        ("no-arrow", "fake-select: book scheduler\n"),
+        ("no-keyword", "fake-select: -> scheduler\n"),
+        ("empty-name", "fake-select: book -> scheduler,, calendar\n"),
+        ("no-skills", "fake-select: book ->\n"),
+    ] {
+        let ws = workspace(tag, marker);
+        let out = run(&respond_in(&ws, "something else entirely"));
+        assert!(!out.status.success(), "{tag}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("fake-select: <keyword> -> <skills>"),
+            "{tag} stderr: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
 }

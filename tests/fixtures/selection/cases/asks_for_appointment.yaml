@@ -1,4 +1,3 @@
-# A third prompt for the same skill.
 skill: ../workspace/.claude/skills/scheduler
 workspace: ../workspace
 input: "Is there an appointment free this week for a new patient?"

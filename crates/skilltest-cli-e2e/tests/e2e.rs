@@ -863,6 +863,13 @@ fn init_scaffolds_a_runnable_project() {
         .output()
         .expect("executes");
     assert!(out.status.success(), "init exits 0");
+    // The offline next step names the command that installs its provider.
+    let next = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        next.contains("--provider skilltest-fake-provider")
+            && next.contains("(cargo install skilltest-fake-provider)"),
+        "{next}"
+    );
     assert!(dir.join("skilltest.yaml").is_file());
     assert!(dir.join("skills/example/SKILL.md").is_file());
     assert!(dir.join("cases/example.yaml").is_file());

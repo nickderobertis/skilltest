@@ -1,0 +1,12 @@
+# A multi-turn selection case: the first turn selects the scheduler and each
+# later one the reminders skill, so the run's list is both, each once.
+skill: ../workspace/.claude/skills/scheduler
+workspace: ../workspace
+input: "Can you book Mr. Okafor in for a check-up next Tuesday morning?"
+user:
+  persona: |
+    You are the patient's son, keeping the front desk on the line.
+    say: Please remind him the day before as well.
+  max_turns: 3
+evals:
+  - type: invoked

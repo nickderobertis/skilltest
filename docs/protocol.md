@@ -14,9 +14,8 @@ into the runner:
 
 - **`--system <text>`** — the skill's instructions are passed as a real system
   prompt (e.g. `--append-system-prompt` for claude-code), not inlined into the
-  user turn. A selection case (`workspace:` set, see the
-  [case schema](schema.md)) passes no `--system`: the agent must find the
-  skill itself.
+  user turn. A selection case (`workspace:` set) passes no `--system`: the
+  agent must find the skill itself.
 - **`--cwd <dir>`** — for a selection case only, the absolute path of the
   fresh copy of the case's `workspace`, so the harness loads the instructions
   file and the skills installed there exactly as it would in a user's project.

@@ -30,7 +30,10 @@ set -euo pipefail
 {
   printf '%s\n' "$@"
   printf '%s\n' '--end--'
-} >>"$MOCK_HARNESS_ARGV_LOG"
+} >>"$MOCK_HARNESS_ARGV_LOG" || {
+  echo "mock-harness-run: could not append this call's argv to $MOCK_HARNESS_ARGV_LOG; check that its directory exists and is writable" >&2
+  exit 2
+}
 
 if [ "${1:-}" != run ]; then
   exec "$MOCK_HARNESS_ONEHARNESS" "$@"
@@ -64,6 +67,14 @@ case "$MOCK_HARNESS_SELECTS" in
       echo "mock-harness-run: the run names no --cwd, so there is no workspace to load skill $MOCK_HARNESS_SELECTS from; run a case that sets \`workspace\`" >&2
       exit 2
     }
+    # The path goes into a JSON string below, so it may hold nothing JSON would
+    # read as more than itself.
+    case "$cwd" in
+      *[!A-Za-z0-9/._+-]*)
+        echo "mock-harness-run: --cwd $cwd holds a character outside letters, digits and /._+-, which this script cannot write into its transcript; run with TMPDIR set to a plain path" >&2
+        exit 2
+        ;;
+    esac
     [ -f "$cwd/.claude/skills/$MOCK_HARNESS_SELECTS/SKILL.md" ] || {
       echo "mock-harness-run: $cwd holds no .claude/skills/$MOCK_HARNESS_SELECTS/SKILL.md, so the agent has no such skill to invoke; name a skill the case's workspace installs" >&2
       exit 2

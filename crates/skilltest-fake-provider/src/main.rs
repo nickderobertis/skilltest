@@ -124,13 +124,15 @@ fn main() {
         Ok(value) => value,
         Err(err) => emit_error(&format!("request was not valid JSON: {err}")),
     };
-    log_request(&value);
-    let request: Request = match serde_json::from_value(value) {
+    // Typed first: the log walks the request's workspace, so only a request
+    // the protocol defines reaches it.
+    let request: Request = match serde_json::from_value(value.clone()) {
         Ok(request) => request,
         Err(err) => emit_error(&format!(
             "request is not one the provider protocol defines: {err}"
         )),
     };
+    log_request(&value);
 
     let response = match request {
         Request::Respond {
@@ -276,19 +278,33 @@ fn selected_skills(script: &str, prompt: &str) -> Option<Vec<String>> {
                 "malformed marker `fake-select: {rest}`; write `fake-select: <keyword> -> <skills>`"
             ));
         };
-        if !prompt.contains(&keyword.trim().to_lowercase()) {
-            continue;
-        }
-        return match skills.trim() {
+        // Validated before the keyword is tried, so a marker that can never
+        // mean anything is refused whichever prompt arrives: an empty keyword
+        // would match every prompt, and an empty name is no skill.
+        let keyword = keyword.trim().to_lowercase();
+        let selection = match skills.trim() {
             "?" => None,
             "-" => Some(Vec::new()),
             names => Some(
                 names
                     .split(',')
                     .map(|name| name.trim().to_string())
-                    .collect(),
+                    .collect::<Vec<_>>(),
             ),
         };
+        let unnamed = selection
+            .as_ref()
+            .is_some_and(|names| names.iter().any(String::is_empty));
+        if keyword.is_empty() || unnamed {
+            emit_error(&format!(
+                "malformed marker `fake-select: {rest}`; write `fake-select: <keyword> -> <skills>` \
+                 with a keyword and, after the arrow, skill names separated by commas, `-` or `?`"
+            ));
+        }
+        if !prompt.contains(&keyword) {
+            continue;
+        }
+        return selection;
     }
     Some(Vec::new())
 }

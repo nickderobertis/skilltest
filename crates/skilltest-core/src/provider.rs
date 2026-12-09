@@ -660,6 +660,7 @@ struct OhResult {
     /// `--events` output); `null`/absent when the harness exposes none.
     #[serde(default)]
     events: Option<Vec<OhEvent>>,
+    // llmlint: ignore-block[contracts_have_one_source_or_a_drift_gate] oneharness publishes no machine-readable form of its result contract (no `schema` command or file ships with the binary), so there is nothing to generate this field from or diff it against. It fails closed instead: a result without it reads as `null`, which an `invoked` eval reports as a provider error naming the platform, never as a pass or a fail. The pin gate (crates/skilltest-cli-e2e/tests/pins.rs) fixes which oneharness release this describes, and that release's own binary answers it in `just test-oneharness` (CI's e2e-claude workflow), which the gate leaves out because it deliberately requires no oneharness binary.
     /// The skills the run's transcript shows the agent invoked, each by the
     /// `name` its `SKILL.md` declares; `null`/absent when oneharness read no
     /// transcript or recognizes no skill-invocation shape for the harness.
@@ -667,6 +668,7 @@ struct OhResult {
     /// recognized, is oneharness's knowledge alone.
     #[serde(default)]
     skills_invoked: Option<Vec<String>>,
+    // llmlint: ignore-end[contracts_have_one_source_or_a_drift_gate]
     #[serde(default, deserialize_with = "oh_failure_kind")]
     failure_kind: Option<ProviderErrorKind>,
 }
@@ -956,6 +958,7 @@ fn oh_failure(
 /// reports the agent's own `message` and `reasoning` text, and may add more —
 /// so it is read as the string it is and narrowed by
 /// [`OhEvent::into_tool_event`].
+// llmlint: ignore-block[contracts_have_one_source_or_a_drift_gate] oneharness publishes no machine-readable form of its event contract (no `schema` command or file ships with the binary), so there is nothing to generate these fields from or diff them against. The read is tolerant where oneharness is open — an unknown `kind` is dropped, an absent field defaults — and the tool kinds it narrows to are skilltest's own closed set. The pin gate (crates/skilltest-cli-e2e/tests/pins.rs) fixes which oneharness release this describes, and that release's own binary emits the events this parses in `just test-oneharness` (CI's e2e-claude workflow), which the gate leaves out because it deliberately requires no oneharness binary.
 #[derive(Deserialize)]
 struct OhEvent {
     kind: String,
@@ -968,6 +971,7 @@ struct OhEvent {
     #[serde(default)]
     index: usize,
 }
+// llmlint: ignore-end[contracts_have_one_source_or_a_drift_gate]
 
 impl OhEvent {
     /// The tool event this is, or `None` for one of oneharness's non-tool

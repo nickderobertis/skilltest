@@ -34,7 +34,7 @@ repo="$PWD"
 
 if [ ! -f "$cli" ] || [ ! -f "$provider" ]; then
   echo "error: cli or provider not found: $cli / $provider" >&2
-  echo "hint: build them first with \`just build\`, or \`cargo build -p skilltest-cli -p skilltest-fake-provider\`." >&2
+  echo "hint: build them first with \`just build\`." >&2
   exit 2
 fi
 if command -v skilltest >/dev/null 2>&1; then
