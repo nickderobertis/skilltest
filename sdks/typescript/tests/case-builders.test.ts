@@ -5,10 +5,28 @@
  */
 import { describe, expect, it } from "vitest";
 import { compileCase } from "../src/case.js";
-import { called, notCalled, runSkill, spy, stub } from "../src/index.js";
+import { boolean, called, invoked, notCalled, runSkill, spy, stub } from "../src/index.js";
 import { skillDir } from "./paths.js";
 
 describe("code-defined case builders", () => {
+  it("compiles invoked and workspace to the selection-case shape", () => {
+    const compiled = compileCase({
+      skill: "ws/.claude/skills/scheduler",
+      workspace: "ws",
+      input: "Book a visit",
+      evals: [invoked(), invoked({ name: "picks the scheduler" })],
+    });
+    expect(compiled).toEqual({
+      skill: "ws/.claude/skills/scheduler",
+      workspace: "ws",
+      input: "Book a visit",
+      evals: [{ type: "invoked" }, { type: "invoked", name: "picks the scheduler" }],
+    });
+    // Absent, `workspace` is omitted: an in-force case's payload is unchanged.
+    const plain = compileCase({ skill: "s", input: "hi", evals: [boolean("c")] });
+    expect("workspace" in plain).toBe(false);
+  });
+
   it("compiles object refs to the assigned declaration names", () => {
     // The compile-level pin for object references: unnamed mocks/spies get
     // the positional auto-name, named ones keep their name, and every
