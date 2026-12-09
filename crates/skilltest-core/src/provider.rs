@@ -4812,6 +4812,7 @@ echo '{{"results":[{{"status":"ok","text":"done"}}]}}'
                     skill: self.dir.join("skill"),
                     input: "Tidy the repo".into(),
                     workspace: None,
+                    workspace_in_place: false,
                     user: Some(crate::testcase::SimulatedUser {
                         persona: "a busy maintainer".into(),
                         done_when: None,

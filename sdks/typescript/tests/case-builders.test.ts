@@ -27,6 +27,31 @@ describe("code-defined case builders", () => {
     expect("workspace" in plain).toBe(false);
   });
 
+  it("passes workspace_in_place through and omits it when unset", () => {
+    const inPlace = compileCase({
+      skill: "ws/.claude/skills/scheduler",
+      workspace: "ws",
+      workspace_in_place: true,
+      input: "Book a visit",
+      evals: [invoked()],
+    });
+    expect(inPlace).toEqual({
+      skill: "ws/.claude/skills/scheduler",
+      workspace: "ws",
+      workspace_in_place: true,
+      input: "Book a visit",
+      evals: [{ type: "invoked" }],
+    });
+    // Unset, the key is omitted: an existing selection case's payload is unchanged.
+    const copied = compileCase({
+      skill: "ws/.claude/skills/scheduler",
+      workspace: "ws",
+      input: "Book a visit",
+      evals: [invoked()],
+    });
+    expect("workspace_in_place" in copied).toBe(false);
+  });
+
   it("compiles object refs to the assigned declaration names", () => {
     // The compile-level pin for object references: unnamed mocks/spies get
     // the positional auto-name, named ones keep their name, and every

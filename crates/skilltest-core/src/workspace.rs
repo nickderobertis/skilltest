@@ -1,12 +1,52 @@
-//! The private copy of a selection case's `workspace` one run's agent works
-//! in. The case's own folder is never the agent's working directory: an agent
-//! writes files, and a fixture a run can change is a fixture the next run
-//! reads differently.
+//! The folder one run of a selection case's agent works in. By default it is a
+//! private copy of the case's `workspace`, so the case's own folder is never
+//! the agent's working directory: an agent writes files, and a fixture a run
+//! can change is a fixture the next run reads differently. A case that sets
+//! `workspace_in_place` instead hands over a folder its caller prepared and
+//! disposes of, and the run works in that folder as it is.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::error::{Error, Result};
+
+/// The folder a selection case's run hands the agent: a fresh copy of the
+/// case's `workspace`, or — for a `workspace_in_place` case — that folder
+/// itself, which skilltest neither writes to nor removes.
+pub(crate) enum RunWorkspace {
+    /// A private copy, removed when this value is dropped.
+    Copy(WorkspaceCopy),
+    /// The case's own folder, as an absolute, symlink-free path.
+    InPlace(PathBuf),
+}
+
+impl RunWorkspace {
+    /// The folder for one run over `source`: `source` itself when `in_place`,
+    /// otherwise a fresh copy of it.
+    ///
+    /// # Errors
+    /// [`Error::Io`] when `source` cannot be resolved or copied, and
+    /// [`Error::Invalid`] when a copy would never finish (see [`WorkspaceCopy::of`]).
+    pub(crate) fn for_case(source: &Path, in_place: bool) -> Result<Self> {
+        if in_place {
+            let dir = source.canonicalize().map_err(|source_err| Error::Io {
+                path: source.to_path_buf(),
+                source: source_err,
+            })?;
+            Ok(Self::InPlace(dir))
+        } else {
+            WorkspaceCopy::of(source).map(Self::Copy)
+        }
+    }
+
+    /// The folder's absolute path.
+    pub(crate) fn dir(&self) -> &Path {
+        match self {
+            Self::Copy(copy) => copy.dir(),
+            Self::InPlace(dir) => dir,
+        }
+    }
+}
 
 /// A fresh temporary copy of a workspace folder, removed when dropped — so
 /// every exit path of a run, errors included, cleans it up.
@@ -148,6 +188,24 @@ mod tests {
         let missing =
             std::env::temp_dir().join(format!("skilltest-ws-none-{}", std::process::id()));
         assert!(matches!(WorkspaceCopy::of(&missing), Err(Error::Io { .. })));
+    }
+
+    #[test]
+    fn an_in_place_workspace_is_the_folder_itself_and_survives_the_run() {
+        let source =
+            std::env::temp_dir().join(format!("skilltest-ws-inplace-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&source);
+        std::fs::create_dir_all(&source).unwrap();
+        std::fs::write(source.join("AGENTS.md"), "agents").unwrap();
+
+        let run = RunWorkspace::for_case(&source, true).unwrap();
+        assert_eq!(run.dir(), source.canonicalize().unwrap());
+        drop(run);
+        assert!(source.join("AGENTS.md").exists(), "nothing is removed");
+
+        let copied = RunWorkspace::for_case(&source, false).unwrap();
+        assert_ne!(copied.dir(), source.canonicalize().unwrap());
+        std::fs::remove_dir_all(&source).unwrap();
     }
 
     #[cfg(unix)]

@@ -50,12 +50,21 @@ pub struct TestCase {
     /// The folder holding the AGENTS.md and installed skills the agent runs
     /// with, relative to the test-case file (or to the working directory for
     /// `--case-json`). Present for a **selection case**: the agent runs in a
-    /// fresh temporary copy of the folder, removed after the run, and is not
-    /// handed the skill's instructions — it finds the skills the way its
-    /// harness does in any project. `skill` still names the skill under test,
+    /// fresh temporary copy of the folder, removed after the run (or, with
+    /// `workspace_in_place`, in the folder itself), and is not handed the
+    /// skill's instructions — it finds the skills the way its harness does in
+    /// any project. `skill` still names the skill under test,
     /// whose `SKILL.md` front matter `name` is what an `invoked` eval checks.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workspace: Option<PathBuf>,
+    /// Run the agent in the `workspace` folder itself instead of a fresh copy:
+    /// nothing is copied, and nothing is removed after the run. For a caller
+    /// that prepares a disposable folder per run (with its links and installed
+    /// dependencies as they are) and disposes of it afterwards; what the agent
+    /// writes stays in the folder, so repeated runs of one case share it.
+    /// Requires `workspace`. Defaults to `false`: a fresh copy per run.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub workspace_in_place: bool,
     /// Present for multi-turn cases; absent for single-turn.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub user: Option<SimulatedUser>,
@@ -197,6 +206,13 @@ impl TestCase {
         if self.evals.is_empty() {
             return Err(Error::Invalid(format!(
                 "test case `{}` defines no `evals`",
+                self.name
+            )));
+        }
+        if self.workspace_in_place && !self.is_selection() {
+            return Err(Error::Invalid(format!(
+                "test case `{}` sets `workspace_in_place` but no `workspace` — set `workspace` \
+                 to the folder the agent should run in, or drop `workspace_in_place`",
                 self.name
             )));
         }
@@ -422,6 +438,7 @@ evals:
             skill: PathBuf::from("./s"),
             input: "   ".into(),
             workspace: None,
+            workspace_in_place: false,
             user: None,
             mocks: Vec::new(),
             spy: false,
@@ -444,6 +461,7 @@ evals:
             skill: PathBuf::from("./s"),
             input: "ok".into(),
             workspace: None,
+            workspace_in_place: false,
             user: None,
             mocks: Vec::new(),
             spy: false,
@@ -494,6 +512,44 @@ evals:
         assert_eq!(
             cases[0].workspace.as_deref(),
             Some(dir.join("ws").as_path())
+        );
+    }
+
+    #[test]
+    fn workspace_in_place_parses_from_yaml_and_json_and_is_omitted_when_false() {
+        let yaml = "skill: ./ws/.claude/skills/s\ninput: hi\nworkspace: ./ws\n\
+                    workspace_in_place: true\nevals:\n  - type: invoked\n";
+        let path = case_file("inplace", "select.yaml", yaml);
+        let dir = path.parent().unwrap();
+        std::fs::create_dir_all(dir.join("ws")).unwrap();
+        assert!(TestCase::load(&path).unwrap().workspace_in_place);
+
+        let json = r#"{"skill":"./s","input":"hi","workspace":"ws","workspace_in_place":true,"evals":[{"type":"invoked"}]}"#;
+        let case = &TestCase::from_json(json, dir).unwrap()[0];
+        assert!(case.workspace_in_place);
+        let serialized = serde_json::to_value(case).unwrap();
+        assert_eq!(serialized["workspace_in_place"], true);
+
+        // Absent means `false`, and `false` is never written back out.
+        let json = r#"{"skill":"./s","input":"hi","workspace":"ws","evals":[{"type":"invoked"}]}"#;
+        let case = &TestCase::from_json(json, dir).unwrap()[0];
+        assert!(!case.workspace_in_place);
+        let serialized = serde_json::to_value(case).unwrap();
+        assert!(
+            serialized.get("workspace_in_place").is_none(),
+            "{serialized}"
+        );
+    }
+
+    #[test]
+    fn workspace_in_place_without_a_workspace_is_invalid() {
+        let json = r#"{"skill":"./s","input":"hi","workspace_in_place":true,"evals":[{"type":"boolean","criterion":"c"}]}"#;
+        let err = TestCase::from_json(json, Path::new(".")).unwrap_err();
+        assert!(matches!(err, Error::Invalid(_)), "{err}");
+        assert!(
+            err.to_string()
+                .contains("sets `workspace_in_place` but no `workspace`"),
+            "{err}"
         );
     }
 

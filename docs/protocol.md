@@ -17,7 +17,8 @@ into the runner:
   user turn. A selection case (`workspace:` set) passes no `--system`: the
   agent must find the skill itself.
 - **`--cwd <dir>`** — for a selection case only, the absolute path of the
-  fresh copy of the case's `workspace`, so the harness loads the instructions
+  fresh copy of the case's `workspace` (or, with `workspace_in_place`, of that
+  folder itself), so the harness loads the instructions
   file and the skills installed there exactly as it would in a user's project.
 - **`skills_invoked`** — each result's list of the skills the run invoked,
   which oneharness derives from the harness's transcript (v0.35.0). It decides
@@ -180,7 +181,8 @@ turn so consumers can inspect what the provider did. `kind` is a closed set,
 
 For a selection case (`workspace:` in the case) the `respond` request carries
 **`workspace`**: the absolute path of the fresh copy of the case's workspace
-the agent is to run in, and `skill.instructions` is the empty string — the
+the agent is to run in (with `workspace_in_place`, the case's own folder's
+absolute, symlink-free path), and `skill.instructions` is the empty string — the
 skill is not in force, and a provider must not load it from `skill.path` on the
 agent's behalf. The response then carries **`skills_invoked`**: an array of the
 `name`s of the skills the agent invoked this turn (possibly empty), or `null`

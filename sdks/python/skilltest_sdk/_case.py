@@ -266,5 +266,9 @@ class TestCase(BaseModel):
     )
     workspace: str | None = Field(
         None,
-        description="The folder holding the AGENTS.md and installed skills the agent runs\nwith, relative to the test-case file (or to the working directory for\n`--case-json`). Present for a **selection case**: the agent runs in a\nfresh temporary copy of the folder, removed after the run, and is not\nhanded the skill's instructions — it finds the skills the way its\nharness does in any project. `skill` still names the skill under test,\nwhose `SKILL.md` front matter `name` is what an `invoked` eval checks.",
+        description="The folder holding the AGENTS.md and installed skills the agent runs\nwith, relative to the test-case file (or to the working directory for\n`--case-json`). Present for a **selection case**: the agent runs in a\nfresh temporary copy of the folder, removed after the run (or, with\n`workspace_in_place`, in the folder itself), and is not handed the\nskill's instructions — it finds the skills the way its harness does in\nany project. `skill` still names the skill under test,\nwhose `SKILL.md` front matter `name` is what an `invoked` eval checks.",
+    )
+    workspace_in_place: bool | None = Field(
+        None,
+        description="Run the agent in the `workspace` folder itself instead of a fresh copy:\nnothing is copied, and nothing is removed after the run. For a caller\nthat prepares a disposable folder per run (with its links and installed\ndependencies as they are) and disposes of it afterwards; what the agent\nwrites stays in the folder, so repeated runs of one case share it.\nRequires `workspace`. Defaults to `false`: a fresh copy per run.",
     )
