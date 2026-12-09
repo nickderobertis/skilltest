@@ -9,12 +9,23 @@ provider backends.
 
 [`oneharness`](https://github.com/nickderobertis/oneharness) (v0.35.0) is a
 prompt→text runner over many agentic harnesses (Claude Code, Codex, OpenCode,
-Cursor, …). skilltest's `OneharnessProvider` wires six real oneharness features
+Cursor, …). skilltest's `OneharnessProvider` wires these real oneharness features
 into the runner:
 
 - **`--system <text>`** — the skill's instructions are passed as a real system
   prompt (e.g. `--append-system-prompt` for claude-code), not inlined into the
-  user turn.
+  user turn. A selection case (`workspace:` set, see the
+  [case schema](schema.md)) passes no `--system`: the agent must find the
+  skill itself.
+- **`--cwd <dir>`** — for a selection case only, the absolute path of the
+  fresh copy of the case's `workspace`, so the harness loads the instructions
+  file and the skills installed there exactly as it would in a user's project.
+- **`skills_invoked`** — each result's list of the skills the run invoked,
+  which oneharness derives from the harness's transcript (v0.35.0). It decides
+  the `invoked` eval. `[]` means the transcript was read and no skill ran;
+  `null` means oneharness could not tell, which skilltest reports as a provider
+  error naming the platform rather than a failed eval. skilltest holds no
+  per-harness rule here: which harnesses report it is oneharness's to say.
 - **`--resume <session>`** — for harnesses that support session continuation
   (every harness in the v0.35 registry; see `oneharness list` and
   `supports_resume`), the runner threads the `session_id` returned on each turn
@@ -70,7 +81,8 @@ For each operation skilltest invokes:
 
 ```
 oneharness run --harness <H> --model <M> --compact --events \
-  --timeout <secs> --prompt-file - [--system <skill>] [--resume <session_id>] \
+  --timeout <secs> --prompt-file - [--system <skill> | --cwd <workspace copy>] \
+  [--resume <session_id>] \
   [--history --history-dir <dir> --history-name <name>]
 ```
 
@@ -155,7 +167,8 @@ provider:
 Every request has an `op` and a `messages` array (`{role, content}`).
 
 **`respond`** — request carries `platform`, `model`, `skill` (`{name, path,
-instructions}`), `messages`, and an optional `session` (a handle the runner
+instructions}`), `messages`, an optional `workspace` (see below), and an
+optional `session` (a handle the runner
 captured from a prior `respond` so a stateful provider can continue);
 response: `{"message": "...", "done": false}`, plus optional `usage`
 (`{input_tokens, output_tokens, cost_usd}`, all individually optional),
@@ -165,6 +178,17 @@ output, index}`, parallel to oneharness's) the runner attaches to the assistant
 turn so consumers can inspect what the provider did. `kind` is a closed set,
 `tool_call` or `tool_result`: a response carrying any other value is a
 **provider error** naming the field.
+
+For a selection case (`workspace:` in the case) the `respond` request carries
+**`workspace`**: the absolute path of the fresh copy of the case's workspace
+the agent is to run in, and `skill.instructions` is the empty string — the
+skill is not in force, and a provider must not load it from `skill.path` on the
+agent's behalf. The response then carries **`skills_invoked`**: an array of the
+`name`s of the skills the agent invoked this turn (possibly empty), or `null`
+/ absent when the provider cannot tell. A run in which any turn reports `null`
+has no answer, and an `invoked` eval on it is a **provider error** naming the
+platform. Both fields are optional, so a provider that predates them keeps
+working for every other case.
 
 When the run declares tool mocks/spies, the `respond` request additionally
 carries a **`mocks`** block: `{"mocks": {"rules": <ruleset|null>}}`, where

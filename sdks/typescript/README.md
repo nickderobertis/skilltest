@@ -42,6 +42,11 @@ Add `user(persona, { doneWhen })` for a multi-turn case, and a `mocks` array of
 object itself, or a `name` you gave it). Validate a skill definition with
 `validateSkill("skills/greeter")`.
 
+`workspace` with the `invoked()` eval makes a selection case: the agent runs in
+a copy of that folder (an `AGENTS.md` and installed skills) without the
+skill's instructions, and the eval passes when it invoked the skill on its own
+([selection cases](https://github.com/nickderobertis/skilltest/blob/main/docs/schema.md#testing-skill-selection-workspace--invoked)).
+
 A stub can answer successive calls differently: pass `responses` instead of
 `output`, and the _n_-th call it intercepts in a run gets the _n_-th item, with
 the last item repeating. So

@@ -26,6 +26,20 @@
       "hash": "08b190f16d4347b34754c1dbf273f75157a9d7ca064fd685a312ab7dae183a3b"
     },
     {
+      "name": "selection",
+      "toggles": {
+        "format": "human"
+      },
+      "hash": "63dbb487e0587d5ac2109d0d198c1c226e60aa286a871d758153e1c159772f7b"
+    },
+    {
+      "name": "selection",
+      "toggles": {
+        "format": "json"
+      },
+      "hash": "b5daa30ecfe7ca2581b0c999e2ef4376bfeae27f5495700c20ce729af6d4acdd"
+    },
+    {
       "name": "validate",
       "toggles": {},
       "hash": "db8b00153c02773df3aecdf7f18bad7e79ea43efa6ff6f27c3afe69942f05ca6"

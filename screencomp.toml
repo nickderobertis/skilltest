@@ -12,11 +12,11 @@ title = "Terminal screenshots"
 marker = "screencomp"        # [A-Za-z0-9_-]; one sticky comment per marker
 embed_limit = 10             # embed images inline when <= N shots differ (0 disables)
 
-# One card per command (`run`, `mocks`, `validate`, `init`), all scripted in
-# scripts/screenshots.sh. The `run` card carries a `format` toggle the gallery
-# flips between the two output formats: the default `human` report and the
-# `--format json` machine report (the stable SDK contract). The other cards have
-# no toggles.
+# One card per scene (`run`, `mocks`, `selection`, `validate`, `init`), all
+# scripted in scripts/screenshots.sh. The `run` and `selection` cards carry a
+# `format` toggle the gallery flips between the two output formats: the default
+# `human` report and the `--format json` machine report (the stable SDK
+# contract). The other cards have no toggles.
 [[toggle]]
 key = "format"
 label = "Format"

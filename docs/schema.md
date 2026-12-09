@@ -121,6 +121,11 @@ skill: ../skills/greeter
 # The initial data/prompt handed to the skill as the first user message.
 input: "Greet Dr. Smith, who has an appointment today."
 
+# Optional. A directory, resolved relative to this file. Present => a
+# selection case: the agent runs in a fresh copy of this directory and the
+# skill's instructions are NOT supplied (see "Testing skill selection").
+# workspace: ./workspace
+
 # Optional. Present => multi-turn: after each assistant turn a simulated user
 # replies until `done_when` holds, the skill reports done, or max_turns is hit.
 user:
@@ -187,6 +192,10 @@ evals:
 
   - type: not_called
     mock: danger
+
+  # Deterministic (no judge), selection cases only: the agent invoked the
+  # skill under test on its own. Takes nothing but an optional `name`.
+  # - type: invoked
 ```
 
 A **single-turn** case omits `user`: the skill produces one assistant turn, then
@@ -298,6 +307,121 @@ hooks fire only at user scope headlessly, copilot's never do) and anything
 inexpressible is a **loud usage error**, never a silent allow. Mocks apply only to the harness
 under test — never to the judge or the simulated user.
 
+### Testing skill selection (`workspace` + `invoked`)
+
+Every case above puts the skill's instructions in force, so it proves what the
+skill does *once it is running* — never that an agent would reach for it. A
+**selection case** tests the other half: given a folder holding an `AGENTS.md`
+and some installed skills, and a prompt, did the agent invoke the skill under
+test on its own?
+
+Set `workspace` to that folder and score the run with `invoked`:
+
+```
+selection/
+  workspace/
+    AGENTS.md                          # what the agent is told about the project
+    .claude/skills/scheduler/SKILL.md  # the skill under test
+    .claude/skills/reminders/SKILL.md  # a neighbour it must not pick instead
+  cases/
+    books_visit.yaml
+    moves_visit.yaml
+    asks_for_appointment.yaml
+```
+
+```yaml
+# selection/cases/books_visit.yaml
+skill: ../workspace/.claude/skills/scheduler   # still names the skill under test
+workspace: ../workspace
+input: "Can you book Mr. Okafor in for a check-up next Tuesday morning?"
+evals:
+  - type: invoked
+```
+
+- **The agent runs in a copy.** Each run copies `workspace` to a fresh
+  temporary directory, runs the agent there, and removes the copy, so nothing a
+  run writes reaches your folder or the next run. A `workspace` that is missing
+  or not a directory is invalid input (exit `2`).
+- **The skill is not handed over.** The skill's instructions are not supplied;
+  the agent sees only what the harness loads from the copy, as a user's agent
+  would. `skill` still names the skill under test: `invoked` passes when that
+  skill's `SKILL.md` `name` is among the skills the run invoked.
+- **Pass or fail, no judge.** The verdict comes from the harness's own record
+  of the run, and a failure lists what was invoked instead (`` `scheduler` not
+  invoked; the agent invoked `reminders` instead ``). When the platform cannot
+  say which skills a run invoked, the run is an **environment error** naming
+  the platform (exit `3`), never a pass or a fail — "no skill" and "no report"
+  are different answers.
+- **`invoked` needs `workspace`.** On a case without one the skill is already in
+  force, so the eval is refused as invalid input (exit `2`). Other evals work in
+  a selection case and score its transcript as usual.
+- **The layout is the harness's.** skilltest copies the folder and reports what
+  the harness says; it maps nothing between harnesses. Where a harness looks
+  for its instructions file and its skills (`.claude/skills/` and `CLAUDE.md`
+  for Claude Code, for one) is that harness's documentation, and a workspace
+  meant for several platforms carries each one's layout.
+
+**Many prompts for one skill.** A skill is selected well when every phrasing it
+should answer selects it, so keep one case per prompt beside a shared
+workspace. `skilltest run selection/cases` runs the folder, each prompt its own
+pass or fail:
+
+```
+PASS  asks_for_appointment [claude-code/claude-opus-4-8]
+PASS  books_visit [claude-code/claude-opus-4-8]
+PASS  moves_visit [claude-code/claude-opus-4-8]
+3/3 runs passed
+```
+
+In code the prompts are a list and the test runner's own parametrization gives
+each one its result:
+
+```python
+# Python (skilltest-pytest)
+import pytest
+from skilltest_pytest import TestCase, describe_failures, invoked, run_skill
+
+WORKSPACE = "selection/workspace"   # relative to the working directory
+
+@pytest.mark.parametrize("prompt", [
+    "Can you book Mr. Okafor in for a check-up next Tuesday morning?",
+    "Mrs. Lindqvist needs to reschedule her 3pm to sometime Thursday.",
+    "Is there an appointment free this week for a new patient?",
+])
+def test_prompt_selects_the_scheduler(prompt):
+    report = run_skill(TestCase(
+        skill=f"{WORKSPACE}/.claude/skills/scheduler",
+        workspace=WORKSPACE,
+        input=prompt,
+        evals=[invoked()],
+    ))
+    assert report.passed, describe_failures(report)
+```
+
+```ts
+// TypeScript (@skill-test/vitest)
+import { invoked, skillTest, testCase } from "@skill-test/vitest";
+
+const workspace = "selection/workspace";
+
+for (const prompt of [
+  "Can you book Mr. Okafor in for a check-up next Tuesday morning?",
+  "Mrs. Lindqvist needs to reschedule her 3pm to sometime Thursday.",
+  "Is there an appointment free this week for a new patient?",
+]) {
+  skillTest(`selects the scheduler: ${prompt}`, testCase({
+    skill: `${workspace}/.claude/skills/scheduler`,
+    workspace,
+    input: prompt,
+    evals: [invoked()],
+  }));
+}
+```
+
+A selection run is one pass or fail per prompt per platform. How often a
+prompt selects the skill across repeated runs is not something skilltest
+measures.
+
 ### Eval pass rules
 
 - **boolean** passes when the judge's verdict equals `expected` (default `true`).
@@ -309,6 +433,9 @@ under test — never to the judge or the simulated user.
   and error loudly when the run has no observation channel rather than passing
   vacuously. A mock's calls are the ones *its rule intercepted*; a spy's are
   everything its matcher covers (including calls other mocks intercepted).
+- **invoked** passes when the skill under test's `name` is among the skills the
+  run invoked. It is scored from the platform's report of the run — no judge —
+  and is an environment error when the platform reports nothing.
 
 A case run passes when every eval passes. A `skilltest run` exits `0` when all
 runs pass and `1` when any fail.
@@ -373,6 +500,11 @@ the `calls` detail kind: `{kind: "calls", count, expected}`, where `expected`
 is the one expectation the eval held the count to — `{"rule": "none"}`
 (`not_called`), `{"rule": "at_least_once"}` (`called`), or `{"rule": "exactly",
 "times": N}` (`called` with `times`).
+
+An `invoked` eval's outcome uses the `invoked` detail kind: `{kind: "invoked",
+skill, invoked, skills_invoked}` — `skill` is the name of the skill under
+test, `invoked` whether the run invoked it, and `skills_invoked` every skill
+the run invoked, in order (`[]` when it invoked none).
 
 When the run was recorded to oneharness's history (the default oneharness
 provider, `provider.history` on), each run also carries

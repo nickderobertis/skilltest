@@ -1,0 +1,7 @@
+# The phrasing that goes wrong: the request is to move a visit, but it opens
+# with the reminder, and the agent picks the reminders skill instead.
+skill: ../workspace/.claude/skills/scheduler
+workspace: ../workspace
+input: "I got the reminder for Friday, but I can't make it. Can we do Monday?"
+evals:
+  - type: invoked

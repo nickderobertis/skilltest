@@ -156,6 +156,57 @@ a `not_called` guardrail catches a blocked command instead of passing vacuously:
 
 ![skilltest run of a mocked case: a not_called eval reports the denied rm -rf with the observed calls (git push [stub], git status, rm -rf [deny]), and the run fails](docs/screenshots/mocks.svg)
 
+**Test that the agent picks the skill** — everything above puts the skill in
+force, which proves what it does once running, not that an agent would reach
+for it. A **selection case** names a `workspace`: a folder holding an
+`AGENTS.md` and the skills installed beside it. The agent runs in a fresh copy
+of that folder with a prompt and *without* the skill's instructions, and the
+`invoked` eval passes when it invoked the skill under test on its own — no
+judge, one pass or fail:
+
+```
+selection/
+  workspace/
+    AGENTS.md
+    .claude/skills/scheduler/SKILL.md    # the skill under test
+    .claude/skills/reminders/SKILL.md    # a neighbour it must not pick instead
+  cases/
+    books_visit.yaml
+    moves_visit.yaml
+    moves_after_reminder.yaml
+```
+
+```yaml
+# selection/cases/books_visit.yaml
+skill: ../workspace/.claude/skills/scheduler
+workspace: ../workspace
+input: "Can you book Mr. Okafor in for a check-up next Tuesday morning?"
+evals:
+  - type: invoked
+```
+
+A skill is selected well when every phrasing it should answer selects it, so
+keep one small case per prompt beside the shared workspace and run the folder
+(`skilltest run selection/cases`). Each prompt is its own result, and a miss
+names what the agent invoked instead:
+
+![skilltest run over a folder of selection cases: two PASS lines, a FAIL whose invoked eval reports that the agent invoked the reminders skill instead of scheduler, and a "2/3 runs passed" summary](docs/screenshots/selection-human.svg)
+
+<details>
+<summary>The failing case as <code>--format json</code> — the <code>invoked</code> detail lists every skill the run invoked</summary>
+
+![skilltest run --format json of the failing selection case: the invoked eval's detail with skill "scheduler", invoked false and skills_invoked ["reminders"]](docs/screenshots/selection-json.svg)
+
+</details>
+
+Which skills a run invoked comes from the harness's own record of it, through
+oneharness; a platform that cannot report it is an error (exit `3`), never a
+silent pass. Where each harness looks for its instructions file and skills is
+that harness's layout — skilltest copies the folder as it is. The prompts can
+also be a list in your test runner
+([below](#selection-cases-one-test-per-prompt)); the full rules are in
+[`docs/schema.md`](docs/schema.md#testing-skill-selection-workspace--invoked).
+
 Validate skill definitions:
 
 ```bash
@@ -273,6 +324,52 @@ A **mock** compiles into the hook-side ruleset that runs inside the harness
 returned records locally, so its patterns are your language's native regex and
 `where()` accepts arbitrary predicates. Reading a spy that was never passed to
 a run throws — "no run yet" never reads as "zero calls".
+
+### Selection cases: one test per prompt
+
+A [selection case](#use-the-cli) in code is a `workspace` plus `invoked()`, and
+the prompts a skill should trigger on are a list your test runner
+parametrizes, so each prompt is its own pass or fail:
+
+```python
+import pytest
+from skilltest_pytest import TestCase, describe_failures, invoked, run_skill
+
+WORKSPACE = "selection/workspace"   # AGENTS.md + .claude/skills/{scheduler,reminders}
+
+@pytest.mark.parametrize("prompt", [
+    "Can you book Mr. Okafor in for a check-up next Tuesday morning?",
+    "Mrs. Lindqvist needs to reschedule her 3pm to sometime Thursday.",
+    "Is there an appointment free this week for a new patient?",
+])
+def test_prompt_selects_the_scheduler(prompt):
+    report = run_skill(TestCase(
+        skill=f"{WORKSPACE}/.claude/skills/scheduler",
+        workspace=WORKSPACE,
+        input=prompt,
+        evals=[invoked()],
+    ))
+    assert report.passed, describe_failures(report)
+```
+
+```ts
+import { invoked, skillTest, testCase } from "@skill-test/vitest";
+
+const workspace = "selection/workspace";
+
+for (const prompt of [
+  "Can you book Mr. Okafor in for a check-up next Tuesday morning?",
+  "Mrs. Lindqvist needs to reschedule her 3pm to sometime Thursday.",
+  "Is there an appointment free this week for a new patient?",
+]) {
+  skillTest(`selects the scheduler: ${prompt}`, testCase({
+    skill: `${workspace}/.claude/skills/scheduler`,
+    workspace,
+    input: prompt,
+    evals: [invoked()],
+  }));
+}
+```
 
 ### Inspect tool use, and stream
 
