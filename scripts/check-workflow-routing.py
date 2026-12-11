@@ -1229,6 +1229,9 @@ SCREENCOMP_REPO = "nickderobertis/screencomp"
 PAGES_ACTION = f"{SCREENCOMP_REPO}/visual-docs-pages@"
 MAINTENANCE_ACTION = f"{SCREENCOMP_REPO}/gh-pages-maintenance@"
 DOWNLOAD_ACTION = "actions/download-artifact@"
+UPLOAD_ACTION = "actions/upload-artifact@"
+# visual-docs-pages deploys the artifacts matching its `artifact-pattern`, this by default.
+PAGES_ARTIFACTS = "screencomp-gallery-*"
 CHECKOUT_ACTION = "actions/checkout@"
 CAPTURE_RECIPE = "just screenshots"
 SWEEP_SCRIPT = "scripts/sweep-closed-previews.sh"
@@ -1326,6 +1329,41 @@ def _publishes_main(wfs: dict[WorkflowFile, Workflow], runs: Runs) -> bool:
         ):
             return True
     return False
+
+
+def _handed_off(run: JobRun) -> list[str]:
+    """The artifact names a job hands to a later deploy."""
+    return [a.inputs["pages-artifact"] for a in run.actions if _hands_off(a)] + [
+        a.inputs.get("name", "")
+        for a in run.actions
+        if a.uses.startswith(UPLOAD_ACTION)
+    ]
+
+
+def _unfed_deploys(wfs: dict[WorkflowFile, Workflow], runs: Runs) -> list[str]:
+    """Deploys whose artifact pattern matches nothing their job or an upstream one hands off."""
+    bad = []
+    for wf, rs in runs.items():
+        ran = {j: r for j, r in rs.items() if r.result != Result.SKIPPED}
+        for j, r in ran.items():
+            fed = [
+                name
+                for k in {j} | _upstream(wfs[wf].jobs, j)
+                if k in ran
+                for name in _handed_off(ran[k])
+            ]
+            bad += [
+                f"{wf}:{j} deploys the artifacts matching {pattern!r}, but only {fed} are handed off to it"
+                for a in r.actions
+                if a.uses.startswith(PAGES_ACTION)
+                and not any(
+                    fnmatch.fnmatch(
+                        n, pattern := a.inputs.get("artifact-pattern", PAGES_ARTIFACTS)
+                    )
+                    for n in fed
+                )
+            ]
+    return bad
 
 
 def _sweeps(runs: Runs) -> bool:
@@ -1435,7 +1473,12 @@ def gallery_violations(
             )
     sync = simulate(wfs, pull_request("synchronize"))
     lint_run = sync.get(WorkflowFile(PR_WORKFLOW), {}).get(JobId("lint"))
-    if not lint_run or not any(_hands_off(a) for a in lint_run.actions):
+    previews = [
+        a.inputs["pages-artifact"]
+        for a in (lint_run.actions if lint_run else [])
+        if _hands_off(a)
+    ]
+    if not previews:
         bad.append(
             f"{PR_WORKFLOW}:lint does not capture and hand off a same-repo pull request's preview (visual-docs with `pages-artifact`)"
         )
@@ -1445,12 +1488,28 @@ def gallery_violations(
     # and sweep the previews a cancelled deletion missed, and a schedule prunes.
     ci_name = ci.name or PR_WORKFLOW
     done = simulate(wfs, workflow_completed(ci_name))
-    if not any(
-        i.get("run-id") == str(CI_RUN_ID) for i in _ran_actions(done, DOWNLOAD_ACTION)
-    ) or not _ran_actions(done, PAGES_ACTION):
+    downloads = [
+        i
+        for i in _ran_actions(done, DOWNLOAD_ACTION)
+        if i.get("run-id") == str(CI_RUN_ID)
+    ]
+    if not downloads or not _ran_actions(done, PAGES_ACTION):
         bad.append(
             f"{workflow_completed(ci_name).label}: no job downloads that run's preview and deploys it"
         )
+    bad += [
+        f"{workflow_completed(ci_name).label}: downloads {i.get('pattern') or i.get('name')!r}, "
+        f"which does not match the preview {PR_WORKFLOW}:lint hands off ({', '.join(previews)})"
+        for i in downloads
+        if previews
+        and not any(
+            fnmatch.fnmatch(p, i.get("pattern") or i.get("name") or "")
+            for p in previews
+        )
+    ]
+    bad += [
+        f"{workflow_completed(ci_name).label}: {u}" for u in _unfed_deploys(wfs, done)
+    ]
     for event in (
         workflow_completed(ci_name, fork=True),
         workflow_completed(ci_name, trigger="push"),
@@ -1467,6 +1526,7 @@ def gallery_violations(
         )
     for event in (push_main("feat: something (#99)"), scheduled()):
         runs = simulate(wfs, event)
+        bad += [f"{event.label}: {u}" for u in _unfed_deploys(wfs, runs)]
         if not _publishes_main(wfs, runs):
             bad.append(
                 f"{event.label}: does not capture the screens and deploy the main gallery"
@@ -1746,6 +1806,24 @@ GALLERY_MUTATIONS: tuple[Mutation, ...] = (
         lambda d: _step(d, VISUAL_DOCS, "publish", PAGES_ACTION)["with"].update(
             {"publish-branch": "gallery-main"}
         ),
+    ),
+    Mutation(
+        "lint handing its preview off under a name the publisher never downloads",
+        lambda d: _step(d, PR_WORKFLOW, "lint", VISUAL_DOCS_ACTION)["with"].update(
+            {"pages-artifact": "preview-x64"}
+        ),
+    ),
+    Mutation(
+        "the main gallery handed off under a name its deploy never matches",
+        lambda d: _step(d, VISUAL_DOCS, "capture", VISUAL_DOCS_ACTION)["with"].update(
+            {"pages-artifact": "main-x64"}
+        ),
+    ),
+    Mutation(
+        "the preview re-uploaded under a name its deploy never matches",
+        lambda d: _step(d, VISUAL_DOCS, "publish-preview", UPLOAD_ACTION)[
+            "with"
+        ].update({"name": "preview-x64"}),
     ),
     Mutation(
         "a closed pull request's deletion naming another pull request",

@@ -16,6 +16,7 @@ one line.
 
 from __future__ import annotations
 
+import re
 import shutil
 import subprocess
 import sys
@@ -51,7 +52,9 @@ def _replace_in_job(path: Path, job: str, old: str, new: str) -> None:
     """Replace the first `old` after `job`'s key, so one job of several is edited."""
     text = path.read_text()
     start = text.find(f"\n  {job}:\n")
-    at = text.find(old, start) if start >= 0 else -1
+    following = re.search(r"\n  [\w-]+:\n", text[start + 1 :]) if start >= 0 else None
+    end = start + 1 + following.start() if following else len(text)
+    at = text.find(old, start, end) if start >= 0 else -1
     if at < 0:
         raise SystemExit(
             f"check-workflow-routing-test: {path.name} has no {old!r} under `{job}`; update this test's edit"
@@ -295,6 +298,26 @@ CASES = (
         ),
         1,
         "the gallery writers push to different galleries: nickderobertis/skilltest@gallery-main by visual-docs.yml:publish;",
+    ),
+    Case(
+        "lint handing its preview off under a name the publisher never downloads",
+        lambda wf, _tc: _replace(
+            wf / "ci.yml",
+            "pages-artifact: screencomp-gallery-x64",
+            "pages-artifact: preview-x64",
+        ),
+        1,
+        "downloads 'screencomp-gallery-*', which does not match the preview ci.yml:lint hands off (preview-x64)",
+    ),
+    Case(
+        "the main gallery handed off under a name its deploy never matches",
+        lambda wf, _tc: _replace(
+            wf / VISUAL_DOCS,
+            "pages-artifact: screencomp-gallery-x64",
+            "pages-artifact: main-x64",
+        ),
+        1,
+        "visual-docs.yml:publish deploys the artifacts matching 'screencomp-gallery-*', but only ['main-x64'] are handed off to it",
     ),
     Case(
         "a closed pull request's deletion naming another pull request",

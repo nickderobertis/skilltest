@@ -43,11 +43,20 @@ for dir in x64 pr-1 pr-2 pr-3 pr-abc; do
 done
 git -C "$seed" add -A || fail "could not stage the seed gallery"
 git -C "$seed" commit --quiet -m gallery || fail "could not commit the seed gallery"
-git -C "$seed" push --quiet "$work/remote.git" gh-pages || fail "could not push the seed gallery"
+git -C "$seed" push --quiet "$work/remote.git" gh-pages gh-pages:pages-alt ||
+  fail "could not push the seed gallery"
+# A gallery holding the main shots and no preview at all.
+git -C "$seed" checkout --quiet --orphan shots-only || fail "could not create the shots-only branch"
+git -C "$seed" rm -rq --cached . || fail "could not clear the shots-only index"
+git -C "$seed" add x64 || fail "could not stage the shots-only gallery"
+git -C "$seed" commit --quiet -m shots || fail "could not commit the shots-only gallery"
+git -C "$seed" push --quiet "$work/remote.git" shots-only || fail "could not push the shots-only gallery"
 
 # `gh pr view <n>` answers STATE_<n> (default OPEN); GH_FAILS makes it exit 1.
 # The `git` double passes through to the real git unless GIT_FAILS names the
-# subcommand (clone, ls-tree) to fail; it is on PATH only in the cases that set it.
+# subcommand (clone, ls-tree) to fail, or GIT_RECORD names a file: then it records
+# its arguments there and answers 2 (no such branch) without reaching any remote.
+# It is on PATH only in the cases that use it.
 mkdir "$work/bin" "$work/gitbin" || fail "could not create the doubles' directories under $work"
 cat >"$work/bin/gh" <<'EOF' || fail "could not write the gh double under $work/bin"
 #!/usr/bin/env bash
@@ -64,6 +73,10 @@ set -euo pipefail
 for arg in "\$@"; do
   [ "\$arg" != "\${GIT_FAILS:-}" ] || { echo "fatal: \$arg failed" >&2; exit 128; }
 done
+if [ -n "\${GIT_RECORD:-}" ]; then
+  echo "\$*" >>"\$GIT_RECORD" || { echo "git double: cannot record to \$GIT_RECORD" >&2; exit 70; }
+  exit 2
+fi
 exec "$real_git" "\$@"
 EOF
 # The cleanup double records PR, BRANCH and REMOTE_URL; CLEANUP_FAILS makes it exit 1.
@@ -108,6 +121,21 @@ says "no closed pull request's preview remains on gh-pages"
 sweep 0 BRANCH=no-such-branch -- "$work/cleanup.sh"
 says "no no-such-branch branch yet; nothing to sweep"
 
+sweep 0 BRANCH=pages-alt STATE_2=CLOSED -- "$work/cleanup.sh"
+says "deleted the previews of #2 from pages-alt"
+[ "$(cat "$work/calls")" = "2 pages-alt file://$work/remote.git" ] ||
+  fail "expected #2 deleted from pages-alt, got: $(cat "$work/calls")"
+
+sweep 0 BRANCH=shots-only STATE_1=CLOSED -- "$work/cleanup.sh"
+says "no closed pull request's preview remains on shots-only"
+[ ! -s "$work/calls" ] || fail "a gallery with no preview asked for a deletion"
+
+# With no REMOTE_URL the remote is the token-authenticated GitHub URL.
+sweep 0 "$failing_git" GIT_RECORD="$work/git-calls" REMOTE_URL= GIT_TOKEN=tok -- "$work/cleanup.sh"
+says "no gh-pages branch yet; nothing to sweep"
+grep -Fq "ls-remote --exit-code --heads https://x-access-token:tok@github.com/owner/repo.git refs/heads/gh-pages" \
+  "$work/git-calls" || fail "the remote was not the token-authenticated URL: $(cat "$work/git-calls")"
+
 sweep 1 STATE_1=CLOSED GH_FAILS=1 -- "$work/cleanup.sh"
 says "gh could not read the state of #1 in owner/repo"
 
@@ -118,7 +146,7 @@ sweep 1 STATE_1=CLOSED CLEANUP_FAILS=1 -- "$work/cleanup.sh"
 says "deleting the preview of #1 failed"
 
 sweep 1 REMOTE_URL="file://$work/absent.git" -- "$work/cleanup.sh"
-says "git ls-remote of owner/repo failed"
+says "git ls-remote of owner/repo failed (exit 128): fatal:"
 
 sweep 1 "$failing_git" GIT_FAILS=clone -- "$work/cleanup.sh"
 says "cannot clone gh-pages of owner/repo"
@@ -141,4 +169,4 @@ says "no cleanup script at $work/absent.sh"
 sweep 2 --
 says "usage:"
 
-echo "sweep-closed-previews-test: 14 cases (sweep, no-op, missing branch, gh/state/cleanup/git/scratch failures, bad invocations) behave"
+echo "sweep-closed-previews-test: 17 cases (sweep, other branch, no-op, token remote, missing branch, gh/state/cleanup/git/scratch failures, bad invocations) behave"

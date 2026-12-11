@@ -16,18 +16,12 @@ What `just workflows-check` holds, and why:
   which is when it tags. `release.yml` starts from the Release that tag's
   release-plz run publishes, never from a push or the tag, and each of its jobs
   runs its own `just release <job> <phase>` phases in order.
-- **The published gallery has one writer at a time.** `visual-docs.yml` holds
-  every gh-pages writer in the `visual-docs-gallery` concurrency group, never
-  cancelled in flight: the main gallery on a push to `main` (not the
-  `chore(release):` commit) and on the schedule, a pull request's preview once
-  `ci.yml` completes (`workflow_run`), a closed pull request's preview deletion
-  (`pull_request: closed`, its only pull-request trigger, which starts after the
-  gate), the sweep of closed pull requests' previews, and the scheduled prune.
-  `lint` captures, compares and comments but hands its preview off as an
-  artifact, so it waits on no lock and a pull request still starts five jobs.
-  GitHub drops a writer that is *pending* when a newer one queues, so every push
-  to `main` and every schedule republishes the main gallery and sweeps closed
-  previews: a dropped writer is made up rather than lost.
+- **Gallery writers queue; none is cancelled.** Every gh-pages writer shares
+  the `visual-docs-gallery` group without cancel-in-progress, since a cut-short
+  push leaves the gallery half-written. `lint` hands its preview off rather than
+  writing, so it holds no lock and a pull request still starts five jobs. GitHub
+  drops a *pending* writer when a newer one queues, so each push to `main` and
+  each schedule republishes the main gallery and sweeps closed previews.
 
 ## Composed files
 

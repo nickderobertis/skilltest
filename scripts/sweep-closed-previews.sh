@@ -49,12 +49,13 @@ work="$(mktemp -d)" || die "cannot create a scratch directory; check that \$TMPD
 trap 'rm -rf "$work" || echo "sweep-closed-previews: could not remove $work; delete it by hand" >&2' EXIT
 
 status=0
-git ls-remote --exit-code --heads "$url" "refs/heads/$branch" >/dev/null 2>&1 || status=$?
+git ls-remote --exit-code --heads "$url" "refs/heads/$branch" >/dev/null 2>"$work/ls-remote.err" || status=$?
 if [ "$status" -eq 2 ]; then
   echo "sweep-closed-previews: no $branch branch yet; nothing to sweep"
   exit 0
 fi
-[ "$status" -eq 0 ] || die "git ls-remote of $REPO failed (exit $status); check GIT_TOKEN and that the token can read $REPO"
+[ "$status" -eq 0 ] ||
+  die "git ls-remote of $REPO failed (exit $status): $(cat "$work/ls-remote.err" 2>/dev/null); check GIT_TOKEN and that the token can read $REPO"
 git clone --quiet --depth 1 --no-checkout --branch "$branch" --single-branch "$url" "$work/pages" ||
   die "cannot clone $branch of $REPO; check GIT_TOKEN and the runner's network"
 listing="$(git -C "$work/pages" ls-tree --name-only HEAD)" ||
