@@ -617,7 +617,8 @@ test("a failed step names itself and moves nothing it has not finished", (t) => 
   const major = join(copy.dir, "major-release-plz");
   writeFileSync(
     major,
-    '#!/bin/sh\nsed -i \'s/^version = "[^"]*"$/version = "1.0.0"/\' Cargo.toml\n',
+    // `-i.bak`: BSD sed (macOS) reads a bare `-i`'s next argument as the backup suffix.
+    '#!/bin/sh\nsed -i.bak \'s/^version = "[^"]*"$/version = "1.0.0"/\' Cargo.toml && rm Cargo.toml.bak\n',
     {
       mode: 0o755,
     },
