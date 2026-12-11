@@ -9,19 +9,22 @@
 # `release-plz release-pr` that follows then commits the whole tree
 # (release-plz.toml's `allow_dirty`).
 #
-# release-plz reads only the commits that touch the two crates. When it
-# proposes nothing, this asks Nx instead: a release-worthy commit since the
-# last release tag (release-plz.toml's `release_commits`) that affects a
-# project release-targets.toml publishes starts the same lockstep release, a
-# `feat` or a breaking change as a minor and anything else as a patch. It then
-# writes the changelog section too, and scripts/open-release-pr.sh opens the
-# pull request, which release-plz would not.
+# release-plz reads only the commits that touch the crates, so this also asks
+# Nx: a release-worthy commit since the last release tag (release-plz.toml's
+# `release_commits`) that affects a project release-targets.toml publishes
+# raises the same lockstep release, a `feat` or a breaking change to a minor
+# and anything else to a patch. The release takes the greater of the two
+# levels. When Nx's is greater, this writes the changelog section and every
+# manifest itself; if release-plz proposed a version too, its `release-pr`
+# reads the crates' version from the workspace and opens the pull request at
+# Nx's level, and otherwise scripts/open-release-pr.sh opens it.
 #
 # Usage: prepare-release-version.sh
 #   RELEASE_PLZ names the release-plz binary; default `release-plz` on PATH.
 #
 # It records what it decided in target/release-proposal for `just release-pr`:
-# `release-plz X.Y.Z`, `nx X.Y.Z` or `none`. One line on success. Exit codes:
+# `release-plz X.Y.Z` (release-plz opens its pull request), `nx X.Y.Z` (only
+# Nx selected a release) or `none`. One line on success. Exit codes:
 # 0 every manifest is at the proposed version, or nothing proposed one; 1 a
 # step failed; 2 invalid invocation.
 set -euo pipefail
@@ -133,11 +136,19 @@ move_manifests() { # <version>
     fail "scripts/set-version.sh could not move every manifest to $1" "fix what it reports above, restore the checkout (git checkout -- .) and rerun"
 }
 
-if [ "$after" != "$before" ]; then
-  move_manifests "$after"
-  record "release-plz $after"
-  echo "prepare-release-version: every manifest moved from $before to $after"
-  exit 0
+IFS=. read -r major minor patch <<<"$before"
+bump() { # <minor|patch>
+  if [ "$1" = minor ]; then echo "$major.$((minor + 1)).0"; else echo "$major.$minor.$((patch + 1))"; fi
+}
+# release-plz's level, by the pre-1.0 policy (docs/releasing.md): a minor or a patch.
+if [ "$after" = "$before" ]; then
+  proposed=""
+elif [ "$after" = "$(bump minor)" ]; then
+  proposed="minor"
+elif [ "$after" = "$(bump patch)" ]; then
+  proposed="patch"
+else
+  fail "release-plz proposed $after after $before, neither the next minor nor the next patch" "check release-plz.toml's version policy against docs/releasing.md"
 fi
 
 # The Nx projects release-targets.toml publishes: the project beside each manifest.
@@ -184,6 +195,7 @@ affects_published() { # <base> <head>
   [ "$verdict" = true ]
 }
 
+# Nx's level, over the whole window: a minor is the most a pre-1.0 release takes.
 level=""
 if affects_published "$tag" HEAD; then
   commits="$(git rev-list --reverse --no-merges "$tag..HEAD")" || fail "git could not list the commits since $tag" "fetch the full history (git fetch --unshallow)"
@@ -195,19 +207,35 @@ if affects_published "$tag" HEAD; then
     affects_published "$commit^" "$commit" || continue
     if grep -Eq '^feat|^[a-z]+(\([^)]*\))?!:' <<<"$subject" || grep -q '^BREAKING CHANGE:' <<<"$message"; then
       level="minor"
+      break
     elif [ -z "$level" ]; then
       level="patch"
     fi
   done <<<"$commits"
 fi
 
+# release-plz's version stands unless Nx's level is greater.
+if [ -n "$proposed" ] && { [ "$proposed" = minor ] || [ "$level" != minor ]; }; then
+  move_manifests "$after"
+  record "release-plz $after"
+  echo "prepare-release-version: every manifest moved from $before to $after"
+  exit 0
+fi
 if [ -z "$level" ]; then
   record none
   echo "prepare-release-version: nothing proposes a release; every manifest stays at $before"
   exit 0
 fi
-IFS=. read -r major minor patch <<<"$before"
-if [ "$level" = minor ]; then next="$major.$((minor + 1)).0"; else next="$major.$minor.$((patch + 1))"; fi
+next="$(bump "$level")"
+# What release-plz wrote is at the lower level: the section and manifests below replace it.
+# The restore's failure is untested: the tree was clean on entry, so only a broken checkout
+# (which every earlier git call here would have refused) fails it, and no fixture builds one.
+if [ -n "$proposed" ]; then
+  restored="$(git checkout -- . 2>&1)" || {
+    printf '%s\n' "$restored" >&2
+    fail "git could not restore the files release-plz wrote at $after" "restore the checkout (git checkout -- .) and rerun"
+  }
+fi
 
 # The section release-plz would have written, from its own grouping.
 python3 - "$tag" "$next" <<'PY' || fail "could not write $next's CHANGELOG.md section (reason above)" "restore CHANGELOG.md and release-plz.toml's [changelog] from git"
@@ -249,5 +277,11 @@ if not sep:
 path.write_text(f"{head}\n{section}{sep}{rest}")
 PY
 move_manifests "$next"
-record "nx $next"
-echo "prepare-release-version: every manifest moved from $before to $next, for a release Nx selected (no crate changed)"
+if [ -n "$proposed" ]; then
+  # `release-plz release-pr` takes the crates' version from the workspace and opens the pull request.
+  record "release-plz $next"
+  echo "prepare-release-version: every manifest moved from $before to $next, the level a published SDK or plugin change raised release-plz's $after to"
+else
+  record "nx $next"
+  echo "prepare-release-version: every manifest moved from $before to $next, for a release Nx selected (no crate changed)"
+fi

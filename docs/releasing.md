@@ -38,14 +38,24 @@ Nothing is started by hand. Every push to `main` runs `release-plz.yml`:
   lacks, so `just release-version` writes `target/release-plz.toml`, which both
   release-plz steps read: `release-plz.toml` with that crate given a tag name of
   its own, which no tag carries yet, so release-plz releases it as new.
-- **A change to the SDKs or plugins alone releases too.** release-plz decides
-  from the commits that touch the two crates. When it proposes nothing, `just
-  release-version` asks Nx: a releasing commit since the last tag that affects a
-  project `release-targets.toml` publishes (`nx show projects --affected`, one
-  commit at a time) starts the same lockstep release, and `just release-pr` opens
-  its pull request from the branch `release-plz-lockstep`. Nx's graph decides what
-  a commit affects, so a change to a root file every project reads counts. When
-  crates changed as well, release-plz's version stands.
+- **A change to the SDKs or plugins releases too, at its own level.** release-plz
+  decides from the commits that touch the crates, so `just release-version` also
+  asks Nx: a releasing commit since the last tag that affects a project
+  `release-targets.toml` publishes (`nx show projects --affected`, one commit at
+  a time) raises the same lockstep release by the policy below. Nx's graph
+  decides what a commit affects, so a change to a root file every project reads
+  counts. The release takes the greater of the two levels, and one pull request
+  proposes it:
+  - release-plz proposed nothing: `just release-pr` opens the pull request from
+    the branch `release-plz-lockstep` (`target/release-proposal` reads `nx X.Y.Z`);
+  - release-plz proposed a version at least Nx's level: release-plz's version
+    and pull request stand (`release-plz X.Y.Z`);
+  - release-plz proposed a patch and Nx a minor (a crate fix beside an SDK
+    feature): the changelog section and every manifest are written at the minor,
+    and `release-plz release-pr`, which reads the crates' next version from the
+    workspace when it is already past the last tag, opens its own pull request at
+    that version. The proposal reads `release-plz X.Y.Z` at the minor, so `just
+    release-pr` opens nothing beside it.
 
 ## Version policy (pre-1.0)
 
