@@ -46,7 +46,7 @@ else
 fi
 
 work="$(mktemp -d)" || die "cannot create a scratch directory; check that \$TMPDIR is writable"
-trap 'rm -rf "$work"' EXIT
+trap 'rm -rf "$work" || echo "sweep-closed-previews: could not remove $work; delete it by hand" >&2' EXIT
 
 status=0
 git ls-remote --exit-code --heads "$url" "refs/heads/$branch" >/dev/null 2>&1 || status=$?
@@ -57,17 +57,23 @@ fi
 [ "$status" -eq 0 ] || die "git ls-remote of $REPO failed (exit $status); check GIT_TOKEN and that the token can read $REPO"
 git clone --quiet --depth 1 --no-checkout --branch "$branch" --single-branch "$url" "$work/pages" ||
   die "cannot clone $branch of $REPO; check GIT_TOKEN and the runner's network"
-previews="$(git -C "$work/pages" ls-tree --name-only HEAD | sed -n 's/^pr-\([1-9][0-9]*\)$/\1/p')" ||
+listing="$(git -C "$work/pages" ls-tree --name-only HEAD)" ||
   die "cannot list the previews on $branch; re-run the sweep"
+previews=()
+while IFS= read -r name; do
+  if [[ "$name" =~ ^pr-([1-9][0-9]*)$ ]]; then
+    previews+=("${BASH_REMATCH[1]}")
+  fi
+done <<<"$listing"
 
 swept=()
-for pr in $previews; do
+for pr in ${previews[@]+"${previews[@]}"}; do
   state="$(gh pr view "$pr" --repo "$REPO" --json state --jq .state)" ||
     die "gh could not read the state of #$pr in $REPO; check GH_TOKEN can read pull requests, then re-run"
   case "$state" in
     OPEN) continue ;;
     CLOSED | MERGED) ;;
-    *) die "gh answered state '$state' for #$pr; expected OPEN, CLOSED or MERGED" ;;
+    *) die "gh answered state '$state' for #$pr; expected OPEN, CLOSED or MERGED: run \`gh pr view $pr --repo $REPO --json state\` to see what gh returns, then re-run" ;;
   esac
   PR="$pr" BRANCH="$branch" bash "$cleanup" cleanup-preview >/dev/null ||
     die "deleting the preview of #$pr failed (output above); re-run the sweep"

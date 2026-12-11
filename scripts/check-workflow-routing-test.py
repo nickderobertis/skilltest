@@ -294,7 +294,7 @@ CASES = (
             "        with:\n          publish-branch: gallery-main\n          github-token",
         ),
         1,
-        "the gallery writers push to different galleries: ('', 'gallery-main') by visual-docs.yml:publish",
+        "the gallery writers push to different galleries: nickderobertis/skilltest@gallery-main by visual-docs.yml:publish;",
     ),
     Case(
         "a closed pull request's deletion naming another pull request",

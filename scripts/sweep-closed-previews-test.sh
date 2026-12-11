@@ -4,7 +4,8 @@
 # screencomp's cleanup script doubled: the double records which preview it was
 # asked to delete. A closed or merged pull request's preview is deleted and an
 # open one's kept; a missing gallery branch is a quiet no-op; a `gh` failure, an
-# unknown state and a failed deletion each exit 1 naming the cause; bad
+# unknown state, a failed deletion, an unreadable remote, a failed clone or
+# listing and an unwritable scratch directory each exit 1 naming the cause; bad
 # invocations exit 2 before touching anything.
 #
 # Quiet on success, one line. On failure it prints what the script said.
@@ -19,34 +20,36 @@ work="$(mktemp -d)" || {
   echo "sweep-closed-previews-test: could not create a scratch directory; check that \$TMPDIR (or /tmp) is writable" >&2
   exit 1
 }
-trap 'rm -rf "$work"' EXIT
+trap 'rm -rf "$work" || echo "sweep-closed-previews-test: could not remove $work; delete it by hand" >&2' EXIT
 
 fail() {
   echo "sweep-closed-previews-test: $1" >&2
   if [ -s "$work/out" ]; then
     echo "  what the script said:" >&2
-    cat "$work/out" >&2
+    cat "$work/out" >&2 || echo "  (unreadable: $work/out)" >&2
   fi
   echo "  fix scripts/sweep-closed-previews.sh (or this test, if the contract changed on purpose)" >&2
   exit 1
 }
 
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
+seed="$work/seed"
 git init --quiet --bare "$work/remote.git" || fail "could not create the bare repository"
-git init --quiet "$work/seed" || fail "could not create the seed repository"
-(
-  cd "$work/seed"
-  git checkout --quiet -b gh-pages
-  for dir in x64 pr-1 pr-2 pr-3 pr-abc; do
-    mkdir "$dir" && echo "$dir" >"$dir/index.html"
-  done
-  git add -A && git commit --quiet -m gallery
-  git push --quiet "$work/remote.git" gh-pages
-) || fail "could not seed the gallery branch"
+git init --quiet "$seed" || fail "could not create the seed repository"
+git -C "$seed" checkout --quiet -b gh-pages || fail "could not create the seed's gh-pages branch"
+for dir in x64 pr-1 pr-2 pr-3 pr-abc; do
+  mkdir "$seed/$dir" || fail "could not create $seed/$dir"
+  echo "$dir" >"$seed/$dir/index.html" || fail "could not write $seed/$dir/index.html"
+done
+git -C "$seed" add -A || fail "could not stage the seed gallery"
+git -C "$seed" commit --quiet -m gallery || fail "could not commit the seed gallery"
+git -C "$seed" push --quiet "$work/remote.git" gh-pages || fail "could not push the seed gallery"
 
 # `gh pr view <n>` answers STATE_<n> (default OPEN); GH_FAILS makes it exit 1.
-mkdir "$work/bin"
-cat >"$work/bin/gh" <<'EOF'
+# The `git` double passes through to the real git unless GIT_FAILS names the
+# subcommand (clone, ls-tree) to fail; it is on PATH only in the cases that set it.
+mkdir "$work/bin" "$work/gitbin" || fail "could not create the doubles' directories under $work"
+cat >"$work/bin/gh" <<'EOF' || fail "could not write the gh double under $work/bin"
 #!/usr/bin/env bash
 set -euo pipefail
 [ "$1 $2" = "pr view" ] || { echo "gh double: unexpected call: $*" >&2; exit 1; }
@@ -54,33 +57,43 @@ set -euo pipefail
 var="STATE_$3"
 echo "${!var:-OPEN}"
 EOF
+real_git="$(command -v git)" || fail "git is not on PATH"
+cat >"$work/gitbin/git" <<EOF || fail "could not write the git double under $work/gitbin"
+#!/usr/bin/env bash
+set -euo pipefail
+for arg in "\$@"; do
+  [ "\$arg" != "\${GIT_FAILS:-}" ] || { echo "fatal: \$arg failed" >&2; exit 128; }
+done
+exec "$real_git" "\$@"
+EOF
 # The cleanup double records PR, BRANCH and REMOTE_URL; CLEANUP_FAILS makes it exit 1.
-cat >"$work/cleanup.sh" <<'EOF'
+cat >"$work/cleanup.sh" <<'EOF' || fail "could not write the cleanup double under $work"
 #!/usr/bin/env bash
 set -euo pipefail
 [ "$1" = cleanup-preview ] || { echo "cleanup double: unexpected subcommand $1" >&2; exit 1; }
 [ -z "${CLEANUP_FAILS:-}" ] || { echo "push rejected" >&2; exit 1; }
-echo "$PR $BRANCH $REMOTE_URL" >>"$CALLS"
+echo "$PR $BRANCH $REMOTE_URL" >>"$CALLS" || { echo "cleanup double: cannot record to $CALLS" >&2; exit 70; }
 echo "removed pr-$PR"
 EOF
-chmod +x "$work/bin/gh" "$work/cleanup.sh"
+chmod +x "$work/bin/gh" "$work/gitbin/git" "$work/cleanup.sh" || fail "could not make the doubles executable"
 
 # sweep <expected exit> [VAR=value ...] -- [args]: runs the script, output in $work/out.
 sweep() {
   local expected="$1" status=0
   shift
-  local -a vars=()
+  local -a vars=(PATH="$work/bin:$PATH")
   while [ "$1" != -- ]; do
     vars+=("$1")
     shift
   done
   shift
-  : >"$work/calls"
-  env PATH="$work/bin:$PATH" REPO=owner/repo REMOTE_URL="file://$work/remote.git" CALLS="$work/calls" \
+  : >"$work/calls" || fail "could not reset $work/calls"
+  env -u GIT_TOKEN REPO=owner/repo REMOTE_URL="file://$work/remote.git" CALLS="$work/calls" \
     "${vars[@]}" bash "$script" "$@" >"$work/out" 2>&1 || status=$?
   [ "$status" -eq "$expected" ] || fail "expected exit $expected with ${vars[*]} $*, got $status"
 }
 says() { grep -Fq -- "$1" "$work/out" || fail "the output does not say '$1'"; }
+failing_git="PATH=$work/gitbin:$work/bin:$PATH"
 
 sweep 0 STATE_1=MERGED STATE_3=CLOSED -- "$work/cleanup.sh"
 says "deleted the previews of #1 #3 from gh-pages"
@@ -107,6 +120,18 @@ says "deleting the preview of #1 failed"
 sweep 1 REMOTE_URL="file://$work/absent.git" -- "$work/cleanup.sh"
 says "git ls-remote of owner/repo failed"
 
+sweep 1 "$failing_git" GIT_FAILS=clone -- "$work/cleanup.sh"
+says "cannot clone gh-pages of owner/repo"
+
+sweep 1 "$failing_git" GIT_FAILS=ls-tree -- "$work/cleanup.sh"
+says "cannot list the previews on gh-pages"
+
+sweep 1 TMPDIR="$work/absent-tmp" -- "$work/cleanup.sh"
+says "cannot create a scratch directory"
+
+sweep 2 REMOTE_URL= -- "$work/cleanup.sh"
+says "GIT_TOKEN (or REMOTE_URL) is required"
+
 sweep 2 REPO=not-a-repo -- "$work/cleanup.sh"
 says "REPO must be owner/name"
 
@@ -116,4 +141,4 @@ says "no cleanup script at $work/absent.sh"
 sweep 2 --
 says "usage:"
 
-echo "sweep-closed-previews-test: 10 cases (sweep, no-op, missing branch, gh/state/cleanup/git failures, bad invocations) behave"
+echo "sweep-closed-previews-test: 14 cases (sweep, no-op, missing branch, gh/state/cleanup/git/scratch failures, bad invocations) behave"

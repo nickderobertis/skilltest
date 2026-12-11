@@ -98,7 +98,10 @@ jobs:
           github-token: ${{ github.token }}
 
   # Publishes what ci.yml's `lint` handed off. A fork's head never hands one off, and
-  # a superseded run's gallery is older than the run that cancelled it.
+  # a superseded run's gallery is older than the run that cancelled it. The transfer
+  # between runs only happens on GitHub's artifact service with a real gh-pages push,
+  # which no offline test can stand in for; check-workflow-routing.py holds its shape
+  # instead (this job downloads the completed run's id and deploys, in the group).
   publish-preview:
     if: >-
       github.event_name == 'workflow_run' &&

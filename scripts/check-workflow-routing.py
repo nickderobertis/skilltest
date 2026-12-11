@@ -1010,6 +1010,13 @@ class Result(StrEnum):
     SKIPPED = "skipped"
 
 
+class Action(NamedTuple):
+    """An action a job ran, with its inputs as the event resolved them."""
+
+    uses: str
+    inputs: dict[str, str]
+
+
 @dataclass
 class JobRun:
     workflow: WorkflowFile
@@ -1018,8 +1025,7 @@ class JobRun:
     contexts: list[str]
     commands: list[str] = field(default_factory=list)
     called: dict[JobId, JobRun] = field(default_factory=dict)
-    # Each action the job ran, with its inputs as the event resolves them.
-    actions: list[tuple[str, dict[str, str]]] = field(default_factory=list)
+    actions: list[Action] = field(default_factory=list)
 
 
 def _contexts(job: Job, event: Event) -> list[str]:
@@ -1104,7 +1110,7 @@ def run_workflow(
                     case Step(uses=str(action)):
                         run.commands.append(f"uses {action}")
                         run.actions.append(
-                            (
+                            Action(
                                 action,
                                 {
                                     k: _input(v, event.ctx())
@@ -1245,8 +1251,14 @@ def _writes_gallery(step: Step) -> bool:
     )
 
 
-def _gallery(step: Step) -> tuple[str, str]:
-    """The (repository, branch) a writer step pushes to; "" is this repository."""
+class Gallery(NamedTuple):
+    """Where a writer step pushes: a repository ("" is this one) and its branch."""
+
+    repository: str
+    branch: str
+
+
+def _gallery(step: Step) -> Gallery:
     if (step.uses or "").startswith(MAINTENANCE_ACTION):
         repo, branch = step.with_.get("repo", ""), step.with_.get("branch")
     elif SWEEP_SCRIPT in (step.run or ""):
@@ -1257,7 +1269,7 @@ def _gallery(step: Step) -> tuple[str, str]:
             step.with_.get("publish-branch"),
         )
     repo = "" if repo in ("", "${{ github.repository }}") else repo
-    return repo, branch or DEFAULT_GALLERY_BRANCH
+    return Gallery(repo, branch or DEFAULT_GALLERY_BRANCH)
 
 
 def _cancels(concurrency: Concurrency | None) -> bool:
@@ -1280,13 +1292,22 @@ def _upstream(jobs: dict[JobId, Job], job: JobId) -> set[JobId]:
 def _ran_actions(runs: Runs, prefix: str) -> list[dict[str, str]]:
     """The resolved inputs of every `prefix` action a job that ran ran."""
     return [
-        inputs
+        action.inputs
         for rs in runs.values()
         for r in rs.values()
         if r.result != Result.SKIPPED
-        for action, inputs in r.actions
-        if action.startswith(prefix)
+        for action in r.actions
+        if action.uses.startswith(prefix)
     ]
+
+
+def _hands_off(action: Action) -> bool:
+    """A visual-docs step that publishes by handing its gallery off as an artifact."""
+    return (
+        action.uses.startswith(VISUAL_DOCS_ACTION)
+        and action.inputs.get("publish") == "true"
+        and bool(action.inputs.get("pages-artifact"))
+    )
 
 
 def _publishes_main(wfs: dict[WorkflowFile, Workflow], runs: Runs) -> bool:
@@ -1296,16 +1317,10 @@ def _publishes_main(wfs: dict[WorkflowFile, Workflow], runs: Runs) -> bool:
         captures = {
             j
             for j, r in ran.items()
-            if CAPTURE_RECIPE in _commands(r)
-            and any(
-                a.startswith(VISUAL_DOCS_ACTION)
-                and i.get("publish") == "true"
-                and i.get("pages-artifact")
-                for a, i in r.actions
-            )
+            if CAPTURE_RECIPE in _commands(r) and any(_hands_off(a) for a in r.actions)
         }
         if any(
-            any(a.startswith(PAGES_ACTION) for a, _ in r.actions)
+            any(a.uses.startswith(PAGES_ACTION) for a in r.actions)
             and _upstream(wfs[wf].jobs, j) & captures
             for j, r in ran.items()
         ):
@@ -1338,7 +1353,7 @@ def gallery_violations(
     """Where the published gallery's writers break the routing .github/AGENTS.md states."""
     bad: list[str] = []
     # Every writer queues in the one group and is never cancelled in flight.
-    targets: dict[tuple[str, str], list[str]] = {}
+    targets: dict[Gallery, list[str]] = {}
     for wf in wfs.values():
         for job in wf.jobs.values():
             writers = [st for st in job.steps if _writes_gallery(st)]
@@ -1357,7 +1372,10 @@ def gallery_violations(
     if len(targets) > 1:
         bad.append(
             "the gallery writers push to different galleries: "
-            + "; ".join(f"{t} by {', '.join(by)}" for t, by in sorted(targets.items()))
+            + "; ".join(
+                f"{t.repository or REPO}@{t.branch} by {', '.join(by)}"
+                for t, by in sorted(targets.items())
+            )
         )
     # Every screencomp action, and the checkout the sweep runs screencomp's script
     # from, at the version ci-tool-versions pins.
@@ -1417,12 +1435,7 @@ def gallery_violations(
             )
     sync = simulate(wfs, pull_request("synchronize"))
     lint_run = sync.get(WorkflowFile(PR_WORKFLOW), {}).get(JobId("lint"))
-    if not lint_run or not any(
-        a.startswith(VISUAL_DOCS_ACTION)
-        and i.get("publish") == "true"
-        and i.get("pages-artifact")
-        for a, i in lint_run.actions
-    ):
+    if not lint_run or not any(_hands_off(a) for a in lint_run.actions):
         bad.append(
             f"{PR_WORKFLOW}:lint does not capture and hand off a same-repo pull request's preview (visual-docs with `pages-artifact`)"
         )
