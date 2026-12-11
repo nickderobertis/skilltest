@@ -47,8 +47,41 @@ def _replace(path: Path, old: str, new: str) -> None:
     path.write_text(text.replace(old, new, 1))
 
 
+def _replace_in_job(path: Path, job: str, old: str, new: str) -> None:
+    """Replace the first `old` after `job`'s key, so one job of several is edited."""
+    text = path.read_text()
+    start = text.find(f"\n  {job}:\n")
+    at = text.find(old, start) if start >= 0 else -1
+    if at < 0:
+        raise SystemExit(
+            f"check-workflow-routing-test: {path.name} has no {old!r} under `{job}`; update this test's edit"
+        )
+    path.write_text(text[:at] + new + text[at + len(old) :])
+
+
 def _unchanged(_wf: Path, _tc: Path) -> None:
     return None
+
+
+def _unscheduled(wf: Path, _tc: Path) -> None:
+    _replace(wf / "visual-docs.yml", "  schedule:\n", "  workflow_dispatch:\n")
+    _replace(wf / "visual-docs.yml", '    - cron: "27 4 1 * *"\n', "")
+
+
+VISUAL_DOCS = "visual-docs.yml"
+GROUP = "      group: visual-docs-gallery\n"
+DELETES = "pull_request (same-repo, closed, crates/skilltest-core/src/lib.rs): no gh-pages-maintenance step deletes #42's preview"
+
+
+def _ungrouped(job: str) -> Case:
+    return Case(
+        f"visual-docs `{job}` outside the gallery's concurrency group",
+        lambda wf, _tc: _replace_in_job(
+            wf / VISUAL_DOCS, job, GROUP, "      group: elsewhere\n"
+        ),
+        1,
+        f"visual-docs.yml:{job} writes the gallery outside the `visual-docs-gallery` concurrency group",
+    )
 
 
 CASES = (
@@ -191,10 +224,185 @@ CASES = (
     ),
     Case(
         "a pin file that pins no bun",
-        lambda _wf, tc: (tc.parent / "pins").write_text("just=1.0.0\n"),
+        lambda _wf, tc: (tc.parent / "pins").write_text(
+            "just=1.0.0\nscreencomp=v0.4.8\n"
+        ),
         2,
         "pins: needs exactly one `bun=VERSION` line",
         ("--pins", "{tmp}/pins"),
+    ),
+    Case(
+        "a pin file that pins no screencomp",
+        lambda _wf, tc: (tc.parent / "pins").write_text("bun=1.0.0\n"),
+        2,
+        "pins: needs exactly one `screencomp=VERSION` line",
+        ("--pins", "{tmp}/pins"),
+    ),
+    Case(
+        "a budgets file without the pull-request job budget",
+        lambda _wf, tc: (tc.parent / "budgets.yaml").write_text("budgets: []\n"),
+        2,
+        "budgets.yaml: needs a `skilltest-ci-job-count` budget",
+        ("--budgets", "{tmp}/budgets.yaml"),
+    ),
+    Case(
+        "the main gallery off the push to main",
+        lambda wf, _tc: _replace(
+            wf / VISUAL_DOCS, "on:\n  push:\n    branches: [main]\n", "on:\n"
+        ),
+        1,
+        "push to main (feat: something (#99)): does not capture the screens and deploy the main gallery",
+    ),
+    Case(
+        "preview deletion off the closed pull request",
+        lambda wf, _tc: _replace(
+            wf / VISUAL_DOCS, "  pull_request:\n    types: [closed]\n", ""
+        ),
+        1,
+        DELETES,
+    ),
+    Case(
+        "history pruning off the schedule",
+        _unscheduled,
+        1,
+        "schedule: no gh-pages-maintenance step prunes the gallery history (mode: prune)",
+    ),
+    Case(
+        "preview publication off ci.yml's completion",
+        lambda wf, _tc: _replace(
+            wf / VISUAL_DOCS, "    workflows: [ci]\n", "    workflows: [other]\n"
+        ),
+        1,
+        "workflow_run (ci completed on pull_request, same-repo): no job downloads that run's preview and deploys it",
+    ),
+    Case(
+        "the main gallery published without a capture",
+        lambda wf, _tc: _replace(
+            wf / VISUAL_DOCS,
+            "        run: just screenshots\n",
+            "        run: echo skipped\n",
+        ),
+        1,
+        "schedule: does not capture the screens and deploy the main gallery",
+    ),
+    Case(
+        "the main gallery published to another branch",
+        lambda wf, _tc: _replace_in_job(
+            wf / VISUAL_DOCS,
+            "publish",
+            "        with:\n          github-token",
+            "        with:\n          publish-branch: gallery-main\n          github-token",
+        ),
+        1,
+        "the gallery writers push to different galleries: ('', 'gallery-main') by visual-docs.yml:publish",
+    ),
+    Case(
+        "a closed pull request's deletion naming another pull request",
+        lambda wf, _tc: _replace(
+            wf / VISUAL_DOCS,
+            "pr: ${{ github.event.pull_request.number }}",
+            "pr: '1'",
+        ),
+        1,
+        DELETES,
+    ),
+    Case(
+        "a closed pull request's deletion in prune mode",
+        lambda wf, _tc: _replace(wf / VISUAL_DOCS, "mode: cleanup", "mode: prune"),
+        1,
+        DELETES,
+    ),
+    Case(
+        "the scheduled prune in cleanup mode",
+        lambda wf, _tc: _replace(wf / VISUAL_DOCS, "mode: prune", "mode: cleanup"),
+        1,
+        "schedule: no gh-pages-maintenance step prunes the gallery history",
+    ),
+    *(
+        _ungrouped(job)
+        for job in (
+            "publish",
+            "publish-preview",
+            "delete-preview",
+            "sweep-previews",
+            "prune-history",
+        )
+    ),
+    Case(
+        "a gallery writer cancelled in flight",
+        lambda wf, _tc: _replace_in_job(
+            wf / VISUAL_DOCS,
+            "prune-history",
+            "cancel-in-progress: false",
+            "cancel-in-progress: true",
+        ),
+        1,
+        "visual-docs.yml:prune-history writes the gallery under cancel-in-progress",
+    ),
+    Case(
+        "lint deploying its preview itself",
+        lambda wf, _tc: _replace(
+            wf / "ci.yml", "          pages-artifact: screencomp-gallery-x64\n", ""
+        ),
+        1,
+        "ci.yml:lint writes the gallery outside the `visual-docs-gallery` concurrency group",
+    ),
+    Case(
+        "lint waiting on the gallery lock",
+        lambda wf, _tc: _replace(
+            wf / "ci.yml",
+            "  lint:\n    if: github.event_name == 'pull_request'\n",
+            "  lint:\n    if: github.event_name == 'pull_request'\n    concurrency: visual-docs-gallery\n",
+        ),
+        1,
+        "ci.yml:lint is in the concurrency group 'visual-docs-gallery'",
+    ),
+    Case(
+        "the release commit publishing the main gallery",
+        lambda wf, _tc: _replace(
+            wf / VISUAL_DOCS,
+            "!startsWith(github.event.head_commit.message, 'chore(release):')",
+            "true",
+        ),
+        1,
+        "push to main (chore(release): 0.13.0): publishes the main gallery again",
+    ),
+    Case(
+        "a push to main no longer sweeping missed deletions",
+        lambda wf, _tc: _replace(
+            wf / VISUAL_DOCS,
+            "(github.event_name == 'push' || github.event_name == 'schedule')",
+            "github.event_name == 'schedule'",
+        ),
+        1,
+        "push to main (feat: something (#99)): does not sweep closed pull requests' previews",
+    ),
+    Case(
+        "a screencomp action off the pinned version",
+        lambda wf, _tc: _replace(
+            wf / VISUAL_DOCS,
+            "screencomp/gh-pages-maintenance@v0.4.8",
+            "screencomp/gh-pages-maintenance@v0.4.7",
+        ),
+        1,
+        "uses nickderobertis/screencomp/gh-pages-maintenance@v0.4.7, not the pinned screencomp v0.4.8",
+    ),
+    Case(
+        "the sweep's screencomp checkout off the pinned version",
+        lambda wf, _tc: _replace(
+            wf / VISUAL_DOCS, "          ref: v0.4.8\n", "          ref: main\n"
+        ),
+        1,
+        "visual-docs.yml:sweep-previews checks out nickderobertis/screencomp at 'main', not the pinned v0.4.8",
+    ),
+    Case(
+        "a sixth job on every pull request",
+        lambda wf, _tc: (wf / "ci.yml").write_text(
+            (wf / "ci.yml").read_text()
+            + "\n  extra:\n    if: github.event_name == 'pull_request'\n    runs-on: ubuntu-latest\n    steps: []\n"
+        ),
+        1,
+        "starts 6 jobs, over the 5 budgets.yaml allows a pull request",
     ),
     Case(
         "the toolchain missing a release target",

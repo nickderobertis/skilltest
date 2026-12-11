@@ -12,7 +12,8 @@ the committed workflows, evaluates each event the way Actions does — trigger
 filters, `if:` expressions (implicit `success()` over `needs`), called
 workflows — and asserts the routing:
 
-* a pull request starts `ci.yml` and no other workflow; its jobs report every
+* a pull request starts `ci.yml` and no other workflow (only `closed`, after the
+  gate, may start another); its jobs report every
   check `.github/governance.json` requires, on a fork head and a docs-only
   change alike; `lint` runs `just lint` and `just supply-chain`, each
   `test-<os>` job runs `just ci-test`, and both select the affected projects
@@ -24,6 +25,14 @@ workflows — and asserts the routing:
 * the `chore(release):` commit runs `release-plz.yml`, which tags it, and no
   live suite; the `v*` tag starts no workflow, and the GitHub Release
   release-plz publishes starts `release.yml` alone;
+* every published-gallery writer (a deploy, gh-pages maintenance, the sweep)
+  runs in the one `visual-docs-gallery` group without cancel-in-progress, pushes
+  to the same gallery and uses the screencomp ci-tool-versions pins; `lint`
+  hands its preview off in no group, and no pull-request event starts more jobs
+  than budgets.yaml's `skilltest-ci-job-count`; ci.yml's completion publishes
+  the preview, a closed pull request deletes its own preview (cleanup, its
+  number), a push to main (not the release commit) and the schedule capture and
+  deploy the main gallery and sweep closed previews, and the schedule prunes;
 * every step running a `just` recipe that reaches Nx (read from the justfile)
   comes after its job installs the pinned bun and the locked workspace, so it
   works on a fresh runner;
@@ -71,6 +80,7 @@ PINS = ROOT / ".github" / "ci-tool-versions"
 MANIFEST = ROOT / "package.json"
 # The visual-docs step names the capture lane screencomp.toml declares.
 SCREENCOMP = ROOT / "screencomp.toml"
+BUDGETS = ROOT / "budgets.yaml"
 VISUAL_DOCS_ACTION = "nickderobertis/screencomp/visual-docs@"
 # Every live suite is an `e2e-*.yml` workflow; the set is derived from the files,
 # so a new one is held to the same routing without an edit here.
@@ -93,7 +103,7 @@ class WorkflowError(ValueError):
 WorkflowFile = NewType("WorkflowFile", str)  # a file name under .github/workflows
 JobId = NewType("JobId", str)  # a job's key under `jobs:`
 EventName = Literal[
-    "push", "pull_request", "workflow_dispatch", "workflow_run", "release"
+    "push", "pull_request", "workflow_dispatch", "workflow_run", "release", "schedule"
 ]
 
 
@@ -284,12 +294,25 @@ def interpolate(text: str, ctx: dict[str, object]) -> str:
     return re.sub(r"\$\{\{(.*?)\}\}", lambda m: str(evaluate(m.group(1), ctx)), text)
 
 
+def _input(text: str, ctx: dict[str, object]) -> str:
+    """An action input as the action receives it: a boolean arrives as `true`/`false`."""
+    value = interpolate(text, ctx)
+    return value.lower() if value in ("True", "False") else value
+
+
 @dataclass(frozen=True)
 class Step:
     run: str | None
     uses: str | None
     cond: object
     env: dict[str, str]
+    with_: dict[str, str] = field(default_factory=dict)  # an action's inputs
+
+
+@dataclass(frozen=True)
+class Concurrency:
+    group: str
+    cancel_in_progress: object  # a boolean or an expression string
 
 
 @dataclass(frozen=True)
@@ -301,6 +324,7 @@ class Job:
     uses: str | None
     matrix: dict[str, object]
     steps: tuple[Step, ...]
+    concurrency: Concurrency | None = None
 
 
 @dataclass(frozen=True)
@@ -309,6 +333,8 @@ class Workflow:
     triggers: dict[str, dict[str, object]]
     jobs: dict[JobId, Job]
     env: dict[str, str] = field(default_factory=dict)
+    name: str | None = None
+    concurrency: Concurrency | None = None
 
 
 def _mapping(value: object, where: str) -> dict:
@@ -343,6 +369,36 @@ def _optional_str(value: object, where: str) -> str | None:
             return value
         case _:
             raise WorkflowError(f"{where} must be a string")
+
+
+def _scalars(value: object, where: str) -> dict[str, str]:
+    """A mapping of scalars as the strings Actions passes on (`true`, not `True`)."""
+    mapping = _mapping(value, where)
+    if not all(isinstance(v, str | int | float | bool) for v in mapping.values()):
+        raise WorkflowError(f"{where} values must be scalars")
+    return {
+        str(k): str(v).lower() if isinstance(v, bool) else str(v)
+        for k, v in mapping.items()
+    }
+
+
+def _concurrency(value: object, where: str) -> Concurrency | None:
+    match value:
+        case None:
+            return None
+        case str(group):
+            return Concurrency(group, False)
+        case {"group": str(group), **rest} if set(rest) <= {"cancel-in-progress"}:
+            cancel = rest.get("cancel-in-progress", False)
+            if not isinstance(cancel, bool | str):
+                raise WorkflowError(
+                    f"{where}.cancel-in-progress must be a boolean or an expression"
+                )
+            return Concurrency(group, cancel)
+        case _:
+            raise WorkflowError(
+                f"{where} must be a group name or a mapping of `group` and `cancel-in-progress`"
+            )
 
 
 def _condition(value: object, where: str) -> object:
@@ -467,15 +523,13 @@ def _steps(value: object, where: str) -> tuple[Step, ...]:
         at = f"{where}.steps[{i}]"
         step = _required_mapping(raw_step, at)
         _no_continue_on_error(step, at)
-        env = _mapping(step.get("env"), f"{at}.env")
-        if not all(isinstance(v, str | int | float | bool) for v in env.values()):
-            raise WorkflowError(f"{at}.env values must be scalars")
         steps.append(
             Step(
                 _optional_str(step.get("run"), f"{at}.run"),
                 _optional_str(step.get("uses"), f"{at}.uses"),
                 _condition(step.get("if", True), f"{at}.if"),
-                {str(k): str(v) for k, v in env.items()},
+                _scalars(step.get("env"), f"{at}.env"),
+                _scalars(step.get("with"), f"{at}.with"),
             )
         )
     return tuple(steps)
@@ -511,12 +565,18 @@ def parse_workflow(filename: str, raw: object) -> Workflow:
             uses=_optional_str(job.get("uses"), f"{where}.uses"),
             matrix=_matrix(strategy.get("matrix"), f"{where}.strategy.matrix"),
             steps=_steps(job.get("steps"), where),
+            concurrency=_concurrency(job.get("concurrency"), f"{where}.concurrency"),
         )
     env = _mapping(doc.get("env"), f"{filename}: env")
     if not all(isinstance(v, str | int | float | bool) for v in env.values()):
         raise WorkflowError(f"{filename}: env values must be scalars")
     return Workflow(
-        WorkflowFile(filename), triggers, jobs, {str(k): str(v) for k, v in env.items()}
+        WorkflowFile(filename),
+        triggers,
+        jobs,
+        {str(k): str(v) for k, v in env.items()},
+        _optional_str(doc.get("name"), f"{filename}: name"),
+        _concurrency(doc.get("concurrency"), f"{filename}: concurrency"),
     )
 
 
@@ -545,6 +605,32 @@ def bun_versions(pins: Path, manifest: Path) -> tuple[str, str]:
             raise WorkflowError(
                 f"{manifest.name}: needs a `packageManager` of the form bun@VERSION"
             )
+
+
+def screencomp_pin(pins: Path) -> str:
+    """The screencomp release `.github/ci-tool-versions` pins."""
+    pinned = re.findall(r"^screencomp=(\S+)$", pins.read_text(), re.MULTILINE)
+    if len(pinned) != 1:
+        raise WorkflowError(f"{pins.name}: needs exactly one `screencomp=VERSION` line")
+    return pinned[0]
+
+
+def pr_job_limit(budgets: Path) -> int:
+    """The most jobs a pull request may start: budgets.yaml's `skilltest-ci-job-count`."""
+    match yaml.safe_load(budgets.read_text()):
+        case {"budgets": [*rows]}:
+            pass
+        case _:
+            raise WorkflowError(f"{budgets.name}: needs a `budgets` list")
+    for row in rows:
+        match row:
+            case {"id": "skilltest-ci-job-count", "threshold": int(limit)}:
+                return limit
+            case _:
+                pass
+    raise WorkflowError(
+        f"{budgets.name}: needs a `skilltest-ci-job-count` budget with an integer threshold"
+    )
 
 
 def visual_docs_arch_drift(raw: dict[str, object], config: Path) -> list[str]:
@@ -754,6 +840,12 @@ CORE_CHANGE = ("crates/skilltest-core/src/lib.rs",)
 DOCS_CHANGE = ("docs/e2e.md",)
 
 
+# The pull request every simulated pull_request event is, and the ci.yml run a
+# simulated workflow_run reports, so a route can be held to passing them on.
+PR_NUMBER = 42
+CI_RUN_ID = 4242
+
+
 def pull_request(
     action: str = "synchronize",
     fork: bool = False,
@@ -764,9 +856,42 @@ def pull_request(
     return Event(
         f"pull_request ({'fork' if fork else 'same-repo'}, {action}, {what})",
         "pull_request",
-        "refs/pull/1/merge",
-        {"action": action, "pull_request": {"head": {"repo": {"full_name": head}}}},
+        f"refs/pull/{PR_NUMBER}/merge",
+        {
+            "action": action,
+            "number": PR_NUMBER,
+            "pull_request": {
+                "number": PR_NUMBER,
+                "head": {"repo": {"full_name": head}},
+            },
+        },
         changed=changed,
+    )
+
+
+def scheduled() -> Event:
+    return Event("schedule", "schedule", "refs/heads/main")
+
+
+def workflow_completed(
+    workflow: str, trigger: str = "pull_request", fork: bool = False
+) -> Event:
+    """`workflow` finishing a run its `trigger` event started."""
+    head = "someone/skilltest" if fork else REPO
+    return Event(
+        f"workflow_run ({workflow} completed on {trigger}, {'fork' if fork else 'same-repo'})",
+        "workflow_run",
+        "refs/heads/main",
+        {
+            "action": "completed",
+            "workflow_run": {
+                "id": CI_RUN_ID,
+                "name": workflow,
+                "event": trigger,
+                "conclusion": "success",
+                "head_repository": {"full_name": head},
+            },
+        },
     )
 
 
@@ -847,6 +972,20 @@ def triggered(wf: Workflow, event: Event) -> bool:
             if "paths" in on[kind] and not _touches(on[kind]["paths"], event.changed):
                 return False
             return event.payload["action"] in types
+        case "schedule":
+            return "schedule" in on
+        case "workflow_run" if "workflow_run" in on:
+            # GitHub requires the `workflows` filter; without it nothing fires.
+            spec, run = on["workflow_run"], event.payload["workflow_run"]
+            declared = spec.get("types")
+            return (
+                isinstance(run, dict)
+                and _matches(spec.get("workflows"), str(run.get("name")))
+                and (
+                    not isinstance(declared, list)
+                    or event.payload["action"] in declared
+                )
+            )
         case "release" if "release" in on:
             # Unfiltered, every release activity fires it.
             declared = on["release"].get("types")
@@ -879,6 +1018,8 @@ class JobRun:
     contexts: list[str]
     commands: list[str] = field(default_factory=list)
     called: dict[JobId, JobRun] = field(default_factory=dict)
+    # Each action the job ran, with its inputs as the event resolves them.
+    actions: list[tuple[str, dict[str, str]]] = field(default_factory=list)
 
 
 def _contexts(job: Job, event: Event) -> list[str]:
@@ -962,6 +1103,15 @@ def run_workflow(
                         )
                     case Step(uses=str(action)):
                         run.commands.append(f"uses {action}")
+                        run.actions.append(
+                            (
+                                action,
+                                {
+                                    k: _input(v, event.ctx())
+                                    for k, v in step.with_.items()
+                                },
+                            )
+                        )
             if f"{filename}:{ready}" in fail:
                 run.result = Result.FAILURE
         results[ready] = run
@@ -1068,15 +1218,278 @@ def _commands(run: JobRun | None) -> list[str]:
     return [ln.strip() for c in (run.commands if run else []) for ln in c.splitlines()]
 
 
+GALLERY_GROUP = "visual-docs-gallery"
+SCREENCOMP_REPO = "nickderobertis/screencomp"
+PAGES_ACTION = f"{SCREENCOMP_REPO}/visual-docs-pages@"
+MAINTENANCE_ACTION = f"{SCREENCOMP_REPO}/gh-pages-maintenance@"
+DOWNLOAD_ACTION = "actions/download-artifact@"
+CHECKOUT_ACTION = "actions/checkout@"
+CAPTURE_RECIPE = "just screenshots"
+SWEEP_SCRIPT = "scripts/sweep-closed-previews.sh"
+CLEANUP_SCRIPT = "scripts/visual-docs-gh-pages.sh"  # screencomp's, in its checkout
+DEFAULT_GALLERY_BRANCH = "gh-pages"
+
+
+def _writes_gallery(step: Step) -> bool:
+    """A step that pushes to the published gallery: a deploy, a maintenance run, the
+    sweep, or a visual-docs step that deploys itself instead of handing off."""
+    uses = step.uses or ""
+    return (
+        uses.startswith((PAGES_ACTION, MAINTENANCE_ACTION))
+        or SWEEP_SCRIPT in (step.run or "")
+        or (
+            uses.startswith(VISUAL_DOCS_ACTION)
+            and not step.with_.get("pages-artifact")
+            and step.with_.get("publish") != "false"
+        )
+    )
+
+
+def _gallery(step: Step) -> tuple[str, str]:
+    """The (repository, branch) a writer step pushes to; "" is this repository."""
+    if (step.uses or "").startswith(MAINTENANCE_ACTION):
+        repo, branch = step.with_.get("repo", ""), step.with_.get("branch")
+    elif SWEEP_SCRIPT in (step.run or ""):
+        repo, branch = step.env.get("REPO", ""), step.env.get("BRANCH")
+    else:
+        repo, branch = (
+            step.with_.get("pages-repository", ""),
+            step.with_.get("publish-branch"),
+        )
+    repo = "" if repo in ("", "${{ github.repository }}") else repo
+    return repo, branch or DEFAULT_GALLERY_BRANCH
+
+
+def _cancels(concurrency: Concurrency | None) -> bool:
+    return concurrency is not None and concurrency.cancel_in_progress not in (
+        False,
+        "false",
+    )
+
+
+def _upstream(jobs: dict[JobId, Job], job: JobId) -> set[JobId]:
+    out: set[JobId] = set()
+    todo = list(jobs[job].needs)
+    while todo:
+        if (n := todo.pop()) not in out and n in jobs:
+            out.add(n)
+            todo.extend(jobs[n].needs)
+    return out
+
+
+def _ran_actions(runs: Runs, prefix: str) -> list[dict[str, str]]:
+    """The resolved inputs of every `prefix` action a job that ran ran."""
+    return [
+        inputs
+        for rs in runs.values()
+        for r in rs.values()
+        if r.result != Result.SKIPPED
+        for action, inputs in r.actions
+        if action.startswith(prefix)
+    ]
+
+
+def _publishes_main(wfs: dict[WorkflowFile, Workflow], runs: Runs) -> bool:
+    """A job captures the screens and hands the gallery off, and a job after it deploys it."""
+    for wf, rs in runs.items():
+        ran = {j: r for j, r in rs.items() if r.result != Result.SKIPPED}
+        captures = {
+            j
+            for j, r in ran.items()
+            if CAPTURE_RECIPE in _commands(r)
+            and any(
+                a.startswith(VISUAL_DOCS_ACTION)
+                and i.get("publish") == "true"
+                and i.get("pages-artifact")
+                for a, i in r.actions
+            )
+        }
+        if any(
+            any(a.startswith(PAGES_ACTION) for a, _ in r.actions)
+            and _upstream(wfs[wf].jobs, j) & captures
+            for j, r in ran.items()
+        ):
+            return True
+    return False
+
+
+def _sweeps(runs: Runs) -> bool:
+    return any(
+        SWEEP_SCRIPT in c
+        for rs in runs.values()
+        for r in rs.values()
+        if r.result != Result.SKIPPED
+        for c in r.commands
+    )
+
+
+def _jobs_started(runs: Runs) -> int:
+    return sum(
+        len(r.contexts)
+        for rs in runs.values()
+        for r in rs.values()
+        if r.result != Result.SKIPPED
+    )
+
+
+def gallery_violations(
+    wfs: dict[WorkflowFile, Workflow], screencomp_pin: str, pr_job_limit: int
+) -> list[str]:
+    """Where the published gallery's writers break the routing .github/AGENTS.md states."""
+    bad: list[str] = []
+    # Every writer queues in the one group and is never cancelled in flight.
+    targets: dict[tuple[str, str], list[str]] = {}
+    for wf in wfs.values():
+        for job in wf.jobs.values():
+            writers = [st for st in job.steps if _writes_gallery(st)]
+            for st in writers:
+                targets.setdefault(_gallery(st), []).append(f"{wf.filename}:{job.id}")
+            if not writers:
+                continue
+            if job.concurrency is None or job.concurrency.group != GALLERY_GROUP:
+                bad.append(
+                    f"{wf.filename}:{job.id} writes the gallery outside the `{GALLERY_GROUP}` concurrency group"
+                )
+            if _cancels(job.concurrency) or _cancels(wf.concurrency):
+                bad.append(
+                    f"{wf.filename}:{job.id} writes the gallery under cancel-in-progress, which can cut a push short"
+                )
+    if len(targets) > 1:
+        bad.append(
+            "the gallery writers push to different galleries: "
+            + "; ".join(f"{t} by {', '.join(by)}" for t, by in sorted(targets.items()))
+        )
+    # Every screencomp action, and the checkout the sweep runs screencomp's script
+    # from, at the version ci-tool-versions pins.
+    for wf in wfs.values():
+        for job in wf.jobs.values():
+            checkouts = {
+                st.with_.get("path", ""): st
+                for st in job.steps
+                if (st.uses or "").startswith(CHECKOUT_ACTION)
+                and st.with_.get("repository") == SCREENCOMP_REPO
+            }
+            for st in job.steps:
+                uses = st.uses or ""
+                if (
+                    uses.startswith(SCREENCOMP_REPO)
+                    and uses.split("@")[-1] != screencomp_pin
+                ):
+                    bad.append(
+                        f"{wf.filename}:{job.id} uses {uses}, not the pinned screencomp {screencomp_pin}"
+                    )
+                if SWEEP_SCRIPT in (st.run or "") and not any(
+                    f"{path}/{CLEANUP_SCRIPT}" in (st.run or "") for path in checkouts
+                ):
+                    bad.append(
+                        f"{wf.filename}:{job.id} sweeps with no {CLEANUP_SCRIPT} from a checkout of {SCREENCOMP_REPO}"
+                    )
+            bad += [
+                f"{wf.filename}:{job.id} checks out {SCREENCOMP_REPO} at {st.with_.get('ref')!r}, not the pinned {screencomp_pin}"
+                for st in checkouts.values()
+                if st.with_.get("ref") != screencomp_pin
+            ]
+
+    # Pull requests: ci.yml's `lint` captures, compares and comments, hands the
+    # preview off rather than waiting on the gallery lock, and no pull-request event
+    # starts more jobs than the account-wide share allows.
+    ci = wfs[WorkflowFile(PR_WORKFLOW)]
+    lint = ci.jobs.get(JobId("lint"))
+    if lint is not None and lint.concurrency is not None:
+        bad.append(
+            f"{PR_WORKFLOW}:lint is in the concurrency group {lint.concurrency.group!r}"
+        )
+    if ci.concurrency is not None and "github.ref" not in ci.concurrency.group:
+        bad.append(
+            f"{PR_WORKFLOW}: its concurrency group {ci.concurrency.group!r} is not per ref, so `lint` waits on other refs"
+        )
+    for event in (
+        pull_request("opened"),
+        pull_request("synchronize"),
+        pull_request("synchronize", fork=True),
+        pull_request("synchronize", changed=DOCS_CHANGE),
+        pull_request("closed"),
+    ):
+        runs = simulate(wfs, event)
+        if (n := _jobs_started(runs)) > pr_job_limit:
+            bad.append(
+                f"{event.label}: starts {n} jobs, over the {pr_job_limit} budgets.yaml allows a pull request"
+            )
+    sync = simulate(wfs, pull_request("synchronize"))
+    lint_run = sync.get(WorkflowFile(PR_WORKFLOW), {}).get(JobId("lint"))
+    if not lint_run or not any(
+        a.startswith(VISUAL_DOCS_ACTION)
+        and i.get("publish") == "true"
+        and i.get("pages-artifact")
+        for a, i in lint_run.actions
+    ):
+        bad.append(
+            f"{PR_WORKFLOW}:lint does not capture and hand off a same-repo pull request's preview (visual-docs with `pages-artifact`)"
+        )
+
+    # The routes: a preview publishes once ci.yml completes, a closed pull request's
+    # preview is deleted, a push to main and a schedule each publish the main gallery
+    # and sweep the previews a cancelled deletion missed, and a schedule prunes.
+    ci_name = ci.name or PR_WORKFLOW
+    done = simulate(wfs, workflow_completed(ci_name))
+    if not any(
+        i.get("run-id") == str(CI_RUN_ID) for i in _ran_actions(done, DOWNLOAD_ACTION)
+    ) or not _ran_actions(done, PAGES_ACTION):
+        bad.append(
+            f"{workflow_completed(ci_name).label}: no job downloads that run's preview and deploys it"
+        )
+    for event in (
+        workflow_completed(ci_name, fork=True),
+        workflow_completed(ci_name, trigger="push"),
+    ):
+        if _ran_actions(simulate(wfs, event), PAGES_ACTION):
+            bad.append(f"{event.label}: deploys a preview")
+    closed = pull_request("closed")
+    if not any(
+        i.get("mode") == "cleanup" and i.get("pr") == str(PR_NUMBER)
+        for i in _ran_actions(simulate(wfs, closed), MAINTENANCE_ACTION)
+    ):
+        bad.append(
+            f"{closed.label}: no gh-pages-maintenance step deletes #{PR_NUMBER}'s preview (mode: cleanup, pr: its number)"
+        )
+    for event in (push_main("feat: something (#99)"), scheduled()):
+        runs = simulate(wfs, event)
+        if not _publishes_main(wfs, runs):
+            bad.append(
+                f"{event.label}: does not capture the screens and deploy the main gallery"
+            )
+        if not _sweeps(runs):
+            bad.append(f"{event.label}: does not sweep closed pull requests' previews")
+    rel = push_main("chore(release): 0.13.0")
+    if _ran_actions(simulate(wfs, rel), VISUAL_DOCS_ACTION):
+        bad.append(f"{rel.label}: publishes the main gallery again")
+    if not any(
+        i.get("mode") == "prune"
+        for i in _ran_actions(simulate(wfs, scheduled()), MAINTENANCE_ACTION)
+    ):
+        bad.append(
+            f"{scheduled().label}: no gh-pages-maintenance step prunes the gallery history (mode: prune)"
+        )
+    return bad
+
+
+def _closed_only(wf: Workflow) -> bool:
+    """A pull_request trigger only for `closed`, which starts after the gate."""
+    declared = wf.triggers.get("pull_request", {}).get("types")
+    return isinstance(declared, list) and bool(declared) and set(declared) <= {"closed"}
+
+
 def violations(
     wfs: dict[WorkflowFile, Workflow],
     provisioned: set[str],
     recipes: frozenset[str],
     required: tuple[str, ...],
     platforms: dict[str, JobId],
+    screencomp_pin: str,
+    pr_job_limit: int,
     lane_root: Path = HARNESS_PROJECTS,
 ) -> list[str]:
-    """Every way the workflows break the routing, given the toolchain's targets, Nx recipes, required checks, release platforms and lanes."""
+    """Every way the workflows break the routing, given the toolchain's targets, Nx recipes, required checks, release platforms, screencomp pin, pull-request job budget and lanes."""
     bad: list[str] = nx_without_install(wfs, recipes)
     bad += release_pipeline(wfs, platforms)
     # Every per-harness lane a workflow runs is a live project of its own.
@@ -1112,7 +1525,9 @@ def violations(
     bad += [
         f"{wf.filename}: declares a pull_request trigger; only {PR_WORKFLOW} runs on a pull request"
         for wf in wfs.values()
-        if "pull_request" in wf.triggers and wf.filename != PR_WORKFLOW
+        if "pull_request" in wf.triggers
+        and wf.filename != PR_WORKFLOW
+        and not _closed_only(wf)
     ]
     if ci.env.get("NX_BASE") != NX_BASE:
         bad.append(
@@ -1231,7 +1646,7 @@ def violations(
         for live in lives
         if not _ran(simulate(wfs, dispatch(live)), live)
     ]
-    return bad
+    return bad + gallery_violations(wfs, screencomp_pin, pr_job_limit)
 
 
 # Deliberately broken edits of the raw workflow documents (YAML 1.1 parses the
@@ -1272,6 +1687,139 @@ def _new_live_suite(d: dict) -> None:
     suite[True].pop("push")
     d["e2e-new.yml"] = suite
 
+
+VISUAL_DOCS = "visual-docs.yml"
+
+
+def _step(d: dict, workflow: str, job: str, prefix: str) -> dict:
+    """The first step of `job` that uses an action starting with `prefix`."""
+    return next(
+        s
+        for s in _jobs(d, workflow)[job]["steps"]
+        if s.get("uses", "").startswith(prefix)
+    )
+
+
+def _out_of_group(job: str) -> Mutation:
+    return Mutation(
+        f"visual-docs `{job}` outside the gallery's concurrency group",
+        lambda d: _jobs(d, VISUAL_DOCS)[job].pop("concurrency"),
+    )
+
+
+GALLERY_MUTATIONS: tuple[Mutation, ...] = (
+    Mutation(
+        "the main gallery off the push to main",
+        lambda d: d[VISUAL_DOCS][True].pop("push"),
+    ),
+    Mutation(
+        "preview deletion off the closed pull request",
+        lambda d: d[VISUAL_DOCS][True].pop("pull_request"),
+    ),
+    Mutation(
+        "history pruning off the schedule",
+        lambda d: d[VISUAL_DOCS][True].pop("schedule"),
+    ),
+    Mutation(
+        "preview publication off ci.yml's completion",
+        lambda d: d[VISUAL_DOCS][True].pop("workflow_run"),
+    ),
+    Mutation(
+        "the main gallery published without a capture",
+        lambda d: _drop_run(_jobs(d, VISUAL_DOCS)["capture"], CAPTURE_RECIPE),
+    ),
+    Mutation(
+        "the main gallery published to another branch",
+        lambda d: _step(d, VISUAL_DOCS, "publish", PAGES_ACTION)["with"].update(
+            {"publish-branch": "gallery-main"}
+        ),
+    ),
+    Mutation(
+        "a closed pull request's deletion naming another pull request",
+        lambda d: _step(d, VISUAL_DOCS, "delete-preview", MAINTENANCE_ACTION)[
+            "with"
+        ].update({"pr": "1"}),
+    ),
+    Mutation(
+        "a closed pull request's deletion in prune mode",
+        lambda d: _step(d, VISUAL_DOCS, "delete-preview", MAINTENANCE_ACTION)[
+            "with"
+        ].update({"mode": "prune"}),
+    ),
+    Mutation(
+        "the scheduled prune in cleanup mode",
+        lambda d: _step(d, VISUAL_DOCS, "prune-history", MAINTENANCE_ACTION)[
+            "with"
+        ].update({"mode": "cleanup"}),
+    ),
+    *(
+        _out_of_group(job)
+        for job in (
+            "publish",
+            "publish-preview",
+            "delete-preview",
+            "sweep-previews",
+            "prune-history",
+        )
+    ),
+    Mutation(
+        "a gallery writer cancelled in flight",
+        lambda d: _jobs(d, VISUAL_DOCS)["publish"]["concurrency"].update(
+            {"cancel-in-progress": True}
+        ),
+    ),
+    Mutation(
+        "lint deploying its preview itself",
+        lambda d: _step(d, PR_WORKFLOW, "lint", VISUAL_DOCS_ACTION)["with"].pop(
+            "pages-artifact"
+        ),
+    ),
+    Mutation(
+        "lint waiting on the gallery lock",
+        lambda d: _jobs(d, PR_WORKFLOW)["lint"].update(
+            {"concurrency": {"group": GALLERY_GROUP}}
+        ),
+    ),
+    Mutation(
+        "the release commit publishing the main gallery",
+        lambda d: _without_release_guard(_jobs(d, VISUAL_DOCS)["capture"]),
+    ),
+    Mutation(
+        "the schedule no longer republishing the main gallery",
+        lambda d: _jobs(d, VISUAL_DOCS)["capture"].update(
+            {
+                "if": "github.event_name == 'push' && "
+                "!startsWith(github.event.head_commit.message, 'chore(release):')"
+            }
+        ),
+    ),
+    Mutation(
+        "a push to main no longer sweeping missed deletions",
+        lambda d: _jobs(d, VISUAL_DOCS)["sweep-previews"].update(
+            {"if": "!cancelled() && github.event_name == 'schedule'"}
+        ),
+    ),
+    Mutation(
+        "a screencomp action off the pinned version",
+        lambda d: _step(d, VISUAL_DOCS, "publish", PAGES_ACTION).update(
+            {"uses": f"{PAGES_ACTION}v0.0.1"}
+        ),
+    ),
+    Mutation(
+        "the sweep's screencomp checkout off the pinned version",
+        lambda d: [
+            s["with"].update({"ref": "main"})
+            for s in _jobs(d, VISUAL_DOCS)["sweep-previews"]["steps"]
+            if s.get("with", {}).get("repository") == SCREENCOMP_REPO
+        ],
+    ),
+    Mutation(
+        "a sixth job on every pull request",
+        lambda d: _jobs(d, PR_WORKFLOW).update(
+            {"test-extra": copy.deepcopy(_jobs(d, PR_WORKFLOW)["test-linux"])}
+        ),
+    ),
+)
 
 FORK_GUARD = "github.event.pull_request.head.repo.full_name == github.repository"
 MUTATIONS: tuple[Mutation, ...] = (
@@ -1404,6 +1952,7 @@ MUTATIONS: tuple[Mutation, ...] = (
             if "test-harness" in s.get("run", "")
         ],
     ),
+    *GALLERY_MUTATIONS,
 )
 
 
@@ -1413,6 +1962,8 @@ def blind_spots(
     recipes: frozenset[str],
     required: tuple[str, ...],
     platforms: dict[str, JobId],
+    screencomp_pin: str,
+    pr_job_limit: int,
 ) -> list[str]:
     """The mutations the contract fails to reject."""
     blind = []
@@ -1421,7 +1972,15 @@ def blind_spots(
         mutation.apply(broken)
         try:
             caught = bool(
-                violations(parse_all(broken), provisioned, recipes, required, platforms)
+                violations(
+                    parse_all(broken),
+                    provisioned,
+                    recipes,
+                    required,
+                    platforms,
+                    screencomp_pin,
+                    pr_job_limit,
+                )
             )
         except WorkflowError:
             caught = True  # refusing to model the broken workflows also rejects them
@@ -1436,8 +1995,13 @@ def report(wfs: dict[WorkflowFile, Workflow]) -> None:
         pull_request("synchronize"),
         pull_request("synchronize", fork=True),
         pull_request("synchronize", changed=DOCS_CHANGE),
+        pull_request("closed"),
+        workflow_completed(
+            getattr(wfs.get(WorkflowFile(PR_WORKFLOW)), "name", None) or PR_WORKFLOW
+        ),
         push_main("feat: something (#99)"),
         push_main("chore(release): 0.13.0"),
+        scheduled(),
         push_tag("v0.13.0"),
         release_published("v0.13.0"),
     ]
@@ -1504,6 +2068,12 @@ def main(argv: list[str]) -> int:
         help="screencomp.toml declaring the capture lanes (default: the repo's)",
     )
     parser.add_argument(
+        "--budgets",
+        type=Path,
+        default=BUDGETS,
+        help="budgets.yaml holding the pull-request job budget (default: the repo's)",
+    )
+    parser.add_argument(
         "--manifest",
         type=Path,
         default=MANIFEST,
@@ -1519,7 +2089,11 @@ def main(argv: list[str]) -> int:
         recipes = nx_recipes(args.justfile)
         required = required_checks(args.governance)
         platforms = release_platforms(args.platforms)
-        problems = violations(wfs, provisioned, recipes, required, platforms)
+        pin = screencomp_pin(args.pins)
+        job_limit = pr_job_limit(args.budgets)
+        problems = violations(
+            wfs, provisioned, recipes, required, platforms, pin, job_limit
+        )
         problems.extend(visual_docs_arch_drift(raw, args.screencomp))
         pinned, declared = bun_versions(args.pins, args.manifest)
         if pinned != declared:
@@ -1531,7 +2105,9 @@ def main(argv: list[str]) -> int:
         blind = (
             []
             if problems
-            else blind_spots(raw, provisioned, recipes, required, platforms)
+            else blind_spots(
+                raw, provisioned, recipes, required, platforms, pin, job_limit
+            )
         )
     except (
         OSError,

@@ -42,8 +42,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
-      contents: write # visual docs: push the pull request's gallery preview to gh-pages
-      pages: read # visual docs: wait on the Pages build the preview triggers
+      contents: read
       pull-requests: write # the suppressions and visual docs comments; read the PR title
     steps:
       # The merge base, llmlint's diff and notignored's scan all need the full history.
@@ -151,7 +150,9 @@ jobs:
           just lint-llm-diff origin/main
       # screencomp's own composite actions, as steps of this job rather than its reusable
       # workflow, which would add jobs of its own: capture, compare against the committed
-      # shots, publish the gallery preview and comment the before/after.
+      # shots and comment the before/after. The preview is handed off as an artifact that
+      # visual-docs.yml publishes once this run completes, inside the gallery writers'
+      # concurrency group, so this job never waits on that lock.
       - uses: nickderobertis/screencomp@v0.4.8
         with:
           version: ${{ steps.pins.outputs.screencomp }}
@@ -170,10 +171,7 @@ jobs:
           fail-on-drift: true
           publish: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
           comment-mode: aggregated
-          github-token: ${{ github.token }}
-      - uses: nickderobertis/screencomp/visual-docs-pages@v0.4.8
-        if: github.event.pull_request.head.repo.full_name == github.repository
-        with:
+          pages-artifact: screencomp-gallery-x64
           github-token: ${{ github.token }}
 
       - name: Report cache entries and task executions
