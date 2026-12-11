@@ -35,7 +35,17 @@ cleanup="$1"
   exit 2
 }
 branch="${BRANCH:-gh-pages}"
+# A plain branch name: a wildcard or `..` would match some other ref, or none, and
+# the sweep would report success over the wrong gallery.
+if [[ ! "$branch" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ || "$branch" == *..* ]]; then
+  echo "sweep-closed-previews: BRANCH must be a plain branch name, got '$branch'" >&2
+  exit 2
+fi
 if [ -n "${REMOTE_URL:-}" ]; then
+  [[ "$REMOTE_URL" != -* ]] || {
+    echo "sweep-closed-previews: REMOTE_URL must be a repository URL, got '$REMOTE_URL'" >&2
+    exit 2
+  }
   url="$REMOTE_URL"
 else
   [ -n "${GIT_TOKEN:-}" ] || {

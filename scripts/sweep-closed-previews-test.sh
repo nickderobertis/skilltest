@@ -160,6 +160,12 @@ says "cannot create a scratch directory"
 sweep 2 REMOTE_URL= -- "$work/cleanup.sh"
 says "GIT_TOKEN (or REMOTE_URL) is required"
 
+sweep 2 BRANCH='gh-*' -- "$work/cleanup.sh"
+says "BRANCH must be a plain branch name, got 'gh-*'"
+
+sweep 2 REMOTE_URL=--upload-pack=evil -- "$work/cleanup.sh"
+says "REMOTE_URL must be a repository URL"
+
 sweep 2 REPO=not-a-repo -- "$work/cleanup.sh"
 says "REPO must be owner/name"
 
@@ -169,4 +175,4 @@ says "no cleanup script at $work/absent.sh"
 sweep 2 --
 says "usage:"
 
-echo "sweep-closed-previews-test: 17 cases (sweep, other branch, no-op, token remote, missing branch, gh/state/cleanup/git/scratch failures, bad invocations) behave"
+echo "sweep-closed-previews-test: 19 cases (sweep, other branch, no-op, token remote, missing branch, gh/state/cleanup/git/scratch failures, bad invocations) behave"
