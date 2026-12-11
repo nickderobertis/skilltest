@@ -55,7 +55,9 @@ else
   url="https://x-access-token:${GIT_TOKEN}@github.com/${REPO}.git"
 fi
 
-work="$(mktemp -d)" || die "cannot create a scratch directory; check that \$TMPDIR is writable"
+# An explicit template under $TMPDIR: BSD mktemp without one falls back past
+# an unusable $TMPDIR, so the failure below would differ between platforms.
+work="$(mktemp -d "${TMPDIR:-/tmp}/sweep-closed-previews.XXXXXX")" || die "cannot create a scratch directory; check that \$TMPDIR is writable"
 trap 'rm -rf "$work" || echo "sweep-closed-previews: could not remove $work; delete it by hand" >&2' EXIT
 
 status=0
