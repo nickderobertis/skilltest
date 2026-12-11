@@ -1,0 +1,121 @@
+# The published gallery's writers other than the pull-request preview, which ci.yml's
+# `lint` job captures and publishes: the main gallery on a push to main, a closed pull
+# request's preview deletion, and the scheduled history prune. Each writer rewrites the
+# one gh-pages branch, so each runs in the `visual-docs-gallery` concurrency group that
+# ci.yml's preview publication shares, queued and never cancelled: a cancelled
+# force-push or deploy leaves the gallery half-written. scripts/check-workflow-routing.py
+# holds the routes, the shared group and the screencomp pin.
+
+name: visual-docs
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [closed]
+  schedule:
+    # Monthly: gh-pages commits every changed shot, so its history grows without bound.
+    - cron: "27 4 1 * *"
+
+permissions:
+  contents: read
+
+jobs:
+  # The capture holds no lock: only the deploy below writes the gallery, so a slow build
+  # never keeps a preview or a cleanup waiting.
+  capture:
+    # The release commit's tree differs from the commit already published only in
+    # version strings.
+    if: >-
+      github.event_name == 'push' &&
+      !startsWith(github.event.head_commit.message, 'chore(release):')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Read the pinned tool versions
+        id: pins
+        shell: bash
+        run: |
+          tr -d '\r' < .github/ci-tool-versions | awk '
+            /^#/ || !NF { next }
+            /^[a-z0-9-]+=[A-Za-z0-9._+-]+$/ { print; next }
+            { print "malformed pin: " $0 > "/dev/stderr"; exit 1 }
+          ' >> "$GITHUB_OUTPUT"
+      - uses: extractions/setup-just@v2
+        with:
+          just-version: ${{ steps.pins.outputs.just }}
+      # Restores what rust-cache-warm.yml saves for Linux, and saves nothing.
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          cache-shared-key: test-linux
+          cache-save-if: false
+      - uses: nickderobertis/screencomp@v0.4.8
+        with:
+          version: ${{ steps.pins.outputs.screencomp }}
+      - name: Install the screenshot renderer
+        run: |
+          just screenshots-tools
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      - name: Capture the visual docs
+        run: just screenshots
+      # Builds the gallery and hands it to `publish` as an artifact rather than pushing it.
+      - uses: nickderobertis/screencomp/visual-docs@v0.4.8
+        with:
+          arch: x64
+          current: shots/current
+          gallery-title: Visual docs
+          fail-on-drift: true
+          publish: true
+          pages-artifact: screencomp-gallery-x64
+          github-token: ${{ github.token }}
+
+  publish:
+    needs: capture
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: visual-docs-gallery
+      cancel-in-progress: false
+    permissions:
+      contents: write # push the gallery to gh-pages
+      pages: read # wait on the Pages build the push triggers
+    steps:
+      - uses: nickderobertis/screencomp/visual-docs-pages@v0.4.8
+        with:
+          github-token: ${{ github.token }}
+
+  # A fork's pull request never published a preview, and its token cannot write.
+  delete-preview:
+    if: >-
+      github.event_name == 'pull_request' && github.event.action == 'closed' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: visual-docs-gallery
+      cancel-in-progress: false
+    permissions:
+      contents: write # rewrite gh-pages
+    steps:
+      - uses: nickderobertis/screencomp/gh-pages-maintenance@v0.4.8
+        with:
+          mode: cleanup
+          pr: ${{ github.event.pull_request.number }}
+
+  prune-history:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: visual-docs-gallery
+      cancel-in-progress: false
+    permissions:
+      contents: write # force-push the collapsed gh-pages history
+    steps:
+      - uses: nickderobertis/screencomp/gh-pages-maintenance@v0.4.8
+        with:
+          mode: prune
+          keep-versions: 20
