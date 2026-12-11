@@ -13,6 +13,7 @@
       "{workspaceRoot}/scripts/gate-time*",
       "{workspaceRoot}/scripts/session-setup*",
       "{workspaceRoot}/scripts/setup-llmlint.sh",
+      "{workspaceRoot}/scripts/sweep-closed-previews*",
       "{workspaceRoot}/justfile",
       "{projectRoot}/project.json"
     ],
@@ -24,6 +25,7 @@
       "{workspaceRoot}/scripts/gate-time*",
       "{workspaceRoot}/scripts/session-setup*",
       "{workspaceRoot}/scripts/setup-llmlint.sh",
+      "{workspaceRoot}/scripts/sweep-closed-previews*",
       "{workspaceRoot}/justfile",
       "{projectRoot}/project.json"
     ]
@@ -60,7 +62,8 @@
           "bash scripts/check-script-tests-test.sh >/dev/null",
           "bash scripts/coverage-unit-test.sh >/dev/null",
           "bash scripts/gate-time-test.sh >/dev/null",
-          "bash scripts/session-setup-test.sh >/dev/null"
+          "bash scripts/session-setup-test.sh >/dev/null",
+          "bash scripts/sweep-closed-previews-test.sh >/dev/null"
         ],
         "parallel": false
       },

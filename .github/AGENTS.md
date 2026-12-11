@@ -16,6 +16,12 @@ What `just workflows-check` holds, and why:
   which is when it tags. `release.yml` starts from the Release that tag's
   release-plz run publishes, never from a push or the tag, and each of its jobs
   runs its own `just release <job> <phase>` phases in order.
+- **Gallery writers queue; none is cancelled.** Every gh-pages writer shares
+  the `visual-docs-gallery` group without cancel-in-progress, since a cut-short
+  push leaves the gallery half-written. `lint` hands its preview off rather than
+  writing, so it holds no lock and a pull request still starts five jobs. GitHub
+  drops a *pending* writer when a newer one queues, so each push to `main` and
+  each schedule republishes the main gallery and sweeps closed previews.
 
 ## Composed files
 
@@ -24,7 +30,9 @@ What `just workflows-check` holds, and why:
 `reporting/` are what create-repo's `compose_repo_plan.py --ci-cd` writes. Do
 not restructure them by hand: re-run the composer and keep only the local
 edits — the `setup-uv` step in each Nx and release job, the screenshot-renderer
-step in `lint`, the `llmlint: ignore` markers, `release-plz.yml`'s `just
+step in `lint`, `lint`'s visual-docs step handing its preview off
+(`pages-artifact`) in place of the composed `visual-docs-pages` deploy and its
+`contents: write`/`pages: read` grants, the `llmlint: ignore` markers, `release-plz.yml`'s `just
 release-version` and `just release-pr` steps with the tools and workspace
 install they need, and `release.yml`'s `UV_PUBLISH_TOKEN`. `actionlint.yaml` ignores the two
 findings actionlint reports on the composed workflows' background steps,

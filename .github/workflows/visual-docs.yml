@@ -1,0 +1,206 @@
+# Every writer of the published gallery (gh-pages): the main gallery on a push to
+# main, a pull request's preview once ci.yml finishes, a closed pull request's
+# preview deletion, the sweep of previews such a deletion missed, and the scheduled
+# history prune. ci.yml's `lint` captures, compares and comments, and hands its
+# preview off as an artifact rather than pushing it, so no pull-request job waits on
+# the gallery lock and a pull request still starts only ci.yml's five jobs.
+#
+# Each writer job runs in the one `visual-docs-gallery` group, queued and never
+# cancelled in flight: a cancelled force-push or deploy leaves the gallery
+# half-written. GitHub still drops a writer that is *pending* when a newer one
+# queues, so every push to main and every scheduled run republishes the main
+# gallery and sweeps closed pull requests' previews, and nothing it drops stays
+# missing. scripts/check-workflow-routing.py holds these routes, the group and the
+# screencomp pin.
+
+name: visual-docs
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [closed]
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+  schedule:
+    # Monthly: gh-pages commits every changed shot, so its history grows without bound.
+    - cron: "27 4 1 * *"
+
+permissions:
+  contents: read
+
+jobs:
+  # The capture holds no lock: only `publish` writes, so a slow build keeps no other
+  # writer waiting.
+  capture:
+    # The release commit's tree differs from the commit already published only in
+    # version strings.
+    if: >-
+      github.event_name == 'schedule' ||
+      (github.event_name == 'push' &&
+      !startsWith(github.event.head_commit.message, 'chore(release):'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Read the pinned tool versions
+        id: pins
+        shell: bash
+        run: |
+          tr -d '\r' < .github/ci-tool-versions | awk '
+            /^#/ || !NF { next }
+            /^[a-z0-9-]+=[A-Za-z0-9._+-]+$/ { print; next }
+            { print "malformed pin: " $0 > "/dev/stderr"; exit 1 }
+          ' >> "$GITHUB_OUTPUT"
+      - uses: extractions/setup-just@v2
+        with:
+          just-version: ${{ steps.pins.outputs.just }}
+      # Restores what rust-cache-warm.yml saves for Linux, and saves nothing.
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          cache-shared-key: test-linux
+          cache-save-if: false
+      - uses: nickderobertis/screencomp@v0.4.8
+        with:
+          version: ${{ steps.pins.outputs.screencomp }}
+      - name: Install the screenshot renderer
+        run: |
+          just screenshots-tools
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      - name: Capture the visual docs
+        run: just screenshots
+      - uses: nickderobertis/screencomp/visual-docs@v0.4.8
+        with:
+          arch: x64
+          current: shots/current
+          gallery-title: Visual docs
+          fail-on-drift: true
+          publish: true
+          pages-artifact: screencomp-gallery-x64
+          github-token: ${{ github.token }}
+
+  publish:
+    needs: capture
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: visual-docs-gallery
+      cancel-in-progress: false
+    permissions:
+      contents: write # push the gallery to gh-pages
+      pages: read # wait on the Pages build the push triggers
+    steps:
+      - uses: nickderobertis/screencomp/visual-docs-pages@v0.4.8
+        with:
+          github-token: ${{ github.token }}
+
+  # Publishes what ci.yml's `lint` handed off. A fork's head never hands one off, and
+  # a superseded run's gallery is older than the run that cancelled it. The transfer
+  # between runs only happens on GitHub's artifact service with a real gh-pages push,
+  # which no offline test can stand in for; check-workflow-routing.py holds its shape
+  # instead (this job downloads the completed run's id and deploys, in the group).
+  publish-preview:
+    if: >-
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion != 'cancelled' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: visual-docs-gallery
+      cancel-in-progress: false
+    permissions:
+      actions: read # download the artifact from ci.yml's run
+      contents: write # push the preview to gh-pages
+      pages: read # wait on the Pages build the push triggers
+    steps:
+      # A pattern rather than a name: a run whose `lint` failed before handing a
+      # gallery off downloads nothing, and the deploy below then has nothing to push.
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: screencomp-gallery-*
+          merge-multiple: true
+          path: preview
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+      # visual-docs-pages reads only this run's artifacts.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screencomp-gallery-x64
+          path: preview
+          if-no-files-found: ignore
+          retention-days: 1
+          include-hidden-files: true
+      - uses: nickderobertis/screencomp/visual-docs-pages@v0.4.8
+        with:
+          github-token: ${{ github.token }}
+
+  # A fork's pull request never published a preview, and its token cannot write.
+  delete-preview:
+    if: >-
+      github.event_name == 'pull_request' && github.event.action == 'closed' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: visual-docs-gallery
+      cancel-in-progress: false
+    permissions:
+      contents: write # rewrite gh-pages
+    steps:
+      - uses: nickderobertis/screencomp/gh-pages-maintenance@v0.4.8
+        with:
+          mode: cleanup
+          pr: ${{ github.event.pull_request.number }}
+
+  # After `publish`, so the run's own writers never queue together and replace each
+  # other; it runs whether or not the release commit skipped the capture.
+  sweep-previews:
+    needs: publish
+    if: >-
+      !cancelled() &&
+      (github.event_name == 'push' || github.event_name == 'schedule')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: visual-docs-gallery
+      cancel-in-progress: false
+    permissions:
+      contents: write # rewrite gh-pages
+      pull-requests: read # read each preview's pull request state
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: nickderobertis/screencomp
+          ref: v0.4.8
+          path: .screencomp
+          persist-credentials: false
+      - name: Delete the previews of closed pull requests
+        env:
+          GIT_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: bash scripts/sweep-closed-previews.sh .screencomp/scripts/visual-docs-gh-pages.sh
+
+  prune-history:
+    needs: sweep-previews
+    if: "!cancelled() && github.event_name == 'schedule'"
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: visual-docs-gallery
+      cancel-in-progress: false
+    permissions:
+      contents: write # force-push the collapsed gh-pages history
+    steps:
+      - uses: nickderobertis/screencomp/gh-pages-maintenance@v0.4.8
+        with:
+          mode: prune
+          keep-versions: 20
