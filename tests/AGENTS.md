@@ -86,8 +86,7 @@ suites under `live/` (`live/claude/tests/live.rs`, `just test-live`;
 model or API), and `crates/skilltest-oneharness-e2e/tests/oneharness_integration.rs`
 (deterministic and credential-free, but it needs the `oneharness` binary on
 PATH — the `fake-claude.sh` shim executes the installed mock hook; `just
-test-oneharness`). Its `sealed_domain.rs` is not ignored: the project's `test`
-target installs `just install-oneharness`'s default and runs it in the gate.
+test-oneharness`).
 
 When the JSON contract changes, run `just gen-contract` (the SDK models are
 generated from the Rust types) and update the fixtures to match.

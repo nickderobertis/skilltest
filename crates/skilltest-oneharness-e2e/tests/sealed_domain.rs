@@ -12,13 +12,11 @@
 //! (`tests/fixtures/oneharness/sealed-claude.sh`) at oneharness's
 //! `ONEHARNESS_BIN_CLAUDE_CODE` seam.
 //!
-//! Unlike the rest of this crate it is not `#[ignore]`d: the project's `test`
-//! target runs it through `sealed-gate.sh`, which installs the release with
-//! `just install-oneharness`'s default first, so `just check` and CI's
-//! test-linux run it (and `just test-oneharness` runs it too). Linux only:
-//! oneharness itself states its macOS sealed runs were not measured.
+//! Like the rest of this crate it is `#[ignore]`d, needing the host binary
+//! (`just install-oneharness`), and runs from `just test-oneharness`. Linux
+//! only: oneharness itself states its macOS sealed runs were not measured.
 //!
-// llmlint: ignore-file[shell_test_tiers_stay_split] This file is the host-tool tier, and `tests/AGENTS.md` fixes the split: its entry points are the project's `test` target (through `sealed-gate.sh`, which installs the host binary it needs), `just test-oneharness` and the `e2e-*` workflows.
+// llmlint: ignore-file[shell_test_tiers_stay_split] This file is the host-tool tier, and `tests/AGENTS.md` fixes the split: `just test-oneharness` and the `e2e-*` workflows are its only entry points; `just check` only compiles it (every test here is `#[ignore]`d).
 #![cfg(target_os = "linux")]
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -266,6 +264,7 @@ fn assistant(run: &Value) -> &Value {
 }
 
 #[test]
+#[ignore = "needs the host oneharness binary; run with `just test-oneharness`"]
 fn sealed_cases_read_their_reply_tool_activity_and_verdict_back_from_the_domain() {
     let world = World::new();
 
