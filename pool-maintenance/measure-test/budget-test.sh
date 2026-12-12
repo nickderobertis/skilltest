@@ -7,12 +7,14 @@
 #
 # The fixture is a one-crate cargo workspace carrying the committed justfile,
 # `.cargo/config.toml`, rust-toolchain.toml, measure.sh and budgets.yaml. Six cases: the real pruner
-# passes the budget and reports builds removed; over a target dir restored from
-# a cache older than the window, whose build the measurement's own build
-# supersedes, it still passes and that restored build survives; a `touch` that
-# cannot refresh those builds, a failing pruner, a pruner that removes nothing,
-# and a build directory measure.sh cannot list each fail the check with
-# measure.sh's own message.
+# passes the budget and reports builds removed; a days-old target dir (a restored
+# CI cache) holding another build of a unit the gate rebuilds (a library's, and a
+# test binary's that lives only in `deps/`) neither fails it nor loses that
+# build; a concurrent build writing to
+# the checkout's target/ during the measurement neither fails it nor loses a
+# build to it; a failing pruner, a pruner that removes nothing, and a build
+# directory measure.sh cannot read each fail the check with measure.sh's own
+# message.
 #
 # Quiet on success, one line. On failure it names the case and what happened.
 # Needs cargo, jq, just, bun (`just bootstrap`) and the pinned pruner.
@@ -47,7 +49,7 @@ command_line="$(jq -r '.targets["budgets-host"].options.command // empty' <<<"$c
 # The fixture: the committed files the command path reads, over a one-crate
 # workspace.
 repo="$work/repo"
-mkdir -p "$repo/pool-maintenance" "$repo/.cargo" "$repo/src" || fail "cannot create the fixture under $work"
+mkdir -p "$repo/pool-maintenance" "$repo/.cargo" "$repo/src" "$repo/tests" || fail "cannot create the fixture under $work"
 cp "$root/justfile" "$root/package.json" "$repo/" || fail "cannot copy the justfile and package.json into $repo"
 # The toolchain pin comes too: without it cargo builds the fixture with rustup's
 # default toolchain, whose target layout the pinned pruner may not read.
@@ -63,9 +65,6 @@ version = "0.0.0"
 edition = "2021"
 publish = false
 
-[features]
-extra = []
-
 [workspace]
 EOF
 cat >"$repo/src/lib.rs" <<'EOF' || fail "cannot write the fixture's src/lib.rs"
@@ -76,6 +75,14 @@ pub fn one() -> u8 {
 #[test]
 fn one_is_one() {
     assert_eq!(one(), 1);
+}
+EOF
+# An integration test: its binary is `deps/journey-<hash>`, a build the pruner
+# dates by its `deps/` entries alone (its fingerprint is the package's).
+cat >"$repo/tests/journey.rs" <<'EOF' || fail "cannot write the fixture's tests/journey.rs"
+#[test]
+fn journey() {
+    assert_eq!(pool_fixture::one(), 1);
 }
 EOF
 (cd "$repo" && cargo generate-lockfile --offline --quiet) || fail "cannot generate the fixture's Cargo.lock"
@@ -109,50 +116,63 @@ removed="$(sed -n 's/.*builds removed: \([0-9][0-9]*\).*/\1/p' <<<"$out")" ||
 [[ "$out" == *"untimed backlog pass seconds (not in the figure): "* ]] ||
   fail "the detail does not report the untimed backlog pass apart from the figure: $out"
 
-# A target dir restored from a cache older than the window (a CI cache keeps its
-# entries' original mtimes) holds a build of the crate that the measurement's own
-# build supersedes: here the crate under a feature the ordinary build leaves off,
-# as a restored dependency built for another feature set would be. That build is
-# not the measured backlog, so the budget still passes and the build survives.
-rm -rf "$repo/target" || fail "cannot clear the fixture's target dir $repo/target"
-(cd "$repo" && env -u CARGO_TARGET_DIR -u CARGO_BUILD_TARGET_DIR cargo test --no-run --locked --quiet --features extra) \
-  >"$work/out" 2>&1 || fail "cannot build the fixture under its extra feature: $(cat "$work/out")"
-find "$repo/target" -exec touch -h -t 202001010000 {} + || fail "cannot backdate the restored target dir $repo/target"
-# The declared pass a pool slot already ran over it leaves each unit one build;
-# measure.sh's own backlog pass is then a no-op, so every entry listed below is
-# one the measurement must leave alone.
-(cd "$repo" && just pool-maintenance) >"$work/out" 2>&1 ||
-  fail "the declared pass over the restored target dir failed (run \`just pool-maintenance\` in $repo to reproduce): $(cat "$work/out")"
-restored="$(cd "$repo" && find target/debug/.fingerprint target/debug/deps -mindepth 1 -maxdepth 1 \
-  \( -name 'pool-fixture-*' -o -name 'pool_fixture-*' -o -name 'libpool_fixture-*' \) | LC_ALL=C sort)" ||
-  fail "cannot list the fixture's restored build"
-[ -n "$restored" ] || fail "the extra-feature build left no entries under $repo/target/debug"
+# A days-old cache: the checkout's target/ holds an old check-only (`.rmeta`)
+# build of the fixture's own crate and an old build of its integration test
+# binary, which lives only in `deps/`, as a restored CI cache does. It is dated
+# 2020: past the 2-day window, yet newer than the 2000 measure.sh backdates its
+# alternative build to (`touch -t` is the same on GNU and BSD userlands).
+# The measurement's builds make a newer build of that unit, but the build it
+# inherited from the cache is no superseded ordinary build of this run: the
+# check passes and the checkout keeps it.
+aged="$repo/target/debug"
+mkdir -p "$aged/.fingerprint/pool-fixture-3333333333333333" "$aged/deps" ||
+  fail "cannot create the aged check-only build under $aged"
+: >"$aged/.fingerprint/pool-fixture-3333333333333333/lib-pool_fixture" ||
+  fail "cannot write the aged check-only build's fingerprint under $aged"
+: >"$aged/deps/libpool_fixture-3333333333333333.rmeta" ||
+  fail "cannot write the aged check-only build's .rmeta under $aged"
+touch "$aged/deps/journey-4444444444444444" "$aged/deps/journey-4444444444444444.d" ||
+  fail "cannot write the aged test binary's build under $aged"
+find "$aged" -exec touch -h -t 202001010000 {} + || fail "cannot age $aged"
 check
-[ "$code" -eq 0 ] || fail "a restored build the measurement supersedes: expected exit 0, got exit $code: $out"
-[[ "$out" == *"budget skilltest-pool-maintenance-seconds: actual "*"— within"* ]] ||
-  fail "a restored build the measurement supersedes: expected its within-budget line, got: $out"
-while IFS= read -r entry; do
-  [ -e "$repo/$entry" ] || fail "the measurement pruned the restored build's $entry, which it did not create"
-done <<<"$restored"
+[ "$code" -eq 0 ] || fail "a days-old target dir: expected exit 0, got exit $code: $out"
+[ -f "$aged/deps/libpool_fixture-3333333333333333.rmeta" ] && [ -f "$aged/deps/journey-4444444444444444" ] ||
+  fail "a days-old target dir: the measurement pruned the checkout's own build"
+rm -rf "$repo/target" || fail "cannot remove the days-old case's $repo/target"
 
-# Builds already there whose dates measure.sh cannot refresh stop it before it
-# builds or times anything, rather than leaving them to be pruned as backlog: a
-# `touch` that refuses the refresh (`-h` without `-t`) but still backdates.
-# The real touch reaches the stub through the environment, never spliced into
-# its code, so any path to it works.
-BUDGET_TEST_REAL_TOUCH="$(command -v touch)" || fail "cannot find touch on PATH"
-export BUDGET_TEST_REAL_TOUCH
-mkdir -p "$work/stuck" || fail "cannot create the stub directory $work/stuck"
-cat >"$work/stuck/touch" <<'EOF' || fail "cannot write the touch stub into $work/stuck"
+# A concurrent build: the checkout's target/ holds an old build of a unit, and a
+# cargo build running beside the measurement (as the gate runs it) writes a newer
+# build of that unit there once the measurement starts building. The measurement
+# owns its own target dir, so that write neither shows up as a build the timed
+# pass removed nor costs the checkout its old build.
+concurrent="$repo/target/debug"
+mkdir -p "$concurrent/.fingerprint/concurrent-unit-1111111111111111" "$concurrent/deps" ||
+  fail "cannot create the concurrent unit's old build under $concurrent"
+: >"$concurrent/deps/libconcurrent_unit-1111111111111111.rlib" ||
+  fail "cannot write the concurrent unit's old build under $concurrent"
+find "$concurrent/.fingerprint/concurrent-unit-1111111111111111" "$concurrent/deps/libconcurrent_unit-1111111111111111.rlib" \
+  -exec touch -h -t 200001010000 {} + || fail "cannot backdate the concurrent unit's old build"
+real_cargo="$(command -v cargo)" || fail "cannot find cargo on PATH"
+mkdir -p "$work/concurrent" || fail "cannot create $work/concurrent"
+cat >"$work/concurrent/cargo" <<EOF || fail "cannot write the concurrent-build cargo wrapper"
 #!/bin/sh
-case " $* " in *" -t "*) exec "$BUDGET_TEST_REAL_TOUCH" "$@" ;; esac
-echo "stub touch: refused" >&2
-exit 1
+case " \$* " in
+*" test "*)
+  mkdir -p "$concurrent/.fingerprint/concurrent-unit-2222222222222222" &&
+    : >"$concurrent/deps/libconcurrent_unit-2222222222222222.rlib" || exit 1
+  ;;
+esac
+exec "$real_cargo" "\$@"
 EOF
-chmod +x "$work/stuck/touch" || fail "cannot make the touch stub in $work/stuck executable"
-check "$work/stuck"
-[ "$code" -ne 0 ] && [[ "$out" == *"measure.sh: cannot refresh the dates of the builds already under target/"* ]] ||
-  fail "a refresh touch cannot make: expected a non-zero exit naming the refresh, got exit $code: $out"
+chmod +x "$work/concurrent/cargo" || fail "cannot make the concurrent-build cargo wrapper executable"
+check "$work/concurrent"
+[ "$code" -eq 0 ] || fail "a concurrent build into the checkout's target/: expected exit 0, got exit $code: $out"
+[ -d "$concurrent/.fingerprint/concurrent-unit-2222222222222222" ] ||
+  fail "a concurrent build into the checkout's target/: the wrapper never ran, so this case proved nothing: $out"
+[ -d "$concurrent/.fingerprint/concurrent-unit-1111111111111111" ] &&
+  [ -f "$concurrent/deps/libconcurrent_unit-1111111111111111.rlib" ] ||
+  fail "a concurrent build into the checkout's target/: the measurement pruned the checkout's own build"
+rm -rf "$repo/target" || fail "cannot remove the concurrent case's $repo/target"
 
 # A failing pruner fails the backlog pass, and the check with it.
 stub_pruner "$work/failing" 'echo "stub pruner failed" >&2; exit 3'
@@ -166,9 +186,9 @@ check "$work/idle"
 [ "$code" -ne 0 ] && [[ "$out" == *"measure.sh: the timed pass removed nothing"* ]] ||
   fail "a pruner removing nothing: expected a non-zero exit naming the timed pass, got exit $code: $out"
 
-# A build directory measure.sh cannot list stops it before it compares anything,
-# rather than reading as an empty one. Release is a profile no case builds.
-unreadable="$repo/target/release/incremental"
+# A build directory measure.sh cannot read stops it before it compares anything,
+# rather than reading as an empty one.
+unreadable="$repo/target/debug/incremental"
 mkdir -p "$unreadable" || fail "cannot create $unreadable"
 chmod 000 "$unreadable" || fail "cannot make $unreadable unreadable"
 if ls "$unreadable" >/dev/null 2>&1; then
@@ -176,8 +196,8 @@ if ls "$unreadable" >/dev/null 2>&1; then
 fi
 check "$work/idle"
 chmod 755 "$unreadable" || fail "cannot restore the permissions of $unreadable"
-rmdir "$unreadable" || fail "cannot remove $unreadable"
-[ "$code" -ne 0 ] && [[ "$out" == *"measure.sh: cannot list target/release/incremental"* ]] ||
+rm -rf "$repo/target" || fail "cannot remove $repo/target"
+[ "$code" -ne 0 ] && [[ "$out" == *"measure.sh: cannot copy target/debug"* ]] ||
   fail "an unreadable build directory: expected a non-zero exit naming it, got exit $code: $out"
 
 echo "budget-test: ok"
