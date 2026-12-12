@@ -20,6 +20,11 @@ Rules:
   them there, never in a test.
 - `measure.sh` fails rather than report a figure it cannot trust: the timed pass
   must remove at least one build and only builds its alternative-profile step
-  created. Another cargo build writing to `target/` during a measurement (a
-  concurrent gate run, say) trips that check; rerun it alone.
+  created. So that a build already in `target/` can never count, the backlog
+  pass is followed by dating every remaining build now (by its top-level
+  `.fingerprint/`, `build/` and `incremental/` directories, whose mtimes cargo
+  never reads). Without that, a restored CI cache's builds, older than the
+  window, turn superseded as soon as this or a concurrent build writes a newer
+  variant of their unit, and the check fails; `measure-test/` reproduces that
+  case.
 - Nothing may depend on these projects (`type:e2e`).

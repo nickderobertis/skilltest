@@ -3,7 +3,9 @@
 # the wall clock of one steady-state pass of the declared pool maintenance
 # (`just pool-maintenance`), facing one ordinary run's worth of superseded builds.
 #
-#   (a) one declared pass, untimed, clears any older backlog;
+#   (a) one declared pass, untimed, clears any older backlog, and every build it
+#       leaves is dated now, so no build already present (a restored cache's,
+#       say) can turn superseded and expired during the measurement;
 #   (b) the workspace's test targets are built under an alternative profile (each
 #       of this repository's own crates with line-table debuginfo), giving those
 #       crates new metadata hashes, and exactly the entries that build created are
@@ -85,6 +87,26 @@ build_tests() {
 # (a) Clear any backlog, untimed; its report is kept apart from the figure.
 ONEBUDGETSPEC_RESULT="$work/backlog.json" just pool-maintenance >/dev/null ||
   fail "the untimed backlog pass failed" "run \`just pool-maintenance\` to see why"
+
+# Every build the backlog pass left is now its unit's newest, but one older than
+# the window still turns superseded the moment any build writes a newer variant
+# of its unit — this measurement's own builds, or another build sharing target/
+# meanwhile — and the timed pass would then remove a build (b) did not create.
+# A restored CI cache keeps its entries' original mtimes, so such builds are
+# common there. Refresh each one's date: a build's date is the newest mtime among
+# its entries, so touching its top-level directories (`.fingerprint/`, `build/`,
+# `incremental/`) suffices. Cargo never reads those directories' own mtimes, so
+# no unit goes stale; `deps/` files, whose mtimes cargo compares, are left alone.
+if [ -d target ]; then
+  find target \( -name .fingerprint -o -name build -o -name incremental \) -type d -prune -print >"$work/refresh.dirs" ||
+    fail "cannot find target/'s build directories" "check that every directory under target/ is readable by this user"
+  while IFS= read -r dir; do
+    find "$dir" -mindepth 1 -maxdepth 1 -type d >"$work/refresh.builds" ||
+      fail "cannot list $dir" "check that it is readable by this user (\`chmod u+rx $dir\`), then rerun"
+    [ ! -s "$work/refresh.builds" ] || tr '\n' '\0' <"$work/refresh.builds" | xargs -0 touch -h ||
+      fail "cannot refresh the dates of the builds in $dir" "check that target/ is writable by this user, then rerun"
+  done <"$work/refresh.dirs" || fail "cannot read $work/refresh.dirs" "check that $work is readable"
+fi
 
 # (b) The alternative configuration's build, then backdate what it created.
 entries before-alt

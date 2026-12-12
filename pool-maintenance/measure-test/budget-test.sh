@@ -6,10 +6,12 @@
 # builds the workspace or prunes this checkout's target dir.
 #
 # The fixture is a one-crate cargo workspace carrying the committed justfile,
-# `.cargo/config.toml`, rust-toolchain.toml, measure.sh and budgets.yaml. Four cases: the real pruner
-# passes the budget and reports builds removed; a failing pruner, a pruner that
-# removes nothing, and a build directory measure.sh cannot list each fail the
-# check with measure.sh's own message.
+# `.cargo/config.toml`, rust-toolchain.toml, measure.sh and budgets.yaml. Five cases: the real pruner
+# passes the budget and reports builds removed; over a target dir restored from
+# a cache older than the window, whose build the measurement's own build
+# supersedes, it still passes and that restored build survives; a failing
+# pruner, a pruner that removes nothing, and a build directory measure.sh cannot
+# list each fail the check with measure.sh's own message.
 #
 # Quiet on success, one line. On failure it names the case and what happened.
 # Needs cargo, jq, just, bun (`just bootstrap`) and the pinned pruner.
@@ -60,6 +62,9 @@ version = "0.0.0"
 edition = "2021"
 publish = false
 
+[features]
+extra = []
+
 [workspace]
 EOF
 cat >"$repo/src/lib.rs" <<'EOF' || fail "cannot write the fixture's src/lib.rs"
@@ -102,6 +107,31 @@ removed="$(sed -n 's/.*builds removed: \([0-9][0-9]*\).*/\1/p' <<<"$out")" ||
 [ -n "$removed" ] && [ "$removed" -gt 0 ] || fail "the timed pass's detail reports no builds removed: $out"
 [[ "$out" == *"untimed backlog pass seconds (not in the figure): "* ]] ||
   fail "the detail does not report the untimed backlog pass apart from the figure: $out"
+
+# A target dir restored from a cache older than the window (a CI cache keeps its
+# entries' original mtimes) holds a build of the crate that the measurement's own
+# build supersedes: here the crate under a feature the ordinary build leaves off,
+# as a restored dependency built for another feature set would be. That build is
+# not the measured backlog, so the budget still passes and the build survives.
+rm -rf "$repo/target" || fail "cannot clear the fixture's target dir $repo/target"
+(cd "$repo" && env -u CARGO_TARGET_DIR -u CARGO_BUILD_TARGET_DIR cargo test --no-run --locked --quiet --features extra) \
+  >/dev/null 2>&1 || fail "cannot build the fixture under its extra feature"
+find "$repo/target" -exec touch -h -t 202001010000 {} + || fail "cannot backdate the restored target dir $repo/target"
+# The declared pass a pool slot already ran over it leaves each unit one build;
+# measure.sh's own backlog pass is then a no-op, so every entry listed below is
+# one the measurement must leave alone.
+(cd "$repo" && just pool-maintenance) >/dev/null 2>&1 || fail "the declared pass over the restored target dir failed"
+restored="$(cd "$repo" && find target/debug/.fingerprint target/debug/deps -mindepth 1 -maxdepth 1 \
+  \( -name 'pool-fixture-*' -o -name 'pool_fixture-*' -o -name 'libpool_fixture-*' \) | LC_ALL=C sort)" ||
+  fail "cannot list the fixture's restored build"
+[ -n "$restored" ] || fail "the extra-feature build left no entries under $repo/target/debug"
+check
+[ "$code" -eq 0 ] || fail "a restored build the measurement supersedes: expected exit 0, got exit $code: $out"
+[[ "$out" == *"budget skilltest-pool-maintenance-seconds: actual "*"— within"* ]] ||
+  fail "a restored build the measurement supersedes: expected its within-budget line, got: $out"
+while IFS= read -r entry; do
+  [ -e "$repo/$entry" ] || fail "the measurement pruned the restored build's $entry, which it did not create"
+done <<<"$restored"
 
 # A failing pruner fails the backlog pass, and the check with it.
 stub_pruner "$work/failing" 'echo "stub pruner failed" >&2; exit 3'
