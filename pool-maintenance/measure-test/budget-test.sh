@@ -6,12 +6,13 @@
 # builds the workspace or prunes this checkout's target dir.
 #
 # The fixture is a one-crate cargo workspace carrying the committed justfile,
-# `.cargo/config.toml`, rust-toolchain.toml, measure.sh and budgets.yaml. Five cases: the real pruner
+# `.cargo/config.toml`, rust-toolchain.toml, measure.sh and budgets.yaml. Six cases: the real pruner
 # passes the budget and reports builds removed; over a target dir restored from
 # a cache older than the window, whose build the measurement's own build
-# supersedes, it still passes and that restored build survives; a failing
-# pruner, a pruner that removes nothing, and a build directory measure.sh cannot
-# list each fail the check with measure.sh's own message.
+# supersedes, it still passes and that restored build survives; a `touch` that
+# cannot refresh those builds, a failing pruner, a pruner that removes nothing,
+# and a build directory measure.sh cannot list each fail the check with
+# measure.sh's own message.
 #
 # Quiet on success, one line. On failure it names the case and what happened.
 # Needs cargo, jq, just, bun (`just bootstrap`) and the pinned pruner.
@@ -115,12 +116,13 @@ removed="$(sed -n 's/.*builds removed: \([0-9][0-9]*\).*/\1/p' <<<"$out")" ||
 # not the measured backlog, so the budget still passes and the build survives.
 rm -rf "$repo/target" || fail "cannot clear the fixture's target dir $repo/target"
 (cd "$repo" && env -u CARGO_TARGET_DIR -u CARGO_BUILD_TARGET_DIR cargo test --no-run --locked --quiet --features extra) \
-  >/dev/null 2>&1 || fail "cannot build the fixture under its extra feature"
+  >"$work/out" 2>&1 || fail "cannot build the fixture under its extra feature: $(cat "$work/out")"
 find "$repo/target" -exec touch -h -t 202001010000 {} + || fail "cannot backdate the restored target dir $repo/target"
 # The declared pass a pool slot already ran over it leaves each unit one build;
 # measure.sh's own backlog pass is then a no-op, so every entry listed below is
 # one the measurement must leave alone.
-(cd "$repo" && just pool-maintenance) >/dev/null 2>&1 || fail "the declared pass over the restored target dir failed"
+(cd "$repo" && just pool-maintenance) >"$work/out" 2>&1 ||
+  fail "the declared pass over the restored target dir failed (run \`just pool-maintenance\` in $repo to reproduce): $(cat "$work/out")"
 restored="$(cd "$repo" && find target/debug/.fingerprint target/debug/deps -mindepth 1 -maxdepth 1 \
   \( -name 'pool-fixture-*' -o -name 'pool_fixture-*' -o -name 'libpool_fixture-*' \) | LC_ALL=C sort)" ||
   fail "cannot list the fixture's restored build"
@@ -132,6 +134,25 @@ check
 while IFS= read -r entry; do
   [ -e "$repo/$entry" ] || fail "the measurement pruned the restored build's $entry, which it did not create"
 done <<<"$restored"
+
+# Builds already there whose dates measure.sh cannot refresh stop it before it
+# builds or times anything, rather than leaving them to be pruned as backlog: a
+# `touch` that refuses the refresh (`-h` without `-t`) but still backdates.
+# The real touch reaches the stub through the environment, never spliced into
+# its code, so any path to it works.
+BUDGET_TEST_REAL_TOUCH="$(command -v touch)" || fail "cannot find touch on PATH"
+export BUDGET_TEST_REAL_TOUCH
+mkdir -p "$work/stuck" || fail "cannot create the stub directory $work/stuck"
+cat >"$work/stuck/touch" <<'EOF' || fail "cannot write the touch stub into $work/stuck"
+#!/bin/sh
+case " $* " in *" -t "*) exec "$BUDGET_TEST_REAL_TOUCH" "$@" ;; esac
+echo "stub touch: refused" >&2
+exit 1
+EOF
+chmod +x "$work/stuck/touch" || fail "cannot make the touch stub in $work/stuck executable"
+check "$work/stuck"
+[ "$code" -ne 0 ] && [[ "$out" == *"measure.sh: cannot refresh the dates of the builds already under target/"* ]] ||
+  fail "a refresh touch cannot make: expected a non-zero exit naming the refresh, got exit $code: $out"
 
 # A failing pruner fails the backlog pass, and the check with it.
 stub_pruner "$work/failing" 'echo "stub pruner failed" >&2; exit 3'

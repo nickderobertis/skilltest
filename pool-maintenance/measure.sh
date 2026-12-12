@@ -97,16 +97,11 @@ ONEBUDGETSPEC_RESULT="$work/backlog.json" just pool-maintenance >/dev/null ||
 # its entries, so touching its top-level directories (`.fingerprint/`, `build/`,
 # `incremental/`) suffices. Cargo never reads those directories' own mtimes, so
 # no unit goes stale; `deps/` files, whose mtimes cargo compares, are left alone.
-if [ -d target ]; then
-  find target \( -name .fingerprint -o -name build -o -name incremental \) -type d -prune -print >"$work/refresh.dirs" ||
-    fail "cannot find target/'s build directories" "check that every directory under target/ is readable by this user"
-  while IFS= read -r dir; do
-    find "$dir" -mindepth 1 -maxdepth 1 -type d >"$work/refresh.builds" ||
-      fail "cannot list $dir" "check that it is readable by this user (\`chmod u+rx $dir\`), then rerun"
-    [ ! -s "$work/refresh.builds" ] || tr '\n' '\0' <"$work/refresh.builds" | xargs -0 touch -h ||
-      fail "cannot refresh the dates of the builds in $dir" "check that target/ is writable by this user, then rerun"
-  done <"$work/refresh.dirs" || fail "cannot read $work/refresh.dirs" "check that $work is readable"
-fi
+# `xargs -r` runs nothing on an empty list (GNU and BSD alike).
+entries refresh
+sed -n -E '/\/(\.fingerprint|build|incremental)\/[^/]+$/p' "$work/refresh.txt" | tr '\n' '\0' | xargs -0 -r touch -h ||
+  fail "cannot refresh the dates of the builds already under target/" \
+    "check that target/ and every build directory in it are owned by and writable by this user, then rerun"
 
 # (b) The alternative configuration's build, then backdate what it created.
 entries before-alt
