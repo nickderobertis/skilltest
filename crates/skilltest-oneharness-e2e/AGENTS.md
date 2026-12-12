@@ -22,7 +22,11 @@ the project for that external system, apart from the gate's `skilltest-cli-e2e`.
   nx `oneharness` target, which builds `skilltest-cli` first). CI's
   `e2e-claude` workflow runs it before the live phase. Point
   `SKILLTEST_ONEHARNESS_BIN` at another build to test it instead of the one on
-  PATH.
+  PATH. The gate runs `sealed_domain.rs` itself: the `test` target compiles
+  the suite and then runs `sealed-gate.sh`, which installs the release `just
+  install-oneharness`'s default names under `target/oneharness-e2e/` and runs
+  the journey on Linux, so `just check` and CI's test-linux need `gh`
+  authenticated (`GH_TOKEN` in CI) and network for that download.
 - **Depends on.** `skilltest-cli` (the binary under test) and `skilltest-core`.
   Nothing may depend on it.
 
@@ -30,8 +34,11 @@ the project for that external system, apart from the gate's `skilltest-cli-e2e`.
 
 ## Rules for this crate
 
-- Every test is `#[ignore]`d: the gate's `test` target only compiles the suite
-  (so it cannot rot) and runs none of it; only the `oneharness` target runs it.
-  A test that needs no host binary belongs in `skilltest-cli-e2e` instead.
+- `oneharness_integration.rs` is `#[ignore]`d: the gate's `test` target only
+  compiles it (so it cannot rot); only the `oneharness` target runs it.
+  `sealed_domain.rs` is not: the `test` target runs it through `sealed-gate.sh`,
+  which installs the host binary it needs, so the sealed history read is proven
+  on every change that reaches it. A test that needs no host binary belongs in
+  `skilltest-cli-e2e` instead.
 - Resolve the CLI beside the test executable (`skilltest()` in the suite); this
   crate gets no `CARGO_BIN_EXE_*`.

@@ -254,8 +254,12 @@ jobs:
       - name: Bootstrap
         shell: bash
         run: just bootstrap
+      # GH_TOKEN lets skilltest-oneharness-e2e's `test` download the oneharness release
+      # `just install-oneharness`'s default names, for the sealed-domain journey it runs.
       - name: Test the affected projects
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: just ci-test
       # What each `budgets` target saved, which the `budgets` job's rows read. Uploaded even
       # after a failure, so the rest of the report keeps its figures, and absent when this

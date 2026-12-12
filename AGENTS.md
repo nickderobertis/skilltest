@@ -145,6 +145,9 @@ nx, which builds prerequisites in graph order.
   CI runs the same recipes split by job (`.github/AGENTS.md`).
 - The **live** suites (`just test-live`, `just test-judge-api`, `just test-harness
   <id>`) and `just test-oneharness` stay out of `just check`: real calls, credentials.
+  The exception is the sealed-domain journey: `skilltest-oneharness-e2e`'s `test`
+  target installs `just install-oneharness`'s default (needs `gh` authenticated)
+  and runs it on Linux, so `just check` and test-linux prove the sealed history read.
 
 ## The provider boundary
 
