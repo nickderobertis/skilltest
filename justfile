@@ -130,14 +130,11 @@ supply-chain: audit msrv
 # suite and every `type:e2e` project, which build the CLI first), the builds and
 # the per-project budgets of the projects this change can reach. Formatting,
 # linting and the supply chain run once, in the `lint` job, not again per
-# platform. The host budgets (`budgets-host`) stay out: they time this host and
-# rebuild the shared target dir, so only `just budgets` runs them, before any
-# other gate (`check` runs it first). On Linux the root project's `coverage`
-# target merges each crate's cached LCOV report and enforces the Rust floor, and
-# `coverage-python` / `coverage-typescript` hold the 95% bars; other platforms
-# measure no coverage.
+# platform. On Linux the root project's `coverage` target merges each crate's
+# cached LCOV report and enforces the Rust floor, and `coverage-python` /
+# `coverage-typescript` hold the 95% bars; other platforms measure no coverage.
 ci-test:
-    {{affected}} -t test build {{coverage-targets}} budgets --exclude={{live}}{{windows-skip}} --output-style=static
+    {{affected}} -t test build {{coverage-targets}} budgets budgets-host --exclude={{live}}{{windows-skip}} --output-style=static
 
 # What each leg of .github/workflows/rust-cache-warm.yml runs on a push to main:
 # compile everything `ci-test` compiles on that platform and run nothing, so a
