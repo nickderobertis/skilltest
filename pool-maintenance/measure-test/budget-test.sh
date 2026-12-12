@@ -6,10 +6,12 @@
 # builds the workspace or prunes this checkout's target dir.
 #
 # The fixture is a one-crate cargo workspace carrying the committed justfile,
-# `.cargo/config.toml`, rust-toolchain.toml, measure.sh and budgets.yaml. Four cases: the real pruner
-# passes the budget and reports builds removed; a failing pruner, a pruner that
-# removes nothing, and a build directory measure.sh cannot list each fail the
-# check with measure.sh's own message.
+# `.cargo/config.toml`, rust-toolchain.toml, measure.sh and budgets.yaml. Five cases: the real pruner
+# passes the budget and reports builds removed; a concurrent build writing to
+# the checkout's target/ during the measurement neither fails it nor loses a
+# build to it; a failing pruner, a pruner that removes nothing, and a build
+# directory measure.sh cannot read each fail the check with measure.sh's own
+# message.
 #
 # Quiet on success, one line. On failure it names the case and what happened.
 # Needs cargo, jq, just, bun (`just bootstrap`) and the pinned pruner.
@@ -103,6 +105,40 @@ removed="$(sed -n 's/.*builds removed: \([0-9][0-9]*\).*/\1/p' <<<"$out")" ||
 [[ "$out" == *"untimed backlog pass seconds (not in the figure): "* ]] ||
   fail "the detail does not report the untimed backlog pass apart from the figure: $out"
 
+# A concurrent build: the checkout's target/ holds an old build of a unit, and a
+# cargo build running beside the measurement (as the gate runs it) writes a newer
+# build of that unit there once the measurement starts building. The measurement
+# owns its own target dir, so that write neither shows up as a build the timed
+# pass removed nor costs the checkout its old build.
+concurrent="$repo/target/debug"
+mkdir -p "$concurrent/.fingerprint/concurrent-unit-1111111111111111" "$concurrent/deps" ||
+  fail "cannot create the concurrent unit's old build under $concurrent"
+: >"$concurrent/deps/libconcurrent_unit-1111111111111111.rlib" ||
+  fail "cannot write the concurrent unit's old build under $concurrent"
+find "$concurrent/.fingerprint/concurrent-unit-1111111111111111" "$concurrent/deps/libconcurrent_unit-1111111111111111.rlib" \
+  -exec touch -h -t 200001010000 {} + || fail "cannot backdate the concurrent unit's old build"
+real_cargo="$(command -v cargo)" || fail "cannot find cargo on PATH"
+mkdir -p "$work/concurrent" || fail "cannot create $work/concurrent"
+cat >"$work/concurrent/cargo" <<EOF || fail "cannot write the concurrent-build cargo wrapper"
+#!/bin/sh
+case " \$* " in
+*" test "*)
+  mkdir -p "$concurrent/.fingerprint/concurrent-unit-2222222222222222" &&
+    : >"$concurrent/deps/libconcurrent_unit-2222222222222222.rlib" || exit 1
+  ;;
+esac
+exec "$real_cargo" "\$@"
+EOF
+chmod +x "$work/concurrent/cargo" || fail "cannot make the concurrent-build cargo wrapper executable"
+check "$work/concurrent"
+[ "$code" -eq 0 ] || fail "a concurrent build into the checkout's target/: expected exit 0, got exit $code: $out"
+[ -d "$concurrent/.fingerprint/concurrent-unit-2222222222222222" ] ||
+  fail "a concurrent build into the checkout's target/: the wrapper never ran, so this case proved nothing: $out"
+[ -d "$concurrent/.fingerprint/concurrent-unit-1111111111111111" ] &&
+  [ -f "$concurrent/deps/libconcurrent_unit-1111111111111111.rlib" ] ||
+  fail "a concurrent build into the checkout's target/: the measurement pruned the checkout's own build"
+rm -rf "$repo/target" || fail "cannot remove the concurrent case's $repo/target"
+
 # A failing pruner fails the backlog pass, and the check with it.
 stub_pruner "$work/failing" 'echo "stub pruner failed" >&2; exit 3'
 check "$work/failing"
@@ -115,9 +151,9 @@ check "$work/idle"
 [ "$code" -ne 0 ] && [[ "$out" == *"measure.sh: the timed pass removed nothing"* ]] ||
   fail "a pruner removing nothing: expected a non-zero exit naming the timed pass, got exit $code: $out"
 
-# A build directory measure.sh cannot list stops it before it compares anything,
-# rather than reading as an empty one. Release is a profile no case builds.
-unreadable="$repo/target/release/incremental"
+# A build directory measure.sh cannot read stops it before it compares anything,
+# rather than reading as an empty one.
+unreadable="$repo/target/debug/incremental"
 mkdir -p "$unreadable" || fail "cannot create $unreadable"
 chmod 000 "$unreadable" || fail "cannot make $unreadable unreadable"
 if ls "$unreadable" >/dev/null 2>&1; then
@@ -125,8 +161,8 @@ if ls "$unreadable" >/dev/null 2>&1; then
 fi
 check "$work/idle"
 chmod 755 "$unreadable" || fail "cannot restore the permissions of $unreadable"
-rmdir "$unreadable" || fail "cannot remove $unreadable"
-[ "$code" -ne 0 ] && [[ "$out" == *"measure.sh: cannot list target/release/incremental"* ]] ||
+rm -rf "$repo/target" || fail "cannot remove $repo/target"
+[ "$code" -ne 0 ] && [[ "$out" == *"measure.sh: cannot copy target/debug"* ]] ||
   fail "an unreadable build directory: expected a non-zero exit naming it, got exit $code: $out"
 
 echo "budget-test: ok"

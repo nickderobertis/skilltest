@@ -20,6 +20,7 @@ Rules:
   them there, never in a test.
 - `measure.sh` fails rather than report a figure it cannot trust: the timed pass
   must remove at least one build and only builds its alternative-profile step
-  created. Another cargo build writing to `target/` during a measurement (a
-  concurrent gate run, say) trips that check; rerun it alone.
+  created. It builds into and prunes its own snapshot of `target/debug`, never
+  the checkout's `target/`, so the cargo builds the gate runs beside it cannot
+  feed that comparison (`measure-test/` holds the case).
 - Nothing may depend on these projects (`type:e2e`).
