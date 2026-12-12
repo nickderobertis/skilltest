@@ -107,8 +107,10 @@ removed="$(sed -n 's/.*builds removed: \([0-9][0-9]*\).*/\1/p' <<<"$out")" ||
 [[ "$out" == *"untimed backlog pass seconds (not in the figure): "* ]] ||
   fail "the detail does not report the untimed backlog pass apart from the figure: $out"
 
-# A days-old cache: the checkout's target/ holds a check-only (`.rmeta`) build
-# of the fixture's own crate from five days ago, as a restored CI cache does.
+# A days-old cache: the checkout's target/ holds an old check-only (`.rmeta`)
+# build of the fixture's own crate, as a restored CI cache does. It is dated
+# 2020: past the 2-day window, yet newer than the 2000 measure.sh backdates its
+# alternative build to (`touch -t` is the same on GNU and BSD userlands).
 # The measurement's builds make a newer build of that unit, but the build it
 # inherited from the cache is no superseded ordinary build of this run: the
 # check passes and the checkout keeps it.
@@ -119,7 +121,7 @@ mkdir -p "$aged/.fingerprint/pool-fixture-3333333333333333" "$aged/deps" ||
   fail "cannot write the aged check-only build's fingerprint under $aged"
 : >"$aged/deps/libpool_fixture-3333333333333333.rmeta" ||
   fail "cannot write the aged check-only build's .rmeta under $aged"
-find "$aged" -exec touch -h -d '5 days ago' {} + || fail "cannot age $aged"
+find "$aged" -exec touch -h -t 202001010000 {} + || fail "cannot age $aged"
 check
 [ "$code" -eq 0 ] || fail "a days-old target dir: expected exit 0, got exit $code: $out"
 [ -f "$aged/deps/libpool_fixture-3333333333333333.rmeta" ] ||
