@@ -20,10 +20,11 @@ Rules:
   them there, never in a test.
 - `measure.sh` fails rather than report a figure it cannot trust: the timed pass
   must remove at least one build and only builds its alternative-profile step
-  created. It builds into and prunes its own snapshot of `target/debug`, never
-  the checkout's `target/`, with every mtime set to now: the pruner keeps a
-  unit's newest build by mtime, so a days-old restored cache's other builds of
-  a unit (a check-only `.rmeta` build, say) would otherwise read as superseded
-  ordinary builds, and the gate's concurrent cargo builds cannot feed the
-  comparison (`measure-test/` holds both cases).
+  created. So that a build already in `target/` can never count, the backlog
+  pass is followed by dating every remaining build now (by its top-level
+  `.fingerprint/`, `build/` and `incremental/` directories, whose mtimes cargo
+  never reads). Without that, a restored CI cache's builds, older than the
+  window, turn superseded as soon as this or a concurrent build writes a newer
+  variant of their unit, and the check fails; `measure-test/` reproduces that
+  case.
 - Nothing may depend on these projects (`type:e2e`).

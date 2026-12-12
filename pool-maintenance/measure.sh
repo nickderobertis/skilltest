@@ -3,7 +3,9 @@
 # the wall clock of one steady-state pass of the declared pool maintenance
 # (`just pool-maintenance`), facing one ordinary run's worth of superseded builds.
 #
-#   (a) one declared pass, untimed, clears any older backlog;
+#   (a) one declared pass, untimed, clears any older backlog, and every build it
+#       leaves is dated now, so no build already present (a restored cache's,
+#       say) can turn superseded and expired during the measurement;
 #   (b) the workspace's test targets are built under an alternative profile (each
 #       of this repository's own crates with line-table debuginfo), giving those
 #       crates new metadata hashes, and exactly the entries that build created are
@@ -14,20 +16,6 @@
 #   (d) one declared pass, timed: the pruner reports its own seconds to
 #       ONEBUDGETSPEC_RESULT. Only this pass is the figure; the backlog pass's
 #       seconds are appended to the detail as separate evidence.
-#
-# Every step works on a target directory this script alone owns: a snapshot of
-# the checkout's `target/debug` in a scratch directory, built into through
-# CARGO_TARGET_DIR and pruned by the declared recipe run there (`just
-# --working-directory`, so the recipe's `target` is the snapshot), with every
-# entry's mtime set to now. That is the steady state the figure is about: a slot
-# its regular passes keep trimmed, where only (b)'s builds are past the window.
-# A restored CI cache is days old and holds several builds of one unit (a
-# check-only `.rmeta` build beside the full one, say); the pruner keeps a unit's
-# newest by mtime, so once (b) or (c) rebuilt one of them the others would
-# count as superseded ordinary builds and fail the check below. Other cargo
-# builds writing to the checkout's `target/` meanwhile (the gate runs this beside
-# them) can neither add nor remove the entries it compares, and it never prunes
-# the checkout's own target dir.
 #
 # It fails unless (d) removed at least one build and every entry it removed is
 # one (b) created. Set POOL_MAINTENANCE_EVIDENCE_DIR to keep the entry lists it
@@ -64,43 +52,20 @@ else
 fi
 
 cd "$(dirname "$0")/.." || fail "cannot change to the repository root above $0" "run it from a complete checkout"
-root="$PWD"
-
-# The target directory this measurement owns, kept apart from the evidence
-# directory (it holds a copy of the build) and always removed.
-own="$(mktemp -d)" || fail "cannot create a scratch target directory" "check that \$TMPDIR (or /tmp) is writable"
-cleanup_own() {
-  rm -rf "$own" || echo "measure.sh: could not remove the scratch target directory $own; delete it by hand" >&2
-}
-if [ -n "${POOL_MAINTENANCE_EVIDENCE_DIR:-}" ]; then
-  trap cleanup_own EXIT
-else
-  trap 'cleanup_own; rm -rf "$work" || echo "measure.sh: could not remove the scratch directory $work; delete it by hand" >&2' EXIT
-fi
-mkdir -p "$own/target" || fail "cannot create $own/target" "check that \$TMPDIR (or /tmp) is writable"
-if [ -d target/debug ]; then
-  cp -a target/debug "$own/target/debug" ||
-    fail "cannot copy target/debug into the scratch target directory $own/target" \
-      "check that every file under target/debug is readable by this user and that \$TMPDIR has room for it, then rerun"
-  find "$own/target" -exec touch -h {} + ||
-    fail "cannot refresh the modification times under the scratch target directory $own/target" \
-      "check that \$TMPDIR is writable by this user, then rerun"
-fi
 
 # Every top-level entry of each `deps/`, `.fingerprint/`, `build/` and
-# `incremental/` directory under the owned target/ (what the pruner may remove),
-# sorted, written to $work/<name>.txt with paths relative to $own. Each directory is listed on its own, so one that
+# `incremental/` directory under target/ (what the pruner may remove), sorted,
+# written to $work/<name>.txt. Each directory is listed on its own, so one that
 # cannot be read stops the measurement instead of reading as empty.
 entries() {
   : >"$work/$1.txt" || fail "cannot write $work/$1.txt" "check that $work is writable"
   : >"$work/$1.unsorted" || fail "cannot write $work/$1.unsorted" "check that $work is writable"
-  (
-    cd "$own" || exit 1
-    find target \( -name deps -o -name .fingerprint -o -name build -o -name incremental \) \
-      -type d -prune -print >"$work/$1.dirs"
-  ) || fail "cannot find target/'s build directories" "check that every directory under target/ is readable by this user"
+  [ -d target ] || return 0
+  find target \( -name deps -o -name .fingerprint -o -name build -o -name incremental \) \
+    -type d -prune -print >"$work/$1.dirs" ||
+    fail "cannot find target/'s build directories" "check that every directory under target/ is readable by this user"
   while IFS= read -r dir; do
-    (cd "$own" && find "$dir" -mindepth 1 -maxdepth 1) >>"$work/$1.unsorted" ||
+    find "$dir" -mindepth 1 -maxdepth 1 >>"$work/$1.unsorted" ||
       fail "cannot list $dir" "check that it is readable by this user (\`chmod u+rx $dir\`), then rerun"
   done <"$work/$1.dirs" || fail "cannot read $work/$1.dirs" "check that $work is readable"
   LC_ALL=C sort "$work/$1.unsorted" >"$work/$1.txt" ||
@@ -114,20 +79,29 @@ only_in() {
 }
 
 # The gate's build of the workspace's test targets (`just coverage` selects the
-# same: the whole workspace), into the owned target dir. Extra arguments go to
-# cargo.
+# same: the whole workspace). Extra arguments go to cargo.
 build_tests() {
-  CARGO_TARGET_DIR="$own/target" cargo test --workspace --no-run --locked --quiet "$@" >/dev/null
-}
-
-# The declared pass (`just pool-maintenance`), run over the owned target dir.
-prune() {
-  just --justfile "$root/justfile" --working-directory "$own" pool-maintenance >/dev/null
+  cargo test --workspace --no-run --locked --quiet "$@" >/dev/null
 }
 
 # (a) Clear any backlog, untimed; its report is kept apart from the figure.
-ONEBUDGETSPEC_RESULT="$work/backlog.json" prune ||
+ONEBUDGETSPEC_RESULT="$work/backlog.json" just pool-maintenance >/dev/null ||
   fail "the untimed backlog pass failed" "run \`just pool-maintenance\` to see why"
+
+# Every build the backlog pass left is now its unit's newest, but one older than
+# the window still turns superseded the moment any build writes a newer variant
+# of its unit — this measurement's own builds, or another build sharing target/
+# meanwhile — and the timed pass would then remove a build (b) did not create.
+# A restored CI cache keeps its entries' original mtimes, so such builds are
+# common there. Refresh each one's date: a build's date is the newest mtime among
+# its entries, so touching its top-level directories (`.fingerprint/`, `build/`,
+# `incremental/`) suffices. Cargo never reads those directories' own mtimes, so
+# no unit goes stale; `deps/` files, whose mtimes cargo compares, are left alone.
+# `xargs -r` runs nothing on an empty list (GNU and BSD alike).
+entries refresh
+sed -n -E '/\/(\.fingerprint|build|incremental)\/[^/]+$/p' "$work/refresh.txt" | tr '\n' '\0' | xargs -0 -r touch -h ||
+  fail "cannot refresh the dates of the builds already under target/" \
+    "check that target/ and every build directory in it are owned by and writable by this user, then rerun"
 
 # (b) The alternative configuration's build, then backdate what it created.
 entries before-alt
@@ -143,12 +117,12 @@ entries after-alt
 only_in after-alt before-alt alt
 [ -s "$work/alt.txt" ] ||
   fail "the alternative-profile build created no new entries under target/" \
-    "check that the per-package \`profile.dev.package.<name>.debug\` override still changes this workspace's crates' metadata hashes"
+    "an interrupted earlier measurement leaves that build fresh: \`cargo clean -p\` this workspace's crates, then rerun"
 # Backdated to 2000-01-01: past the 2-day window and older than every entry
 # already there, so each unit's pre-existing ordinary build stays its newest one.
 # `touch -h -t` is the same on GNU and BSD userlands.
 while IFS= read -r entry; do
-  find "$own/$entry" -exec touch -h -t 200001010000 {} + ||
+  find "$entry" -exec touch -h -t 200001010000 {} + ||
     fail "cannot backdate $entry" "check that target/ is writable by this user, then rerun"
 done <"$work/alt.txt" || fail "cannot read $work/alt.txt" "check that $work is readable"
 
@@ -161,7 +135,7 @@ missing="$(cat "$work/missing.txt")" || fail "cannot read $work/missing.txt" "ch
   "rerun; the measurement needs both builds present before the timed pass"
 
 # (d) The timed pass; the pruner reports its own seconds to ONEBUDGETSPEC_RESULT.
-prune || fail "the timed pass failed" "run \`just pool-maintenance\` to see why"
+just pool-maintenance >/dev/null || fail "the timed pass failed" "run \`just pool-maintenance\` to see why"
 entries after-timed
 only_in before-timed after-timed removed
 [ -s "$work/removed.txt" ] ||

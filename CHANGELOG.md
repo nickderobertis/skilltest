@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.16.1](https://github.com/nickderobertis/skilltest/compare/v0.16.0...v0.16.1) - 2026-12-12
+
+### Bug Fixes
+
+- *(deps)* target oneharness 0.38.2 across the installer, recipe and both SDKs ([#135](https://github.com/nickderobertis/skilltest/pull/135))
+
 ## [0.16.0](https://github.com/nickderobertis/skilltest/compare/v0.15.0...v0.16.0) - 2026-12-09
 
 ### Features
