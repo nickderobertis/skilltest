@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.17.0](https://github.com/nickderobertis/skilltest/compare/v0.16.1...v0.17.0) - 2026-12-12
+
+### Features
+
+- *(oneharness)* accept the oneharness release that refuses a domain read from outside the domain ([#133](https://github.com/nickderobertis/skilltest/pull/133))
+
 ## [0.16.1](https://github.com/nickderobertis/skilltest/compare/v0.16.0...v0.16.1) - 2026-12-12
 
 ### Bug Fixes
