@@ -21,6 +21,9 @@ Rules:
 - `measure.sh` fails rather than report a figure it cannot trust: the timed pass
   must remove at least one build and only builds its alternative-profile step
   created. It builds into and prunes its own snapshot of `target/debug`, never
-  the checkout's `target/`, so the cargo builds the gate runs beside it cannot
-  feed that comparison (`measure-test/` holds the case).
+  the checkout's `target/`, with every mtime set to now: the pruner keeps a
+  unit's newest build by mtime, so a days-old restored cache's other builds of
+  a unit (a check-only `.rmeta` build, say) would otherwise read as superseded
+  ordinary builds, and the gate's concurrent cargo builds cannot feed the
+  comparison (`measure-test/` holds both cases).
 - Nothing may depend on these projects (`type:e2e`).

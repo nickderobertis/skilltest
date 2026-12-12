@@ -18,7 +18,13 @@
 # Every step works on a target directory this script alone owns: a snapshot of
 # the checkout's `target/debug` in a scratch directory, built into through
 # CARGO_TARGET_DIR and pruned by the declared recipe run there (`just
-# --working-directory`, so the recipe's `target` is the snapshot). Other cargo
+# --working-directory`, so the recipe's `target` is the snapshot), with every
+# entry's mtime set to now. That is the steady state the figure is about: a slot
+# its regular passes keep trimmed, where only (b)'s builds are past the window.
+# A restored CI cache is days old and holds several builds of one unit (a
+# check-only `.rmeta` build beside the full one, say); the pruner keeps a unit's
+# newest by mtime, so once (b) or (c) rebuilt one of them the others would
+# count as superseded ordinary builds and fail the check below. Other cargo
 # builds writing to the checkout's `target/` meanwhile (the gate runs this beside
 # them) can neither add nor remove the entries it compares, and it never prunes
 # the checkout's own target dir.
@@ -76,6 +82,9 @@ if [ -d target/debug ]; then
   cp -a target/debug "$own/target/debug" ||
     fail "cannot copy target/debug into the scratch target directory $own/target" \
       "check that every file under target/debug is readable by this user and that \$TMPDIR has room for it, then rerun"
+  find "$own/target" -exec touch -h {} + ||
+    fail "cannot refresh the modification times under the scratch target directory $own/target" \
+      "check that \$TMPDIR is writable by this user, then rerun"
 fi
 
 # Every top-level entry of each `deps/`, `.fingerprint/`, `build/` and

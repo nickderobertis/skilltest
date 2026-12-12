@@ -6,8 +6,10 @@
 # builds the workspace or prunes this checkout's target dir.
 #
 # The fixture is a one-crate cargo workspace carrying the committed justfile,
-# `.cargo/config.toml`, rust-toolchain.toml, measure.sh and budgets.yaml. Five cases: the real pruner
-# passes the budget and reports builds removed; a concurrent build writing to
+# `.cargo/config.toml`, rust-toolchain.toml, measure.sh and budgets.yaml. Six cases: the real pruner
+# passes the budget and reports builds removed; a days-old target dir (a restored
+# CI cache) holding another build of a unit the gate rebuilds neither fails it
+# nor loses that build; a concurrent build writing to
 # the checkout's target/ during the measurement neither fails it nor loses a
 # build to it; a failing pruner, a pruner that removes nothing, and a build
 # directory measure.sh cannot read each fail the check with measure.sh's own
@@ -104,6 +106,25 @@ removed="$(sed -n 's/.*builds removed: \([0-9][0-9]*\).*/\1/p' <<<"$out")" ||
 [ -n "$removed" ] && [ "$removed" -gt 0 ] || fail "the timed pass's detail reports no builds removed: $out"
 [[ "$out" == *"untimed backlog pass seconds (not in the figure): "* ]] ||
   fail "the detail does not report the untimed backlog pass apart from the figure: $out"
+
+# A days-old cache: the checkout's target/ holds a check-only (`.rmeta`) build
+# of the fixture's own crate from five days ago, as a restored CI cache does.
+# The measurement's builds make a newer build of that unit, but the build it
+# inherited from the cache is no superseded ordinary build of this run: the
+# check passes and the checkout keeps it.
+aged="$repo/target/debug"
+mkdir -p "$aged/.fingerprint/pool-fixture-3333333333333333" "$aged/deps" ||
+  fail "cannot create the aged check-only build under $aged"
+: >"$aged/.fingerprint/pool-fixture-3333333333333333/lib-pool_fixture" ||
+  fail "cannot write the aged check-only build's fingerprint under $aged"
+: >"$aged/deps/libpool_fixture-3333333333333333.rmeta" ||
+  fail "cannot write the aged check-only build's .rmeta under $aged"
+find "$aged" -exec touch -h -d '5 days ago' {} + || fail "cannot age $aged"
+check
+[ "$code" -eq 0 ] || fail "a days-old target dir: expected exit 0, got exit $code: $out"
+[ -f "$aged/deps/libpool_fixture-3333333333333333.rmeta" ] ||
+  fail "a days-old target dir: the measurement pruned the checkout's own build"
+rm -rf "$repo/target" || fail "cannot remove the days-old case's $repo/target"
 
 # A concurrent build: the checkout's target/ holds an old build of a unit, and a
 # cargo build running beside the measurement (as the gate runs it) writes a newer
