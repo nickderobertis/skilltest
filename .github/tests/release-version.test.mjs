@@ -95,7 +95,7 @@ function releasedCopy(t) {
       encoding: "utf8",
       env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, ...env },
     });
-  return { dir, git, version, change, prepare };
+  return { dir, bin, git, version, change, prepare };
 }
 
 /** @param {string} version @param {"minor" | "patch"} part */
@@ -423,6 +423,88 @@ test("a release-worthy change to a published SDK or plugin alone starts the same
   );
 });
 
+// release-plz reads the crate's fix alone; the SDK's feature raises the whole window to a minor.
+test("a crate fix beside an SDK feature releases at the minor, in the one pull request release-plz opens", (t) => {
+  const copy = releasedCopy(t);
+  copy.change("fix(core): a crate fix (#5)");
+  copy.change("feat(sdk): an SDK feature (#6)", "sdks/typescript/src/index.ts");
+  const next = bumped(copy.version, "minor");
+
+  const result = copy.prepare();
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(
+    result.stdout,
+    `prepare-release-version: every manifest moved from ${copy.version} to ${next}, the level a published SDK or plugin change raised release-plz's ${bumped(copy.version, "patch")} to\n`,
+  );
+  for (const [where, version] of Object.entries(versions(copy.dir)))
+    assert.equal(version, next, where);
+  assert.equal(
+    readFileSync(join(copy.dir, "target/release-proposal"), "utf8"),
+    `release-plz ${next}\n`,
+  );
+  const changelog = readFileSync(join(copy.dir, "CHANGELOG.md"), "utf8");
+  const repo = "https://github.com/nickderobertis/skilltest";
+  assert.ok(
+    changelog.startsWith(
+      `# Changelog\n\n## [${next}](${repo}/compare/v${copy.version}...v${next}) - `,
+    ),
+    changelog.slice(0, 200),
+  );
+  assert.ok(
+    changelog.includes(
+      `\n### Bug Fixes\n\n- *(core)* a crate fix ([#5](${repo}/pull/5))\n\n### Features\n\n- *(sdk)* an SDK feature ([#6](${repo}/pull/6))\n\n## [${copy.version}]`,
+    ),
+    changelog.slice(0, 600),
+  );
+  // What `release-plz release-pr` re-derives over this tree: the crates at the minor the
+  // workspace carries, which it opens its pull request for, and nothing more to move.
+  const before = copy.git("diff");
+  const rederived = spawnSync(releasePlz, ["update", "--config", "target/release-plz.toml"], {
+    cwd: copy.dir,
+    encoding: "utf8",
+  });
+  assert.equal(rederived.status, 0, rederived.stderr);
+  assert.match(rederived.stdout, new RegExp(`\`skilltest-cli\`: ${copy.version} -> ${next}`));
+  assert.equal(copy.git("diff"), before);
+  // So `just release-pr` opens no second pull request beside it.
+  const gh = join(copy.dir, "gh-bin");
+  const calls = join(copy.dir, "gh-calls");
+  mkdirSync(gh);
+  writeFileSync(
+    join(gh, "gh"),
+    `#!/bin/sh\n[ "$1 $2" = "pr list" ] && exit 0\necho "$*" >>"${calls}"\n`,
+    { mode: 0o755 },
+  );
+  const opened = spawnSync("just", ["release-pr"], {
+    cwd: copy.dir,
+    encoding: "utf8",
+    env: { ...process.env, PATH: `${gh}:${process.env.PATH}` },
+  });
+  assert.equal(opened.status, 0, opened.stderr);
+  assert.equal(opened.stdout, "open-release-pr: no release for this script to open\n");
+  assert.equal(existsSync(calls), false, "it called gh to open or close a pull request");
+});
+
+test("a crate feature beside an SDK fix keeps release-plz's minor version", (t) => {
+  const copy = releasedCopy(t);
+  copy.change("feat(core): a crate feature");
+  copy.change("fix(sdk): an SDK fix", "sdks/typescript/src/index.ts");
+  const next = bumped(copy.version, "minor");
+
+  const result = copy.prepare();
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(
+    result.stdout,
+    `prepare-release-version: every manifest moved from ${copy.version} to ${next}\n`,
+  );
+  for (const [where, version] of Object.entries(versions(copy.dir, false)))
+    assert.equal(version, next, where);
+  assert.equal(
+    readFileSync(join(copy.dir, "target/release-proposal"), "utf8"),
+    `release-plz ${next}\n`,
+  );
+});
+
 test("a feature or a breaking change in a plugin alone bumps the minor version", (t) => {
   for (const subject of [
     "feat(vitest): a new helper",
@@ -531,6 +613,29 @@ test("a failed step names itself and moves nothing it has not finished", (t) => 
   assert.match(uninstalled.stderr, /neither an https:\/\/ nor a file:\/\/\/ URL/);
   assert.equal(uninstalled.stdout, "");
 
+  // A version the pre-1.0 policy never proposes has no level to weigh against Nx's.
+  const major = join(copy.dir, "major-release-plz");
+  writeFileSync(
+    major,
+    // `-i.bak`: BSD sed (macOS) reads a bare `-i`'s next argument as the backup suffix.
+    '#!/bin/sh\nsed -i.bak \'s/^version = "[^"]*"$/version = "1.0.0"/\' Cargo.toml && rm Cargo.toml.bak\n',
+    {
+      mode: 0o755,
+    },
+  );
+  const unweighed = spawnSync("bash", ["scripts/prepare-release-version.sh"], {
+    cwd: copy.dir,
+    encoding: "utf8",
+    env: { ...process.env, RELEASE_PLZ: major },
+  });
+  assert.equal(unweighed.status, 1, unweighed.stdout);
+  assert.match(
+    unweighed.stderr,
+    /release-plz proposed 1\.0\.0 after \d+\.\d+\.\d+, neither the next minor nor the next patch; check release-plz\.toml/,
+  );
+  copy.git("checkout", "--", ".");
+  rmSync(major);
+
   // A tree an earlier preparation left bumped would be read as the baseline.
   writeFileSync(join(copy.dir, "README.md"), "edited\n");
   const dirty = copy.prepare();
@@ -555,7 +660,7 @@ test("a failed step names itself and moves nothing it has not finished", (t) => 
   mkdirSync(bin);
   writeFileSync(join(bin, "uv"), "#!/bin/sh\necho 'uv: no network' >&2\nexit 1\n");
   chmodSync(join(bin, "uv"), 0o755);
-  const refused = copy.prepare({ PATH: `${bin}:${process.env.PATH}` });
+  const refused = copy.prepare({ PATH: `${bin}:${copy.bin}:${process.env.PATH}` });
   assert.equal(refused.status, 1);
   assert.match(refused.stderr, /refresh uv\.lock failed/);
   assert.match(refused.stderr, /set-version\.sh could not move every manifest to /);

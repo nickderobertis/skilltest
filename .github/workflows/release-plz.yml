@@ -124,8 +124,8 @@ jobs:
         run: just bootstrap-node
       # release-plz writes the Cargo manifests and CHANGELOG.md only; this moves every other
       # manifest and lockfile to the version it proposes, and release-plz.toml's `allow_dirty`
-      # carries them into the pull request the next step opens. When release-plz proposes
-      # nothing and a commit affects a published SDK or plugin, it proposes the version itself.
+      # carries them into the pull request the next step opens. A commit that affects a published
+      # SDK or plugin raises the version to its own level, and proposes it when release-plz did not.
       - name: Move every manifest to the next release's version
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.guard.outputs.enabled == 'true'
         run: just release-version
