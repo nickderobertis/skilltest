@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.17.1](https://github.com/nickderobertis/skilltest/compare/v0.17.0...v0.17.1) - 2026-12-13
+
+### Bug Fixes
+
+- *(deps)* accept oneharness-cli 0.40, whose command-line contract is unchanged ([#142](https://github.com/nickderobertis/skilltest/pull/142))
+
 ## [0.17.0](https://github.com/nickderobertis/skilltest/compare/v0.16.1...v0.17.0) - 2026-12-12
 
 ### Features
