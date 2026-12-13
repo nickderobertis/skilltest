@@ -549,7 +549,7 @@ impl Provider for CommandProvider {
 }
 
 /// The default [`Provider`]: runs each prompt on a harness through the
-/// `oneharness` CLI (targets **v0.39.0**, the line both SDKs bundle and
+/// `oneharness` CLI (targets **v0.40.0**, the line both SDKs bundle and
 /// `scripts/install-oneharness.sh` installs).
 ///
 /// Two things about that line shape the argv below. `oneharness run` prints a
