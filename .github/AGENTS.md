@@ -32,8 +32,8 @@ not restructure them by hand: re-run the composer and keep only the local
 edits — the `setup-uv` step in each Nx and release job, the screenshot-renderer
 step in `lint`, `lint`'s visual-docs step handing its preview off
 (`pages-artifact`) in place of the composed `visual-docs-pages` deploy and its
-`contents: write`/`pages: read` grants, the `llmlint: ignore` markers, `release-plz.yml`'s `just
-release-version` and `just release-pr` steps with the tools and workspace
+`contents: write`/`pages: read` grants, the `llmlint: ignore` markers, `release-plz.yml`'s
+`github-usage` step, its `just release-version` and `just release-pr` steps with the tools and workspace
 install they need, and `release.yml`'s `UV_PUBLISH_TOKEN`. `actionlint.yaml` ignores the two
 findings actionlint reports on the composed workflows' background steps,
 nothing else.

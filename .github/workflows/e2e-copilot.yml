@@ -43,6 +43,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
+      # No test here: it would spend the account's token on a real runner on every run. Recording is
+      # proved by onevcs's actions/github-usage/test/action.test.mjs at this release, and adoption by
+      # the run-once execution of the action's entry points quoted in the dispatch report.
+      - uses: nickderobertis/onevcs/actions/github-usage@v0.76.1
+
       - uses: actions/checkout@v4
 
       - name: Verify the required secrets are present
