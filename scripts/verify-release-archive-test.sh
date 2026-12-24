@@ -67,25 +67,28 @@ EOF
   (cd "$dir" && checksum "$asset") || fail "could not checksum $asset; check that sha256sum or shasum is on PATH"
 }
 
-# Runs the verifier, on $verify_path instead of PATH when a case sets it.
-verify_path=""
+# Runs the verifier on $verify_path, a PATH of only the tools it may use.
 verify() {
   : >"$work/out" || fail "could not write $work/out to capture the verifier's output; check that $work is writable and has space"
-  PATH="${verify_path:-$PATH}" "$BASH" scripts/verify-release-archive.sh "$@" >"$work/out" 2>&1
+  PATH="$verify_path" "$BASH" scripts/verify-release-archive.sh "$@" >"$work/out" 2>&1
 }
 
-# Prints a directory of links to the verifier's tools minus those named, for a
-# case that needs one missing.
+# Prints a directory of links to the verifier's tools minus those named. None is
+# unzip, which the hosted Windows runner lacks.
 tools_without() {
   local dir tool found
   dir="$(mktemp -d "$work/path.XXXXXX")" || fail "could not create a tool directory under $work; check that it is writable"
-  for tool in tr rm mkdir cat sed unzip tar gzip sha256sum shasum; do
+  for tool in tr rm mkdir cat sed python3 tar gzip sha256sum shasum; do
     case " $* " in *" $tool "*) continue ;; esac
     found="$(type -P "$tool")" || continue
+    case "$found" in /*) ;; *) found="$PWD/$found" ;; esac # a PATH entry may be relative
     ln -s "$found" "$dir/$tool" || fail "could not link $tool into $dir; check that $work is writable"
   done
   printf '%s\n' "$dir"
 }
+
+all_tools="$(tools_without)"
+verify_path="$all_tools"
 
 # $1 = what is wrong, $2 = what the verifier must say, rest = its arguments.
 expect_red() {
@@ -96,13 +99,42 @@ expect_red() {
     fail "the verifier refused an archive where $what, but not for that reason (expected it to say '$says'); fix the branch of scripts/verify-release-archive.sh that now reports it, or this case if it no longer produces that fault"
 }
 
+# $1 = what is wrong, $2 = what the verifier must say of the x86_64 Windows .zip
+# in $work, whether or not it would go on to run the binary.
+expect_zip_red() {
+  local mode
+  for mode in "" --contents-only; do
+    expect_red "$1${mode:+ ($mode)}" "$2" "$work/x86_64-pc-windows-msvc" x86_64-pc-windows-msvc skilltest.exe 1.2.3 ${mode:+"$mode"}
+  done
+}
+
+# Repacks that .zip with the members given as <name>=<octal unix mode>, each
+# holding a stand-in that reports 1.2.3, so only the listing or the mode is wrong.
+repack_zip() {
+  python3 - "$work/x86_64-pc-windows-msvc/skilltest-x86_64-pc-windows-msvc.zip" "$@" <<'PY' || fail "could not repack the stand-in zip with $*; check that python3 is on PATH and $work is writable"
+import sys, zipfile
+with zipfile.ZipFile(sys.argv[1], "w") as z:
+    for member in sys.argv[2:]:
+        name, mode = member.split("=")
+        info = zipfile.ZipInfo(name)
+        info.create_system = 3
+        info.external_attr = int(mode, 8) << 16
+        z.writestr(info, "#!/bin/sh\necho skilltest 1.2.3\n")
+PY
+  (cd "$work/x86_64-pc-windows-msvc" && checksum skilltest-x86_64-pc-windows-msvc.zip) ||
+    fail "could not re-checksum the stand-in zip; check that sha256sum or shasum is on PATH"
+}
+
 pack x86_64-unknown-linux-gnu skilltest 1.2.3
 verify "$work/x86_64-unknown-linux-gnu" x86_64-unknown-linux-gnu skilltest 1.2.3 ||
   fail "the verifier refused a good .tar.gz; fix the check in scripts/verify-release-archive.sh named below, or this test's pack() if release.yml's archive shape changed"
 
 for target in x86_64-pc-windows-msvc aarch64-pc-windows-msvc; do
   pack "$target" skilltest.exe 1.2.3
-  verify "$work/$target" "$target" skilltest.exe 1.2.3 || fail "the verifier refused a good $target .zip; fix the check in scripts/verify-release-archive.sh named below, or this test's pack() if release.yml's archive shape changed"
+  for mode in "" --contents-only; do
+    verify "$work/$target" "$target" skilltest.exe 1.2.3 ${mode:+"$mode"} ||
+      fail "the verifier refused a good $target .zip${mode:+ with $mode}; fix the check in scripts/verify-release-archive.sh named below, or this test's pack() if release.yml's archive shape changed"
+  done
 done
 
 expect_red "the binary is from another release" "reports 'skilltest 1.2.3', not 'skilltest 1.2.2'" \
@@ -111,8 +143,7 @@ expect_red "the binary is from another release" "reports 'skilltest 1.2.3', not 
 pack x86_64-pc-windows-msvc skilltest.exe 1.2.3
 printf 'tampered' >>"$work/x86_64-pc-windows-msvc/skilltest-x86_64-pc-windows-msvc.zip" ||
   fail "could not tamper with the stand-in zip; check that $work is writable"
-expect_red "the archive does not match its checksum" "checksum mismatch for skilltest-x86_64-pc-windows-msvc.zip" \
-  "$work/x86_64-pc-windows-msvc" x86_64-pc-windows-msvc skilltest.exe 1.2.3
+expect_zip_red "the archive does not match its checksum" "checksum mismatch for skilltest-x86_64-pc-windows-msvc.zip"
 
 pack aarch64-pc-windows-msvc skilltest 1.2.3
 {
@@ -122,16 +153,24 @@ pack aarch64-pc-windows-msvc skilltest 1.2.3
 expect_red "the Windows archive is not a zip" "could not list skilltest-aarch64-pc-windows-msvc.zip" \
   "$work/aarch64-pc-windows-msvc" aarch64-pc-windows-msvc skilltest.exe 1.2.3
 
-pack x86_64-pc-windows-msvc skilltest.exe 1.2.3
-python3 - "$work/x86_64-pc-windows-msvc/skilltest-x86_64-pc-windows-msvc.zip" <<'EOF' || fail "could not rewrite the stand-in zip; check that python3 is on PATH and $work is writable"
-import sys, zipfile
-with zipfile.ZipFile(sys.argv[1], "w") as z:
-    z.writestr("skilltest", "#!/bin/sh\n")
-EOF
-(cd "$work/x86_64-pc-windows-msvc" && checksum skilltest-x86_64-pc-windows-msvc.zip) ||
-  fail "could not re-checksum the stand-in zip; check that sha256sum or shasum is on PATH"
-expect_red "the Windows archive holds its binary without .exe" "holds skilltest rather than only skilltest.exe at its root" \
-  "$work/x86_64-pc-windows-msvc" x86_64-pc-windows-msvc skilltest.exe 1.2.3
+# The Windows .zip holds its binary and nothing else, at its root.
+repack_zip skilltest=100755
+expect_zip_red "the Windows archive holds its binary without .exe" "holds skilltest rather than only skilltest.exe at its root"
+repack_zip skilltest.exe=100755 README.md=100644
+expect_zip_red "the Windows archive holds a second file" "holds skilltest.exe README.md rather than only skilltest.exe"
+repack_zip bin/skilltest.exe=100755
+expect_zip_red "the Windows archive holds its binary in a directory" "holds bin/skilltest.exe rather than only skilltest.exe"
+repack_zip skilltest.exe=100755 ../escaped=100644
+expect_zip_red "the archive carries an entry that escapes its root" "holds skilltest.exe ../escaped rather than only skilltest.exe"
+[ ! -e "$work/x86_64-pc-windows-msvc/escaped" ] || fail "the verifier extracted an escaping entry before refusing it; list the archive before extracting it"
+repack_zip $'skilltest.exe\n=100755'
+expect_zip_red "the binary's name ends in a line break" "holds skilltest.exe\\n rather than only skilltest.exe"
+
+# A root skilltest.exe that is a symlink, a directory by its mode, or a named pipe.
+for mode in 120777 040755 010644; do
+  repack_zip "skilltest.exe=$mode"
+  expect_zip_red "skilltest.exe has the unix mode $mode" "skilltest-x86_64-pc-windows-msvc.zip's skilltest.exe is not a regular file"
+done
 
 rm "$work/x86_64-unknown-linux-gnu/skilltest-x86_64-unknown-linux-gnu.tar.gz.sha256" ||
   fail "could not remove the stand-in checksum; check that $work is writable"
@@ -176,19 +215,6 @@ grep -Fq 'binary not executed' "$work/out" || fail "contents-only verification c
 expect_red "the binary name escapes the archive" "bin '../skilltest' is neither skilltest nor skilltest.exe" \
   "$work/x86_64-unknown-linux-gnu" x86_64-unknown-linux-gnu ../skilltest 1.2.3
 
-pack x86_64-pc-windows-msvc skilltest.exe 1.2.3
-python3 - "$work/x86_64-pc-windows-msvc/skilltest-x86_64-pc-windows-msvc.zip" <<'PY' || fail "could not rewrite the stand-in zip; check that python3 is on PATH and $work is writable"
-import sys, zipfile
-with zipfile.ZipFile(sys.argv[1], "w") as z:
-    z.writestr("skilltest.exe", "#!/bin/sh\n")
-    z.writestr("../escaped", "x")
-PY
-(cd "$work/x86_64-pc-windows-msvc" && checksum skilltest-x86_64-pc-windows-msvc.zip) ||
-  fail "could not re-checksum the stand-in zip; check that sha256sum or shasum is on PATH"
-expect_red "the archive carries an entry that escapes its root" "holds skilltest.exe ../escaped rather than only skilltest.exe" \
-  "$work/x86_64-pc-windows-msvc" x86_64-pc-windows-msvc skilltest.exe 1.2.3
-[ ! -e "$work/x86_64-pc-windows-msvc/escaped" ] || fail "the verifier extracted an escaping entry before refusing it; list the archive before extracting it"
-
 pack x86_64-unknown-linux-gnu skilltest 1.2.3
 { printf 'not a gzip stream' >"$work/x86_64-unknown-linux-gnu/skilltest-x86_64-unknown-linux-gnu.tar.gz" &&
   (cd "$work/x86_64-unknown-linux-gnu" && checksum skilltest-x86_64-unknown-linux-gnu.tar.gz); } ||
@@ -223,10 +249,10 @@ expect_red "no checksum tool is on PATH" "shasum could not hash $work/x86_64-unk
   "$work/x86_64-unknown-linux-gnu" x86_64-unknown-linux-gnu skilltest 1.2.3
 
 pack x86_64-pc-windows-msvc skilltest.exe 1.2.3
-verify_path="$(tools_without unzip)"
-expect_red "unzip is not on PATH" "unzip is not on PATH, so skilltest-x86_64-pc-windows-msvc.zip cannot be opened" \
+verify_path="$(tools_without python3)"
+expect_red "python3 is not on PATH" "python3 is not on PATH, so skilltest-x86_64-pc-windows-msvc.zip cannot be opened" \
   "$work/x86_64-pc-windows-msvc" x86_64-pc-windows-msvc skilltest.exe 1.2.3
-verify_path=""
+verify_path="$all_tools"
 
 python3 - "$work/x86_64-pc-windows-msvc/skilltest-x86_64-pc-windows-msvc.zip" <<'PY' || fail "could not corrupt the stand-in zip; check that python3 is on PATH and $work is writable"
 import sys, zipfile
@@ -239,8 +265,8 @@ open(sys.argv[1], "wb").write(bytes(data))
 PY
 (cd "$work/x86_64-pc-windows-msvc" && checksum skilltest-x86_64-pc-windows-msvc.zip) ||
   fail "could not re-checksum the stand-in zip; check that sha256sum or shasum is on PATH"
-expect_red "the zip lists cleanly but its member is corrupt" "could not extract skilltest-x86_64-pc-windows-msvc.zip" \
-  "$work/x86_64-pc-windows-msvc" x86_64-pc-windows-msvc skilltest.exe 1.2.3
+expect_zip_red "the zip lists cleanly but its member is corrupt" "could not extract skilltest-x86_64-pc-windows-msvc.zip"
+grep -Fq "Bad CRC-32" "$work/out" || fail "the verifier did not say what is wrong with the corrupt member; let zip_archive's reason through"
 
 pack x86_64-unknown-linux-gnu skilltest 1.2.3
 python3 - "$work/x86_64-unknown-linux-gnu/skilltest-x86_64-unknown-linux-gnu.tar.gz" <<'PY' || fail "could not write the stand-in hard-link tarball; check that python3 is on PATH and $work is writable"

@@ -84,12 +84,40 @@ for name in "${checksums[@]}"; do
     err "$name does not hold the one line '$actual  $asset'; restage it with scripts/stage-and-verify-release-product.py"
 done
 
+# python3 opens the .zip because no unzip is on every release runner.
+#   list                print each member's name, escaped so one name is one line
+#   extract <bin> <to>  write that member to <to>, checking its CRC
+# zipfile would write a symlink or device entry as an ordinary file, so extract
+# writes nothing for one and the regular-file check below refuses it.
+zip_archive() { # <archive> list | <archive> extract <bin> <to>
+  python3 -I - "$@" <<'PY'
+import os, shutil, stat, sys, zipfile
+
+archive, action, *rest = sys.argv[1:]
+sys.stdout.reconfigure(newline="\n")
+try:
+    with zipfile.ZipFile(archive) as packed:
+        if action == "list":
+            for entry in packed.infolist():
+                print(ascii(entry.orig_filename)[1:-1])
+        else:
+            name, to = rest
+            entry = packed.getinfo(name)
+            if stat.S_IFMT(entry.external_attr >> 16) in (0, stat.S_IFREG):
+                with packed.open(entry) as member, open(to, "wb") as out:
+                    shutil.copyfileobj(member, out)
+                os.chmod(to, 0o755)
+except Exception as error:  # zipfile raises many unrelated types on a malformed archive
+    sys.exit(f"{type(error).__name__}: {error}")
+PY
+}
+
 # The archive must hold exactly the binary at its root, checked from its
 # listing before anything is written, so no entry can land outside $out.
 case "$asset" in
   *.zip)
-    command -v unzip >/dev/null 2>&1 || err "unzip is not on PATH, so $asset cannot be opened; install unzip (Git for Windows' bash ships it) and rerun"
-    members="$(unzip -Z1 "$dir/$asset" 2>&1)" || err "could not list $asset ($members); download it and open it by hand"
+    command -v python3 >/dev/null 2>&1 || err "python3 is not on PATH, so $asset cannot be opened; install Python 3 and rerun"
+    members="$(zip_archive "$dir/$asset" list)" || err "could not list $asset (reason above); download it and open it by hand"
     ;;
   *) members="$(tar -tzf "$dir/$asset" 2>&1)" || err "could not list $asset ($members); download it and open it by hand" ;;
 esac
@@ -99,7 +127,7 @@ esac
 out="$dir/extracted"
 { rm -rf "$out" && mkdir -p "$out"; } || err "could not prepare $out to extract into; check that $dir is writable"
 case "$asset" in
-  *.zip) unzip -q "$dir/$asset" -d "$out" || err "could not extract $asset; download it and open it by hand" ;;
+  *.zip) zip_archive "$dir/$asset" extract "$bin" "$out/$bin" || err "could not extract $asset (reason above); download it and open it by hand" ;;
   *) tar -xzf "$dir/$asset" -C "$out" || err "could not extract $asset; download it and open it by hand" ;;
 esac
 { [ -f "$out/$bin" ] && [ ! -L "$out/$bin" ]; } ||
