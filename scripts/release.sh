@@ -54,9 +54,11 @@ bash scripts/check-release-identity.sh "$tag" "$version" "$head" "$tagged" ||
 repository="${GITHUB_REPOSITORY:-nickderobertis/skilltest}"
 [[ "$repository" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] ||
   fail "GITHUB_REPOSITORY is '$repository', not OWNER/NAME" "unset it or name this repository" 2
-attempts="${SKILLTEST_REGISTRY_ATTEMPTS:-10}" interval="${SKILLTEST_REGISTRY_INTERVAL:-30}"
+# npm has taken over 7 minutes to serve a published package; these defaults wait
+# 14.5, which still fits release.yml's 30-minute jobs.
+attempts="${SKILLTEST_REGISTRY_ATTEMPTS:-30}" interval="${SKILLTEST_REGISTRY_INTERVAL:-30}"
 [[ "$attempts" =~ ^[1-9][0-9]*$ && "$interval" =~ ^[0-9]+$ ]] ||
-  fail "SKILLTEST_REGISTRY_ATTEMPTS must be a positive and SKILLTEST_REGISTRY_INTERVAL a non-negative whole number" "unset them to use the defaults (10 attempts, 30 s apart)" 2
+  fail "SKILLTEST_REGISTRY_ATTEMPTS must be a positive and SKILLTEST_REGISTRY_INTERVAL a non-negative whole number" "unset them to use the defaults (30 attempts, 30 s apart)" 2
 
 # "<job>\t<target>\t<bin>\t<wheel_tag>\t<npm_package>" per declared platform.
 platforms="$(python3 -c '

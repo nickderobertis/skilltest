@@ -85,7 +85,10 @@ EOF
 
 # The tools on PATH. $SERVED lists what the registries and the forge serve
 # (crates, npm, pypi, release); a crate is also served once `cargo publish`
-# ran for it, unless NEVER_INDEXED is set. Each fails loudly (exit 70) when it cannot record.
+# ran for it, unless NEVER_INDEXED is set. With NPM_SERVED_AT, npm serves only
+# once the script has asked `sleep` for that many seconds in all ("never": not
+# at all); sleep adds each request to $WAITED and returns at once. Each fails
+# loudly (exit 70) when it cannot record.
 mkdir -p "$work/bin" || fail "could not create $work/bin; check that $work is writable"
 cat >"$work/bin/tool" <<'EOF' || fail "could not write the tool double; check that $work is writable"
 #!/usr/bin/env bash
@@ -107,8 +110,16 @@ case "$name ${1:-}" in
     record "$@"
     serves pypi
     ;;
+  "sleep "*)
+    waited="$(cat "$WAITED")" && echo "$((waited + $1))" >"$WAITED" || exit 70
+    ;;
   "npm view")
-    serves npm || exit 1
+    if [ -n "${NPM_SERVED_AT:-}" ]; then
+      waited="$(cat "$WAITED")" || exit 70
+      [ "$NPM_SERVED_AT" != never ] && [ "$waited" -ge "$NPM_SERVED_AT" ] || exit 1
+    else
+      serves npm || exit 1
+    fi
     echo "${2##*@}"
     ;;
   "npm init") ;;
@@ -150,7 +161,7 @@ case "$name ${1:-}" in
 esac
 EOF
 chmod +x "$work/bin/tool" || fail "could not make the tool double executable; check that $work is writable"
-for name in rustc uv npm curl cargo bun bunx gh node python just; do
+for name in rustc uv npm curl cargo bun bunx gh node python just sleep; do
   ln -s tool "$work/bin/$name" || fail "could not link the $name double; check that $work is writable"
 done
 real_uv="$(command -v uv)" || fail "uv is not on PATH; run just bootstrap"
@@ -174,18 +185,21 @@ linux=x86_64-unknown-linux-gnu
 
 # release <host target> <served...> -- <release.sh args...>, with extra
 # environment from $extra_env. Captures output in $work/out and calls in $calls.
+# $bound sets the registry settings, or unsets them for the cases that hold their
+# defaults.
+bound=(SKILLTEST_REGISTRY_ATTEMPTS=2 SKILLTEST_REGISTRY_INTERVAL=0)
 extra_env=()
 release() {
   local host="$1"
   shift
-  { : >"$calls" && : >"$served"; } || fail "could not reset the call log; check that $work is writable"
+  { : >"$calls" && : >"$served" && echo 0 >"$work/waited"; } || fail "could not reset the call log; check that $work is writable"
   while [ "$1" != -- ]; do
     echo "$1" >>"$served" || fail "could not write $served; check that $work is writable"
     shift
   done
   shift
-  (cd "$repo" && env PATH="$work/bin:$PATH" CALLS="$calls" SERVED="$served" HOST_TARGET="$host" \
-    REAL_UV="$real_uv" WHEELS="$wheels" SKILLTEST_REGISTRY_ATTEMPTS=2 SKILLTEST_REGISTRY_INTERVAL=0 \
+  (cd "$repo" && env "${bound[@]}" PATH="$work/bin:$PATH" CALLS="$calls" SERVED="$served" WAITED="$work/waited" HOST_TARGET="$host" \
+    REAL_UV="$real_uv" WHEELS="$wheels" \
     GH_TOKEN=forge-credential NODE_AUTH_TOKEN=npm-credential UV_PUBLISH_TOKEN=pypi-credential \
     CARGO_REGISTRY_TOKEN=crates-credential ${extra_env[@]+"${extra_env[@]}"} \
     bash scripts/release.sh "$@") >"$work/out" 2>&1
@@ -318,6 +332,20 @@ grep -Eq "^python.exe sdks/python/scripts/verify_bundled.py $version " "$calls" 
 extra_env=()
 refuses "a Release that never serves the archive" 1 "is not served after 2 attempts 0s apart" "$linux" npm pypi -- build-linux verify --tag "$tag"
 refuses "verifying on a host the job does not build for" 2 "builds no target this host (aarch64-apple-darwin) can run" aarch64-apple-darwin release npm pypi -- build-linux verify --tag "$tag"
+
+# With the registry settings unset, a package npm first serves 14 minutes into
+# the wait passes, and one it never serves fails naming it before release.yml's
+# 30-minute job limit would cut it off unnamed.
+bound=(-u SKILLTEST_REGISTRY_ATTEMPTS -u SKILLTEST_REGISTRY_INTERVAL)
+extra_env=(NPM_SERVED_AT=840)
+release "$linux" release pypi -- build-linux verify --tag "$tag" || fail "build-linux verify gave up after $(cat "$work/waited")s on a package npm first served at 840s"
+[ "$(cat "$work/waited")" -ge 840 ] || fail "build-linux verify passed after waiting only $(cat "$work/waited")s, so the double did not hold the package back until 840s"
+extra_env=(NPM_SERVED_AT=never)
+refuses "a package npm never serves" 1 "@skill-test/cli-linux-x64@$version on npm is not served" "$linux" release pypi -- build-linux verify --tag "$tag"
+waited="$(cat "$work/waited")"
+{ [ "$waited" -ge 840 ] && [ "$waited" -lt 1800 ]; } || fail "the default wait for a package never served was ${waited}s, not between 840 and release.yml's 1800"
+bound=(SKILLTEST_REGISTRY_ATTEMPTS=2 SKILLTEST_REGISTRY_INTERVAL=0)
+extra_env=()
 
 # The publish job first waits for every platform's artifacts.
 release "$linux" release npm pypi -- publish available --tag "$tag" || fail "publish available failed with everything served"

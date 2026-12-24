@@ -15,8 +15,9 @@
 #        py3-none-<wheel_tag>): the index can offer the pure py3-none-any
 #        wheel while a platform wheel is still arriving.
 #
-# Environment: SKILLTEST_REGISTRY_ATTEMPTS (default 10) and
-# SKILLTEST_REGISTRY_INTERVAL in seconds (default 30) bound the retries.
+# Environment: SKILLTEST_REGISTRY_ATTEMPTS (default 30) and
+# SKILLTEST_REGISTRY_INTERVAL in seconds (default 30) bound the retries; scripts/release.sh
+# reads the same two and says why these defaults.
 #
 # One line on success; on failure, the reason and the last attempt's npm or uv
 # output. Exit codes: 0 installed; 1 the package never arrived
@@ -44,9 +45,9 @@ esac
 # consumer it names, never the filesystem root or an unrelated directory.
 [ -n "$dir" ] && [ -f "$dir/$marker" ] ||
   usage_err "'$4' has no $marker, so it is not the $registry consumer to install into; create it first (npm init -y, or uv venv)"
-attempts="${SKILLTEST_REGISTRY_ATTEMPTS:-10}" interval="${SKILLTEST_REGISTRY_INTERVAL:-30}"
+attempts="${SKILLTEST_REGISTRY_ATTEMPTS:-30}" interval="${SKILLTEST_REGISTRY_INTERVAL:-30}"
 [[ "$attempts" =~ ^[1-9][0-9]*$ && "$interval" =~ ^[0-9]+$ ]] ||
-  usage_err "SKILLTEST_REGISTRY_ATTEMPTS must be a positive and SKILLTEST_REGISTRY_INTERVAL a non-negative whole number; unset them to use the defaults (10 attempts, 30 s apart)"
+  usage_err "SKILLTEST_REGISTRY_ATTEMPTS must be a positive and SKILLTEST_REGISTRY_INTERVAL a non-negative whole number; unset them to use the defaults (30 attempts, 30 s apart)"
 
 [[ "$target" =~ ^[a-z0-9_]+(-[a-z0-9_]+)+$ ]] || usage_err "target '$target' is not a target triple; $usage"
 
