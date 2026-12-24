@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Test of scripts/await-registry-install.sh as the release's `verify` phases
-# run it, with only `npm` and `uv` doubled on PATH and the retry interval set
-# to zero: a platform package (or platform wheel) the registry lacks for the
+# run it, with only `npm`, `uv` and `sleep` doubled on PATH: a platform package (or platform wheel) the registry lacks for the
 # first attempts and then serves ends green, one that never arrives ends red
 # naming it after the bound, and each invalid invocation exits 2 before any
 # install. `just release-targets-check` (every `just check` tier) runs it.
@@ -44,7 +43,9 @@ fail() {
 # the platform package's manifest at another version, as broken JSON, under
 # another name, as JSON null, or without read permission; SDK_ABSENT has npm
 # succeed without installing the SDK; UV_NO_METADATA has uv
-# succeed without leaving dist-info behind.
+# succeed without leaving dist-info behind. SDK_SERVED_AT has npm 404 on the SDK
+# until the script has asked `sleep` for that many seconds in all ("never": always);
+# the sleep double adds each request to $WAITED and returns at once.
 mkdir -p "$work/bin" || fail "could not create $work/bin; check that $work is writable"
 cat >"$work/bin/npm" <<'EOF' || fail "could not write the npm double; check that $work is writable"
 #!/usr/bin/env bash
@@ -55,6 +56,13 @@ broken() { echo "npm double: could not $1" >&2; exit 70; }
 echo "$*" >>"$CALLS" || broken "log the call to $CALLS"
 n="$(wc -l <"$CALLS")" || broken "count the calls in $CALLS"
 [ -z "${SDK_MISSING:-}" ] || { echo "npm error 404 Not Found - GET @skill-test/sdk" >&2; exit 1; }
+if [ -n "${SDK_SERVED_AT:-}" ]; then
+  waited="$(cat "$WAITED")" || broken "read $WAITED"
+  if [ "$SDK_SERVED_AT" = never ] || [ "$waited" -lt "$SDK_SERVED_AT" ]; then
+    echo "npm error 404 Not Found - GET @skill-test/sdk" >&2
+    exit 1
+  fi
+fi
 [ -z "${SDK_ABSENT:-}" ] || exit 0
 { mkdir -p node_modules/@skill-test/sdk &&
   printf '{\n  "name": "@skill-test/sdk",\n  "version": "%s"\n}\n' "$version" >node_modules/@skill-test/sdk/package.json; } ||
@@ -101,15 +109,22 @@ info="$VENV/Lib/site-packages/skilltest_sdk-$version.dist-info"
 [ -z "${UV_FAILS:-}" ] || { echo "error: Failed to install skilltest-sdk" >&2; exit 1; }
 [ -z "${WHEEL_UNREADABLE:-}" ] || chmod 000 "$info/WHEEL" || broken "make $info/WHEEL unreadable"
 EOF
-chmod +x "$work/bin/npm" "$work/bin/uv" || fail "could not make the registry doubles executable; check that $work honors chmod"
+cat >"$work/bin/sleep" <<'EOF' || fail "could not write the sleep double; check that $work is writable"
+#!/usr/bin/env bash
+set -euo pipefail
+waited="$(cat "$WAITED")" && echo "$((waited + $1))" >"$WAITED" || { echo "sleep double: could not add $1 to $WAITED" >&2; exit 70; }
+EOF
+chmod +x "$work/bin/npm" "$work/bin/uv" "$work/bin/sleep" || fail "could not make the registry doubles executable; check that $work honors chmod"
 
 # $1 = registry, $2 = target, $3 = ARRIVES_AFTER, $4 = the declared package
-# or wheel tag the double serves; rest = extra environment.
+# or wheel tag the double serves; rest = extra environment. $bound sets the
+# registry settings, or unsets them for the cases that hold their defaults.
+bound=(SKILLTEST_REGISTRY_ATTEMPTS=4 SKILLTEST_REGISTRY_INTERVAL=0)
 await() {
   local registry="$1" target="$2" after="$3" serves="$4" dir
   shift 4
   dir="$work/consumer-$registry"
-  { rm -rf "$dir" && mkdir -p "$dir" && : >"$work/calls" && : >"$work/out"; } || fail "could not reset $work; check that it is writable"
+  { rm -rf "$dir" && mkdir -p "$dir" && : >"$work/calls" && : >"$work/out" && echo 0 >"$work/waited"; } || fail "could not reset $work; check that it is writable"
   case "$registry" in
     npm) echo '{"name": "consumer"}' >"$dir/package.json" ;;
     *) echo 'home = /usr/bin' >"$dir/pyvenv.cfg" ;;
@@ -117,8 +132,8 @@ await() {
   case " $* " in
     *" WINDOWS_VENV=1 "*) { mkdir -p "$dir/Scripts" && : >"$dir/Scripts/python.exe"; } || fail "could not lay out $dir as a Windows venv" ;;
   esac
-  env PATH="$work/bin:$PATH" CALLS="$work/calls" ARRIVES_AFTER="$after" PLATFORM="$serves" WHEEL_TAG="$serves" VENV="$dir" \
-    SKILLTEST_REGISTRY_ATTEMPTS=4 SKILLTEST_REGISTRY_INTERVAL=0 "$@" \
+  env "${bound[@]}" PATH="$work/bin:$PATH" CALLS="$work/calls" WAITED="$work/waited" ARRIVES_AFTER="$after" \
+    PLATFORM="$serves" WHEEL_TAG="$serves" VENV="$dir" "$@" \
     bash "$script" "$registry" "$target" 0.14.0 "$dir" >"$work/out" 2>&1
 }
 calls() { wc -l <"$work/calls" | tr -d ' '; }
@@ -161,7 +176,7 @@ for left in node_modules package-lock.json; do
   : >"$work/calls" || fail "could not reset $work/calls"
   status=0
   env PATH="$work/bin:$PATH" CALLS="$work/calls" ARRIVES_AFTER="$([ "$left" = node_modules ] && echo never || echo 0)" \
-    PLATFORM=@skill-test/cli-win32-x64 SKILLTEST_REGISTRY_ATTEMPTS=2 SKILLTEST_REGISTRY_INTERVAL=0 \
+    WAITED="$work/waited" PLATFORM=@skill-test/cli-win32-x64 SKILLTEST_REGISTRY_ATTEMPTS=2 SKILLTEST_REGISTRY_INTERVAL=0 \
     bash "$script" npm x86_64-pc-windows-msvc 0.14.0 "$work/consumer-npm" >"$work/out" 2>&1 || status=$?
   case "$left" in
     node_modules) [ "$status" = 1 ] || fail "the npm install trusted a @skill-test/cli-win32-x64 left in node_modules by an earlier run" ;;
@@ -203,6 +218,21 @@ if await npm x86_64-pc-windows-msvc 0 @skill-test/cli-win32-x64 SDK_MISSING=1; t
   fail "the npm install succeeded although @skill-test/sdk never installed"
 fi
 grep -Fq "@skill-test/sdk@0.14.0 did not install from npm" "$work/out" || fail "the SDK failure did not name @skill-test/sdk"
+
+# npm: with the registry settings unset, a package first installable 14 minutes
+# into the wait still installs, and one never installable fails naming it before
+# release.yml's 30-minute job limit would cut it off unnamed.
+bound=(-u SKILLTEST_REGISTRY_ATTEMPTS -u SKILLTEST_REGISTRY_INTERVAL)
+await npm x86_64-pc-windows-msvc 0 @skill-test/cli-win32-x64 SDK_SERVED_AT=840 ||
+  fail "the default wait gave up after $(cat "$work/waited")s on a package npm first served at 840s"
+[ "$(cat "$work/waited")" -ge 840 ] || fail "the install succeeded after waiting only $(cat "$work/waited")s, so the double did not hold the package back until 840s"
+if await npm x86_64-pc-windows-msvc 0 @skill-test/cli-win32-x64 SDK_SERVED_AT=never; then
+  fail "the npm install succeeded although @skill-test/sdk was never served"
+fi
+grep -Fq "@skill-test/sdk@0.14.0 did not install from npm" "$work/out" || fail "the default wait ran out without naming @skill-test/sdk"
+waited="$(cat "$work/waited")"
+{ [ "$waited" -ge 840 ] && [ "$waited" -lt 1800 ]; } || fail "the default wait for a package never served was ${waited}s, not between 840 and release.yml's 1800"
+bound=(SKILLTEST_REGISTRY_ATTEMPTS=4 SKILLTEST_REGISTRY_INTERVAL=0)
 
 # PyPI: the pure wheel installs first, the platform wheel on the third attempt.
 await pypi x86_64-pc-windows-msvc 2 win_amd64 ||

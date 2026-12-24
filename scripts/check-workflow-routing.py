@@ -1207,14 +1207,14 @@ def release_pipeline(
             f"{RELEASE}:{PUBLISH_JOB} does not wait for `{job}`"
             for job in sorted(set(release.jobs) - {PUBLISH_JOB} - set(publish.needs))
         ]
-    helper = (ROOT / "scripts" / "await-registry-install.sh").read_text()
     bad += [
-        f"scripts/await-registry-install.sh no longer defaults to `{default}`; a release's install bound is 10 attempts 30 s apart"
+        f"scripts/{script} no longer defaults to `{default}`; a release's registry wait is 30 attempts 30 s apart"
+        for script in ("release.sh", "await-registry-install.sh")
         for default in (
-            "${SKILLTEST_REGISTRY_ATTEMPTS:-10}",
+            "${SKILLTEST_REGISTRY_ATTEMPTS:-30}",
             "${SKILLTEST_REGISTRY_INTERVAL:-30}",
         )
-        if default not in helper
+        if default not in (ROOT / "scripts" / script).read_text()
     ]
     return bad
 
