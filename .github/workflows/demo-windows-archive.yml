@@ -1,0 +1,29 @@
+name: Demo Windows archive verifier
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify the v0.15.0 Windows archives without unzip
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "image: $ImageOS $ImageVersion; $(git --version); $(python3 --version) at $(type -P python3)"
+          if found="$(type -P unzip)"; then echo "unzip found at $found"; exit 1; fi
+          echo "unzip: not found on bash's PATH"
+          x64="$(mktemp -d)" arm="$(mktemp -d)"
+          gh release download v0.15.0 --repo "$GITHUB_REPOSITORY" --dir "$x64" --pattern 'skilltest-x86_64-pc-windows-msvc*'
+          gh release download v0.15.0 --repo "$GITHUB_REPOSITORY" --dir "$arm" --pattern 'skilltest-aarch64-pc-windows-msvc*'
+          sha256sum scripts/verify-release-archive.sh
+          bash scripts/verify-release-archive.sh "$x64" x86_64-pc-windows-msvc skilltest.exe 0.15.0
+          bash scripts/verify-release-archive.sh "$arm" aarch64-pc-windows-msvc skilltest.exe 0.15.0 --contents-only
+          if bash scripts/verify-release-archive.sh "$x64" x86_64-pc-windows-msvc skilltest.exe 0.15.1; then
+            echo "a wrong version was accepted"; exit 1
+          fi
