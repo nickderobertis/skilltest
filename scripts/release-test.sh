@@ -87,7 +87,8 @@ EOF
 # (crates, npm, pypi, release); a crate is also served once `cargo publish`
 # ran for it, unless NEVER_INDEXED is set. With NPM_SERVED_AT, npm serves only
 # once the script has asked `sleep` for that many seconds in all ("never": not
-# at all); sleep adds each request to $WAITED and returns at once. Each fails loudly (exit 70) when it cannot record.
+# at all); sleep adds each request to $WAITED and returns at once. Each fails
+# loudly (exit 70) when it cannot record.
 mkdir -p "$work/bin" || fail "could not create $work/bin; check that $work is writable"
 cat >"$work/bin/tool" <<'EOF' || fail "could not write the tool double; check that $work is writable"
 #!/usr/bin/env bash

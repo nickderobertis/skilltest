@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Test of scripts/await-registry-install.sh as the release's `verify` phases
-# run it, with only `npm`, `uv` and `sleep` doubled on PATH: a platform package (or platform wheel) the registry lacks for the
-# first attempts and then serves ends green, one that never arrives ends red
-# naming it after the bound, and each invalid invocation exits 2 before any
-# install. `just release-targets-check` (every `just check` tier) runs it.
+# run it, with only `npm`, `uv` and `sleep` doubled on PATH: a platform package
+# (or platform wheel) the registry lacks for the first attempts and then serves
+# ends green, one that never arrives ends red naming it after the bound, and
+# each invalid invocation exits 2 before any install. `just
+# release-targets-check` (every `just check` tier) runs it.
 #
 # Quiet on success, one line. On failure it prints what the script said.
 set -euo pipefail
