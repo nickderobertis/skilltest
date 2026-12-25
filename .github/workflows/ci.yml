@@ -18,10 +18,11 @@ on:
   push:
     branches: [main]
 
-# Cancel superseded runs of a pull request: only its newest push matters. A push to main is
-# never cancelled, since each is a commit of the base history.
+# Cancel superseded runs of a pull request: only its newest push matters. A push to main has a
+# group of its own, by commit: in one shared by the branch a newer push would replace a waiting
+# one, and that commit's results would be lost from the base history.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Least privilege: the token is read-only by default and widened per job only where a job
@@ -449,7 +450,7 @@ jobs:
       - cancel: nx-cache
 
   # The full history lets local git prove each saved base commit's ancestry, and the group
-  # serializes comment writers.
+  # serializes a pull request's comment writers and gives each base commit its own.
   budgets:
     needs: [lint, test-linux, test-windows, test-macos]
     if: always()
@@ -460,14 +461,14 @@ jobs:
       actions: read
       pull-requests: write
     concurrency:
-      group: budget-report-${{ github.event.pull_request.number || github.ref }}
+      group: budget-report-${{ github.event.pull_request.number || github.sha }}
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: nickderobertis/onebudgetspec-github-action@v0.3.0
+      - uses: nickderobertis/onebudgetspec-github-action@v1
         with:
           token: ${{ github.token }}
           enforcement-exclude-labels: release-tail,host-variable
