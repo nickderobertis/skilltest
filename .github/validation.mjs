@@ -42,6 +42,17 @@ function stringMap(value, where) {
     Object.entries(object(value, where)).map(([key, v]) => [key, string(v, where)]),
   );
 }
+/** GitHub accepts a bare group name or a mapping. @param {unknown} value @param {string} where @returns {import('./models.js').Concurrency|undefined} */
+function concurrency(value, where) {
+  if (value === undefined) return undefined;
+  if (typeof value === "string") return { group: string(value, where) };
+  const raw = object(value, where);
+  onlyFields(raw, new Set(["group", "cancel-in-progress"]), where);
+  return {
+    group: string(raw.group, `${where}.group`),
+    "cancel-in-progress": condition(raw["cancel-in-progress"], `${where}.cancel-in-progress`),
+  };
+}
 // Fields the resolver models, or that cannot change which runner a job requests
 // or how its outcome is reported. Anything else is refused rather than dropped.
 const jobFields = new Set([
@@ -168,6 +179,7 @@ export function workflow(value) {
       "runs-on": runner,
       strategy,
       steps,
+      concurrency: concurrency(job.concurrency, `jobs.${id}.concurrency`),
       with: optionalObject(job.with, "job.with"),
       env: job.env === undefined ? undefined : stringMap(job.env, "job.env"),
       outputs: job.outputs === undefined ? undefined : stringMap(job.outputs, "outputs"),
@@ -175,5 +187,10 @@ export function workflow(value) {
   }
   // Returning constructed records lets strict tsc check the decoder against the
   // model definitions; no unchecked deserialization assertion bridges them.
-  return { on: triggers, env: doc.env === undefined ? undefined : stringMap(doc.env, "env"), jobs };
+  return {
+    on: triggers,
+    env: doc.env === undefined ? undefined : stringMap(doc.env, "env"),
+    concurrency: concurrency(doc.concurrency, "workflow.concurrency"),
+    jobs,
+  };
 }

@@ -32,7 +32,8 @@ not restructure them by hand: re-run the composer and keep only the local
 edits — the `setup-uv` step in each Nx and release job, the screenshot-renderer
 step in `lint`, `lint`'s visual-docs step handing its preview off
 (`pages-artifact`) in place of the composed `visual-docs-pages` deploy and its
-`contents: write`/`pages: read` grants, the `llmlint: ignore` markers, `release-plz.yml`'s
+`contents: write`/`pages: read` grants, the `llmlint: ignore` markers, `ci.yml`'s
+concurrency groups by commit on a push and its `@v1` budget action, `release-plz.yml`'s
 `github-usage` step, its `just release-version` and `just release-pr` steps with the tools and workspace
 install they need, and `release.yml`'s `UV_PUBLISH_TOKEN`. `actionlint.yaml` ignores the two
 findings actionlint reports on the composed workflows' background steps,
@@ -43,7 +44,8 @@ nothing else.
 Its `test` holds the release workflows, which no pull request exercises:
 `workflow-graph.mjs` resolves which jobs `release-plz.yml` and `release.yml`
 run for an event, and the tests drive the release scripts those jobs call.
-Unknown workflow fields, calls, runners and expressions are errors, never
+`tests/budget-report-job.test.mjs` holds `ci.yml`'s `budgets` job on a push to
+`main`, which no pull request exercises either. Unknown workflow fields, calls, runners and expressions are errors, never
 dropped. `tests/release-version.test.mjs` runs `just release-version` with the
 pinned release-plz and the real Nx graph in a copy of the tree, and holds every
 manifest, pin and lockfile to the version proposed; it needs `just bootstrap`.

@@ -58,7 +58,7 @@ function truth(v) {
   return typeof v === "boolean" ? v : truthy(v);
 }
 /** @param {string} src @param {Record<string,unknown>} ctx */
-function interpolate(src, ctx) {
+export function interpolate(src, ctx) {
   return src.replace(/\$\{\{([\s\S]*?)\}\}/g, (_, expression) => {
     const evaluated = evaluate(expression, ctx);
     return typeof evaluated === "boolean" ? String(evaluated) : evaluated.coerceString();
