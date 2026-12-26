@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.17.3](https://github.com/nickderobertis/skilltest/compare/v0.17.2...v0.17.3) - 2026-12-26
+
+### Bug Fixes
+
+- *(deps)* move to oneharness 0.42, whose command-line contract skilltest drives is unchanged ([#157](https://github.com/nickderobertis/skilltest/pull/157))
+
 ## [0.17.2](https://github.com/nickderobertis/skilltest/compare/v0.17.1...v0.17.2) - 2026-12-24
 
 ### Bug Fixes
