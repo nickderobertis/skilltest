@@ -269,7 +269,10 @@ test:
 # Only the e2e projects of the affected set, driving the built CLI as users do.
 # nx builds prerequisites first via the project graph.
 test-e2e:
-    {{affected}} -t test --projects=tag:type:e2e --exclude={{live}}
+    @base="$(bash scripts/nx-base.sh)" && \
+      projects="$({{nx}} show projects --affected --base="$base" --projects=tag:type:e2e --with-target=test --exclude={{live}} --json)" && \
+      projects="$(printf '%s' "$projects" | jq -r 'join(",")')" && \
+      if [ -n "$projects" ]; then {{nx}} run-many -t test --projects="$projects" --exclude={{live}}; fi
 
 # The coverage floors on their own (Linux; `ci-test` and `check` run the same
 # targets). Rust: each crate's `test` is a cached coverage unit
